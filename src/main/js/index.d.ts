@@ -1,6 +1,7 @@
 type LetAsync<T> = T | Promise<T>
 
 type TApp = {
+  readonly cache: TCacheImpl
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -62,6 +63,8 @@ type TCacheImpl = {
   has(key: string): LetAsync<boolean>
   get(key: string): LetAsync<any>
   del(key: string): LetAsync<void>
+  size?(): number
+  byteLength?(): number
 }
 
 type TFirewallConfigEntry = {
@@ -81,7 +84,7 @@ type TConfig = {
   extend?: string
   agent?: TAgentConfig
   log?: { level?: TLogeLevel }
-  cache?: TCacheConfig | TCacheImpl
+  cache?: TCacheConfig | TCacheImpl | null
   warmup?: boolean | number
 }
 
@@ -109,7 +112,9 @@ type TAppOpts = {
   cache?: TCacheImpl
 }
 
-export function createApp(config: string | TConfig, opts?: TAppOpts): Promise<TApp>
+export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
+export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
+export function stopCache(): void
 
 type TLoggerOptions = {
   extra?: Record<string, any>,

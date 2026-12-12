@@ -1,0 +1,124 @@
+import {assert, testFactory} from '../test-utils.js'
+import {createRegistry} from '../fixtures/registry.js'
+import {createApp, request, getCache, stopCache} from '../../main/js/index.js'
+import {withCache} from '../../main/js/cache.js'
+import {makeDeferred} from '../../main/js/util.js'
+
+const test = testFactory('lifecycle', import.meta, createRegistry)
+
+const create = (registry, cache = {ttl: 1}) => createApp({
+  server: {port: 0}, log: {level: 'error'}, cache, warmup: false,
+  firewall: {'/r': {registry}}
+})
+const get = (app, path) => request({url: `http://127.0.0.1:${app.server.address().port}${path}`})
+  .then(res => JSON.parse(res.body))
+const size = async app => (await get(app, '/metrics'))['cache-size']
+
+test('starts with an empty, working cache on every run', async ({registry}) => {
+  const first = create(registry)
+  for (let i = 0; i < 3; i++) {
+    const app = i < 2 ? first : create(registry)
+    await app.start()
+    try {
+      assert.equal(await size(app), 0)
+      await get(app, '/r/d')
+      assert.equal(await size(app), 1)
+    } finally {
+      await app.stop()
+    }
+  }
+})
+
+test('keeps simultaneous apps independent even for the same package', async ({registry}) => {
+  const other = await createRegistry()
+  const a = create(registry)
+  const b = create(other.registry)
+  await Promise.all([a.start(), b.start()])
+  a.config.server.entrypoint = 'http://first.local'
+  b.config.server.entrypoint = 'http://second.local'
+  try {
+    const [left, right] = await Promise.all([get(a, '/r/d'), get(b, '/r/d')])
+    assert.equal(left.versions['0.1.0'].dist.tarball, 'http://first.local/r/d/-/d-0.1.0.tgz')
+    assert.equal(right.versions['0.1.0'].dist.tarball, 'http://second.local/r/d/-/d-0.1.0.tgz')
+    await get(a, '/r/eventsource')
+    assert.equal(await size(a), 2)
+    assert.equal(await size(b), 1)
+    await a.stop()
+    assert.equal(await size(b), 1)
+  } finally {
+    if (a.server.listening) await a.stop()
+    await b.stop()
+    await other.close()
+  }
+})
+
+test('detaches pending work and clears owned values on stop', async () => {
+  const old = getCache({ttl: 60000})
+  const gate = makeDeferred()
+  try {
+    old.add('existing', Buffer.alloc(1024))
+    const pending = withCache('key', () => gate.promise)
+    await Promise.resolve()
+    stopCache()
+    const fresh = getCache({ttl: 60000})
+    const current = withCache('key', () => 'new')
+    gate.resolve('old')
+    assert.equal(await pending, 'old')
+    assert.equal(await current, 'new')
+    assert.equal(fresh.get('key'), 'new')
+    assert.equal(old.size(), 0)
+    assert.equal(old.byteLength(), 0)
+  } finally {
+    gate.resolve()
+    stopCache()
+  }
+})
+
+test('does not repopulate a stopped app when a background load finishes', async ({registry}) => {
+  const gate = makeDeferred()
+  const pending = []
+  const filter = () => {
+    const value = pending.length ? 'fresh' : gate.promise
+    pending.push(withCache('slow', () => value))
+    return false
+  }
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1}, log: {level: 'error'},
+    firewall: {'/r': {registry, rules: [{policy: 'deny', filter}]}}
+  })
+  try {
+    await app.start()
+    await get(app, '/r/d')
+    const old = app.cache
+    await app.stop()
+    await app.start()
+    await get(app, '/r/d')
+    gate.resolve('stale')
+    assert.deepEqual(await Promise.all(pending), ['stale', 'fresh'])
+    assert.equal(app.cache.get('slow'), 'fresh')
+    assert.equal(old.size(), 0)
+    assert.equal(old.byteLength(), 0)
+  } finally {
+    gate.resolve()
+    await app.stop()
+  }
+})
+
+test('leaves externally supplied async cache entries intact', async ({registry}) => {
+  const entries = new Map()
+  const cache = {
+    async get(key) { return entries.get(key) },
+    async has(key) { return entries.has(key) },
+    async add(key, value) { entries.set(key, value) },
+    async del(key) { entries.delete(key) }
+  }
+  const app = create(registry, cache)
+  await app.start()
+  try {
+    assert.equal(app.cache, cache)
+    await get(app, '/r/d')
+  } finally {
+    await app.stop()
+  }
+  assert.equal(entries.size, 1)
+})

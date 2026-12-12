@@ -22,14 +22,14 @@ const populate = (config) => {
   const zlib = config.zlib || 'node:zlib'
   const warmup = config.warmup === true || config.warmup === undefined ? Number.POSITIVE_INFINITY : config.warmup | 0
   const agent = config.agent
-  const cache = config.cache
+  const cache = config.cache && typeof config.cache.get !== 'function'
     ? {
       name: config.cache.name || genId(),
       limit: config.cache.limit,
       ttl: config.cache.ttl * 60_000,
       evictionTimeout: (config.cache.evictionTimeout || config.cache.ttl) * 60_000
     }
-    : null
+    : config.cache || null
   const log = config.log || {
     log: {
       level: 'info'
