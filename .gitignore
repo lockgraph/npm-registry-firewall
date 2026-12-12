@@ -27,10 +27,8 @@ typings
 .temp
 temp
 
-# Codeclimate
-codeclimate.*
-cc-reporter
-cc-reporter.*
+# Local Repometry history and reports
+/.repometry/
 
 # Logs
 logs
