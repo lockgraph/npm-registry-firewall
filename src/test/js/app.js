@@ -1,6 +1,6 @@
 import http from 'node:http'
 import {once} from 'node:events'
-import {assert, testFactory, objectContaining} from '../test-utils.js'
+import {assert, testFactory, objectContaining, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
 import {makeDeferred} from '../../main/js/util.js'
@@ -22,7 +22,7 @@ const test = testFactory('app', import.meta, async () => {
   const app = createApp({
     server: {host: '127.0.0.1', port: 0},
     log: {level: 'error'},
-    zlib: process.versions.bun ? 'node:zlib' : 'fflate',
+    zlib: smokeOnly || process.versions.bun ? 'node:zlib' : 'fflate',
     cache: {ttl: 1, limit: 4096},
     warmup: 1,
     firewall: {
@@ -78,23 +78,23 @@ test('shares four warmup slots across routes and applies depth to every sibling'
   assert.equal(JSON.parse((await send('/npm-proxy/root1-a')).body).description, 'root1-a')
 })
 
-test('returns healthcheck', async ({send}) => {
+test.smoke('returns healthcheck', async ({send}) => {
   const res = await send('/healthcheck/')
   assert.equal(res.statusCode, 200)
   assert.equal(res.body, '{"status":"OK"}')
 })
 
-for (const [name, path, method, statusCode] of [
+for (const [name, path, method, statusCode, run = test] of [
   ['returns metrics', '/metrics/', 'GET', 200],
   ['404 if not found', '/registry/not-found/path/on/remote', 'GET', 404],
-  ['gets tarball if allowed', '/registry/@antongolub/git-root/-/git-root-1.5.6.tgz', 'GET', 302],
-  ['denies blocked tarball', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'GET', 403],
+  ['gets tarball if allowed', '/registry/@antongolub/git-root/-/git-root-1.5.6.tgz', 'GET', 302, test.smoke],
+  ['denies blocked tarball', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'GET', 403, test.smoke],
   ['reads packument via HEAD', '/registry/d', 'HEAD', 200],
   ['405 if not allowed', '/registry/d', 'PUT', 405],
   ['works as proxy', '/npm-proxy/d', 'GET', 200],
   ['uses default proxy if specified', '/unknown/d', 'GET', 200]
 ]) {
-  test(name, async ({send}) => {
+  run(name, async ({send}) => {
     const response = send(path, {method})
     if (statusCode >= 300) await assert.rejects(response, {statusCode})
     else assert.equal((await response).statusCode, statusCode)
@@ -122,7 +122,7 @@ test('304 if etag matches if-none-match', async ({send}) => {
   await assert.rejects(send('/registry/d', {headers: {'if-none-match': etag}}), {statusCode: 304})
 })
 
-test('gzip preserves rewritten metadata with and without denied versions', async ({send, base}) => {
+test.smoke('gzip preserves rewritten metadata with and without denied versions', async ({send, base}) => {
   for (const route of ['/npm-proxy', '/registry']) {
     const path = route + '/eventsource'
     const [plain, zipped] = await Promise.all([send(path), send(path, {gzip: true})])
@@ -165,13 +165,13 @@ test('a metadata validator cannot change a tarball policy decision', async ({sen
   await assert.rejects(send('/registry/eventsource/-/eventsource-1.1.0.tgz', {headers}), {statusCode: 403})
 })
 
-test('provides check API', async ({send}) => {
+test.smoke('provides check API', async ({send}) => {
   const res = await send('/registry/_check/bulk', {method: 'POST', body: '["eventsource@1.1.0"]'})
   assert.equal(res.statusCode, 200)
   assert.deepEqual(JSON.parse(res.body), {'eventsource@1.1.0': 'deny'})
 })
 
-test('keeps concurrent metadata filtering and tarball rewrites local to each route', async ({send, base}) => {
+test.smoke('keeps concurrent metadata filtering and tarball rewrites local to each route', async ({send, base}) => {
   const [filtered, full] = await Promise.all([send('/registry/eventsource'), send('/npm-proxy/eventsource')])
   const a = JSON.parse(filtered.body).versions
   const b = JSON.parse(full.body).versions

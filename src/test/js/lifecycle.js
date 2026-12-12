@@ -14,7 +14,7 @@ const get = (app, path, authorization) => request({url: `http://127.0.0.1:${app.
   .then(res => JSON.parse(res.body))
 const size = async app => (await get(app, '/metrics'))['cache-size']
 
-test('starts with an empty, working cache on every run', async ({registry}) => {
+test.smoke('starts with an empty, working cache on every run', async ({registry}) => {
   const first = create(registry)
   for (let i = 0; i < 3; i++) {
     const app = i < 2 ? first : create(registry)
