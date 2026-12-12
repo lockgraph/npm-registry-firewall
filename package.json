@@ -23,7 +23,8 @@
     "start": "node src/main/js/cli.js config.cjs",
     "test": "node src/test/js/all.js",
     "test:bun": "bun src/test/js/all.js",
-    "test:cov": "c8 npm run test && c8 report -r lcov"
+    "test:cov": "node --test --experimental-test-coverage --test-coverage-include=src/main/**/*.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info src/test/js/all.js",
+    "bench": "node src/test/js/bench.js"
   },
   "files": [
     "src/main",
@@ -46,7 +47,6 @@
   },
   "homepage": "https://github.com/antongolub/npm-registry-firewall#readme",
   "devDependencies": {
-    "c8": "^8.0.1",
-    "fflate": "^0.8.1"
+    "fflate": "^0.8.4"
   }
 }

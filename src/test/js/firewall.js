@@ -1,36 +1,19 @@
 import { testFactory, assert } from '../test-utils.js'
 import { getDirective, assertPolicy } from '../../main/js/firewall/index.js'
+import {createRegistry} from '../fixtures/registry.js'
 
 const test = testFactory('firewall', import.meta)
+const api = testFactory('policy', import.meta, createRegistry)
 
-test('assertPolicy', async () => {
-  const policy = await assertPolicy({
+api('assertPolicy', async ({registry}) => {
+  const options = {
     name: 'eventsource',
     version: '1.1.0',
-    registry: 'https://registry.npmjs.org',
-    rules: [{
-      plugin: [['npm-registry-firewall/audit', {
-        critical: 'deny'
-      }]]
-    }]
-  })
-
-  assert.equal(policy, 'deny')
-
-  try {
-    await assertPolicy({
-      name: 'eventsource',
-      version: '1.1.0',
-      registry: 'https://registry.npmjs.org',
-      rules: [{
-        plugin: [['npm-registry-firewall/audit', {
-          critical: 'deny'
-        }]]
-      }]
-    }, 'allow')
-  } catch (e) {
-    assert.equal(e.message, 'assert policy: deny !== allow')
+    registry,
+    rules: [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
   }
+  assert.equal(await assertPolicy(options), 'deny')
+  await assert.rejects(assertPolicy(options, 'allow'), /assert policy: deny !== allow/)
 })
 
 ;[

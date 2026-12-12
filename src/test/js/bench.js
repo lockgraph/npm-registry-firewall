@@ -1,10 +1,10 @@
-import { testFactory, assert, sleep, objectContaining } from '../test-utils.js'
+import { testFactory } from '../test-utils.js'
 import { createApp } from '../../main/js/index.js'
 import { request } from '../../main/js/http/client.js'
 
 const test = testFactory('bench', import.meta)
 
-const app = createApp({
+const createBenchmark = () => createApp({
   server: {
     host: 'localhost',
     port: 8080
@@ -46,8 +46,12 @@ const bench = async (url) => {
 }
 
 test('bench', async () => {
+  const app = createBenchmark()
   await app.start()
-  await bench('https://registry.npmjs.org')
-  await bench('http://localhost:8080/registry')
-  await app.stop()
+  try {
+    await bench('https://registry.npmjs.org')
+    await bench('http://localhost:8080/registry')
+  } finally {
+    await app.stop()
+  }
 }, 30_000)

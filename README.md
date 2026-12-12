@@ -22,7 +22,7 @@ npm registry proxy with on-the-fly filtering
 * Standalone. No clouds, no subscriptions.
 * Linux / Windows / macOS compatible.
 * Works with [Bun](https://github.com/Jarred-Sumner/bun). But `config.zlib:` [fflate](https://github.com/101arrowz/fflate) does not work because: `worker_threads.Worker option "eval" is not implemented.`
-* Has no prod deps. Literally zero.
+* Has no npm runtime dependencies in the manifest. The process uses the `semver` bundled with npm, so `npm` must be on `PATH`.
 
 ## Motivation
 
@@ -839,6 +839,18 @@ comes to:
 It seems possible to avoid using package managers to patch lockfiles in the future. The algorithm will be greatly simplified:
 * Invoke [the registry audit API directly](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/plugins/audit.js#L84).
 * Read, modify and write lockfiles. [@antongolub/lockfile](https://github.com/antongolub/lockfile) is aimed to solve this issue.
+
+## Development
+
+Keep the runtime dependency-free and the JavaScript small enough to audit. Bound memory and background work. Measure throughput, p95/p99 latency, CPU and memory under sustained load and after traffic stops.
+
+Run `npm ci` to install the only dev dependency, `fflate`, used to test alternative gzip support.
+
+* `npm test` runs the suite against a local registry fixture. No external registry is needed.
+* `npm test -- '^cache$'` filters by group, test name or file path.
+* `npm run test:bun` runs the same suite with Bun.
+* `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
+* `npm run bench` compares the proxy with the public npm registry. It requires network access.
 
 ## Contributing
 Feel free to open any issues: bug reports, feature requests or questions.
