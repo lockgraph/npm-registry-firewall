@@ -1,0 +1,49 @@
+import http from 'node:http'
+import {once} from 'node:events'
+import {gzipSync, gunzipSync} from 'node:zlib'
+
+const packages = {
+  d: ['0.1.0'],
+  eventsource: ['1.1.0', '1.1.1'],
+  '@antongolub/git-root': ['1.5.6']
+}
+
+const advisories = {
+  minimist: [{severity: 'critical', vulnerable_versions: '<0.2.4'}],
+  'clean-css': [{severity: 'low', vulnerable_versions: '<4.2.0'}],
+  eventsource: [{severity: 'critical', vulnerable_versions: '<1.1.1'}]
+}
+
+export const createRegistry = async () => {
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('connection', 'close')
+    if (req.url === '/-/npm/v1/security/advisories/bulk' && req.method === 'POST') {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
+      return res.end(JSON.stringify(Object.fromEntries(names.map(name => [name, advisories[name]]))))
+    }
+
+    const name = req.url.slice(1)
+    const versions = packages[name]
+    if (!versions) return res.writeHead(404).end()
+    const packument = {
+      name,
+      description: name === 'd' ? 'Property descriptor factory' : name,
+      'dist-tags': {latest: versions[versions.length - 1]},
+      time: {},
+      versions: {}
+    }
+    for (const version of versions) {
+      const tarball = `${registry}/${name}/-/${name.split('/').pop()}-${version}.tgz`
+      packument.time[version] = '2023-01-01'
+      packument.versions[version] = {name, version, dist: {tarball}}
+    }
+    res.setHeader('content-encoding', 'gzip')
+    res.end(gzipSync(JSON.stringify(packument)))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = `http://127.0.0.1:${server.address().port}`
+  return {registry, close: () => new Promise(resolve => server.close(resolve))}
+}

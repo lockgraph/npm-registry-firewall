@@ -22,10 +22,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Deps
-        run: npm i
+        run: npm ci
 
       - name: Run Node.js tests
         run: npm run test:cov
@@ -37,7 +37,7 @@ jobs:
           CC_TEST_REPORTER_ID: ${{ secrets.CC_TEST_REPORTER_ID }}
         with:
           coverageLocations: |
-            ${{github.workspace}}/coverage/lcov.info:lcov
+            ${{github.workspace}}/lcov.info:lcov
 
       - name: Semantic Release
         if: github.ref == 'refs/heads/master'
@@ -101,4 +101,4 @@ jobs:
 
       - name: Run tests
         timeout-minutes: 2
-        run: npm run test:cov
+        run: npm test

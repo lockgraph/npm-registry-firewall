@@ -57,6 +57,7 @@ lib-cov
 coverage
 coverage.*
 *.lcov
+/lcov.info
 
 # nyc test coverage
 .nyc_output

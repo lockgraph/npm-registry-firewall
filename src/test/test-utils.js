@@ -1,115 +1,67 @@
-import {fileURLToPath} from 'node:url'
-import {relative} from 'node:path'
-import assert from 'node:assert'
-
+import {strict as assert} from 'node:assert'
 import {flatten} from '../main/js/util.js'
 
-export const objectContaining = (a, b) => {
-  const flatA = flatten(a)
-  const flatB = flatten(b)
-
-  assert.deepEqual(Object.entries(flatA).reduce((m, [k, v]) => {
-    if (flatB.hasOwnProperty(k)) {
-      m[k] = v
-    }
-    return m
-  }, {}), flatB)
-}
-
 export {assert}
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-export const sleep = (delay) => new Promise(resolve => setTimeout(resolve, delay))
-
-// https://stackoverflow.com/questions/9781218/how-to-change-node-jss-console-font-color
-const Reset = "\x1b[0m",
-  Reverse = "\x1b[7m",
-  BgRed = "\x1b[41m",
-  BgGreen = "\x1b[42m",
-  BgYellow = "\x1b[43m"
-
-let queued = 0
-let passed = 0
-let failed = 0
-let total = 0
-let skipped = 0
-let focused = 0
-
-const singleThread = (fn) => {
-  let p = Promise.resolve()
-  return async function (...args) {
-    return (p = p.catch(_ => _).then(() => fn.call(this, ...args)))
+export const objectContaining = (actual, expected) => {
+  const values = flatten(actual)
+  for (const [key, value] of Object.entries(flatten(expected))) {
+    assert.ok(Object.prototype.hasOwnProperty.call(values, key), key)
+    assert.deepEqual(values[key], value, key)
   }
 }
 
-const run = singleThread((cb, ms) => timeout(cb(), ms))
+const filter = new RegExp(process.argv[2] || '.')
+const root = new URL('../../', import.meta.url).href
+const suites = []
 
-const warmup = sleep(1000)
-
-const timeout = (promise, ms = 5000, exception = `TimeoutException: exec time exceeds ${ms}ms`) => {
-  let timer
-  return Promise.race([
-    promise,
-    new Promise((_r, rej) => { timer = setTimeout(rej, ms, exception) })
-  ]).finally(() => clearTimeout(timer))
-}
-
-const log = (name, group, err, file = '') => {
-  if (err) {
-    console.log(err)
-    console.log(file)
+export const testFactory = (group, meta, setup) => {
+  const file = meta.url.slice(root.length)
+  const tests = []
+  const test = (name, fn, ms = 5000, only = false) => {
+    if ([group, name, file].some(s => filter.test(s))) tests.push({name, fn, ms, only})
   }
-  console.log(`${Reverse} ${group} ${Reset}${err ? BgRed : BgGreen } ${name} ${Reset}`)
+  test.only = (name, fn, ms) => test(name, fn, ms, true)
+  test.skip = () => {}
+  suites.push({group, setup, tests})
+  return test
 }
 
-export const test = async function (name, cb, ms, focus, skip) {
-  const filter = RegExp(process.argv[2] || '.')
-  const {group, meta} = this
-  const file = meta ? relative(process.cwd(), fileURLToPath(meta.url)) : ''
-
-  if (filter.test(name) || filter.test(group) || filter.test(file)) {
-    focused += +!!focus
-    queued++
-
-    await warmup
+const run = async () => {
+  const focused = suites.some(s => s.tests.some(t => t.only))
+  let passed = 0
+  let failed = 0
+  for (const {group, setup, tests} of suites) {
+    const selected = tests.filter(t => !focused || t.only)
+    if (!selected.length) continue
+    const context = await setup?.()
     try {
-      if (!focused === !focus && !skip) {
-        await run(cb, ms)
-        passed++
-        log(name, group)
-      } else {
-        skipped ++
+      for (const {name, fn, ms} of selected) {
+        let timer
+        try {
+          const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms)
+          })
+          await Promise.race([fn(context), timeout])
+          passed++
+          console.log('ok', group, name)
+        } catch (error) {
+          failed++
+          console.error('FAIL', group, name, error)
+        } finally {
+          clearTimeout(timer)
+        }
       }
-    } catch (e) {
-      log(name, group, e, file)
-      failed++
     } finally {
-      total++
-
-      if (total === queued) {
-        printTestDigest()
-      }
+      await context?.close()
     }
   }
+  console.log(`${passed} passed, ${failed} failed`)
+  if (failed || !passed) process.exitCode = 1
 }
 
-export const only = async function (name, cb, ms) { return test.call(this, name, cb, ms, true, false) }
-
-export const skip = async function (name, cb, ms) { return test.call(this, name, cb, ms, false, true) }
-
-export const testFactory = (group, meta) => Object.assign(
-  test.bind({group, meta}), {
-    test,
-    skip,
-    only,
-    group,
-    meta
-  })
-
-export const printTestDigest = () => {
-  console.log(
-    `${BgGreen} 🍺 tests passed: ${passed} ${Reset}\n` +
-    `${skipped ? `${BgYellow} 🚧 skipped: ${skipped} ${Reset}\n` : ''}` +
-    `${failed ? `${BgRed} ❌  failed: ${failed} ${Reset}\n` : ''} `
-  )
-  process.exit(failed ? 1 : 0)
-}
+setImmediate(() => run().catch(error => {
+  console.error(error)
+  process.exitCode = 1
+}))
