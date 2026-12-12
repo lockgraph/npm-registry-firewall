@@ -23,15 +23,13 @@ export const assertPolicy = async ({org, name, version, rules, registry, token},
 }
 
 export const getAssets = async (boundContext) => {
-  const {name, org, version, registry, rules} = boundContext
+  const {name, version, registry, rules} = boundContext
   const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
-  const [
-    { packument, packumentBufferZip, headers, etag, deps, directives },
-    tarball
-  ] = await Promise.all([
+  const [assets, tarball] = await Promise.all([
     getPackument({ boundContext, rules }),
     version ? checkTarball({registry, url}) : Promise.resolve(false)
   ])
 
-  return {packument, packumentBufferZip, headers, etag, deps, directives, tarball}
+  assets.tarball = tarball
+  return assets
 }

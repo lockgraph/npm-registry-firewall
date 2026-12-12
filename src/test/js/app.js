@@ -1,3 +1,5 @@
+import http from 'node:http'
+import {once} from 'node:events'
 import {assert, testFactory, objectContaining} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
@@ -118,6 +120,49 @@ test('reads packument via GET', async ({send, base}) => {
 test('304 if etag matches if-none-match', async ({send}) => {
   const {headers: {etag}} = await send('/registry/d')
   await assert.rejects(send('/registry/d', {headers: {'if-none-match': etag}}), {statusCode: 304})
+})
+
+test('gzip preserves rewritten metadata with and without denied versions', async ({send, base}) => {
+  for (const route of ['/npm-proxy', '/registry']) {
+    const path = route + '/eventsource'
+    const [plain, zipped] = await Promise.all([send(path), send(path, {gzip: true})])
+    assert.equal(zipped.headers['content-encoding'], 'gzip')
+    assert.equal(zipped.body, plain.body)
+    assert.equal(zipped.headers.etag, plain.headers.etag)
+    assert.equal(JSON.parse(zipped.body).versions['1.1.1'].dist.tarball, base + path + '/-/eventsource-1.1.1.tgz')
+    assert.equal(Number(zipped.headers['content-length']), zipped._buffer.length)
+    assert.match(zipped.headers.vary, /accept-encoding/i)
+  }
+})
+
+test('accepts uncompressed registry metadata and sends gzip HEAD without a body', async ({send}) => {
+  const res = await send('/registry/plain', {gzip: true})
+  const head = await send('/registry/plain', {gzip: true, method: 'HEAD'})
+  assert.equal(JSON.parse(res.body).name, 'plain')
+  assert.equal(head.body, '')
+  for (const key of ['content-length', 'content-encoding', 'etag']) assert.equal(head.headers[key], res.headers[key])
+})
+
+test('honors explicit gzip opt-out', async ({base}) => {
+  const [res] = await once(http.get(base + '/registry/d', {headers: {'accept-encoding': 'br, gzip;q=0'}}), 'response')
+  res.resume()
+  assert.equal(res.headers['content-encoding'], undefined)
+})
+
+test('validates the final metadata even when versions stay the same', async ({send}) => {
+  const {headers: {etag}} = await send('/registry/d')
+  const headers = {'if-none-match': etag}
+  const other = await send('/npm-proxy/d', {headers})
+  const privateCopy = await send('/registry/d', {headers, authorization: 'Bearer private-token'})
+  assert.notEqual(other.headers.etag, etag)
+  assert.notEqual(privateCopy.headers.etag, etag)
+  assert.equal(JSON.parse(privateCopy.body).description, 'Private')
+})
+
+test('a metadata validator cannot change a tarball policy decision', async ({send}) => {
+  const {headers: {etag}} = await send('/registry/eventsource')
+  const headers = {'if-none-match': etag}
+  await assert.rejects(send('/registry/eventsource/-/eventsource-1.1.0.tgz', {headers}), {statusCode: 403})
 })
 
 test('provides check API', async ({send}) => {

@@ -103,7 +103,7 @@ export const request = async (opts, redirects = 10) => {
           if (!streamTo.destroyed && !streamTo.writableEnded) streamTo.writeHead(statusCode, res.headers).end(res._buffer)
           return resolve()
         }
-        res.buffer = res.headers['content-encoding'] === 'gzip' && !skipUnzip
+        res.buffer = method !== 'HEAD' && res.headers['content-encoding'] === 'gzip' && !skipUnzip
           ? await time(gunzip, `unzip ${url}`)(res._buffer)
           : res._buffer
         Object.defineProperty(res, 'body', {enumerable: true, get() { return this.buffer.toString('utf8') }})
