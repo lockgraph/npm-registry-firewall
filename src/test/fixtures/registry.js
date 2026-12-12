@@ -9,13 +9,13 @@ const packages = {
   '@antongolub/git-root': ['1.5.6']
 }
 
-const advisories = {
+const defaultAdvisories = {
   minimist: [{severity: 'critical', vulnerable_versions: '<0.2.4'}],
   'clean-css': [{severity: 'low', vulnerable_versions: '<4.2.0'}],
   eventsource: [{severity: 'critical', vulnerable_versions: '<1.1.1'}]
 }
 
-export const createRegistry = async () => {
+export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
   const server = http.createServer(async (req, res) => {
     res.setHeader('connection', 'close')
     if (req.url === '/-/npm/v1/security/advisories/bulk' && req.method === 'POST') {
@@ -36,6 +36,7 @@ export const createRegistry = async () => {
       time: {},
       versions: {}
     }
+    if (req.headers.authorization === 'Bearer private-token') packument.description = 'Private'
     for (const version of versions) {
       const tarball = `${registry}/${name}/-/${name.split('/').pop()}-${version}.tgz`
       packument.time[version] = '2023-01-01'

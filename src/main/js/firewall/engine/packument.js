@@ -23,8 +23,8 @@ const readPackument = async (buffer, name) => {
 }
 
 export const getPackument = async ({boundContext, rules = boundContext.rules}) => {
-  const { registry, authorization, entrypoint, name } = boundContext
-  const {buffer, headers} = await withCache(`packument-${name}`, async () => {
+  const { registry, authorization, packumentPrefix, entrypoint, name } = boundContext
+  const {buffer, headers} = await withCache(packumentPrefix + name, async () => {
     const args = asArray(registry).map(r => [{
       url: `${r}/${name}`,
       authorization,

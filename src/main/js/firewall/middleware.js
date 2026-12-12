@@ -26,17 +26,17 @@ const warmupPipeline = (pipeline, opts) => {
 
 const warmupDepPackuments = async (queue, parent, deps, depth) => {
   if (depth <= 0 || !deps?.length || isNoCache()) return
+  const {registry, authorization, packumentPrefix, entrypoint, pipeline, rules} = parent
   // A rejected cache entry cannot break a dependency cycle.
-  if (!await hasKey(`packument-${parent.name}`)) return
+  if (!await hasKey(packumentPrefix + parent.name)) return
 
-  const {registry, authorization, entrypoint, pipeline, rules} = parent
   for (const name of deps) {
-    const key = `packument-${name}`
+    const key = packumentPrefix + name
     if (hasHit(key) || hasLocalKey(key)) continue
     const accepted = queue.add(key, async () => {
       if (hasHit(key) || await hasKey(key)) return
       const org = name.startsWith('@') ? name.split(/\/|%2f/i, 1)[0] : null
-      const boundContext = {registry, authorization, entrypoint, name, org, pipeline, rules}
+      const boundContext = {registry, authorization, packumentPrefix, entrypoint, name, org, pipeline, rules}
       const hooks = warmupPipeline(pipeline, {name, registry, org})
       try {
         const result = await getPackument({boundContext})

@@ -1,5 +1,17 @@
-import {getByteLength} from './util.js'
+import {createHash} from 'node:crypto'
+import {asArray, getByteLength} from './util.js'
 import {getCtx} from './als.js'
+
+// Registry order determines fallback priority. Keep credentials out of storage keys.
+export const cachePrefix = (kind, registry, authorization) => {
+  // Only memoize configured sources. Never retain client credentials here.
+  const prefixes = authorization == null && getCtx().cacheScope?.prefixes
+  const source = JSON.stringify([kind, asArray(registry), authorization])
+  if (prefixes && prefixes.has(source)) return prefixes.get(source)
+  const prefix = `${kind}:${createHash('sha256').update(source).digest('hex')}:`
+  if (prefixes) prefixes.set(source, prefix)
+  return prefix
+}
 
 const voidCache = {
   add() {},
@@ -16,9 +28,11 @@ export const createCacheScope = opts => {
   return {
     cache,
     hits: new Map(),
+    prefixes: new Map(),
     stop() {
       if (!custom && cache !== voidCache) cache.close()
       this.hits.clear()
+      this.prefixes.clear()
       this.cache = voidCache
     }
   }

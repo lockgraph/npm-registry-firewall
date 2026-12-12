@@ -25,3 +25,17 @@ test('overrides boundContext.registry', async ({registry}) => {
   })
   assert.equal(policy, 'deny')
 })
+
+test('completes multi-registry lookups beyond the audit concurrency limit', async () => {
+  const sources = await Promise.all(Array.from({length: 11}, () => createRegistry()))
+  try {
+    const policy = await auditPlugin({
+      entry: {name: 'eventsource', version: '1.1.0'},
+      options: {critical: 'deny'},
+      boundContext: {registry: sources.map(r => r.registry)}
+    })
+    assert.equal(policy, 'deny')
+  } finally {
+    await Promise.all(sources.map(r => r.close()))
+  }
+})

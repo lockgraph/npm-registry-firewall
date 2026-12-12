@@ -10,7 +10,7 @@ const create = (registry, cache = {ttl: 1}) => createApp({
   server: {port: 0}, log: {level: 'error'}, cache, warmup: false,
   firewall: {'/r': {registry}}
 })
-const get = (app, path) => request({url: `http://127.0.0.1:${app.server.address().port}${path}`})
+const get = (app, path, authorization) => request({url: `http://127.0.0.1:${app.server.address().port}${path}`, authorization})
   .then(res => JSON.parse(res.body))
 const size = async app => (await get(app, '/metrics'))['cache-size']
 
@@ -49,6 +49,49 @@ test('keeps simultaneous apps independent even for the same package', async ({re
     if (a.server.listening) await a.stop()
     await b.stop()
     await other.close()
+  }
+})
+
+test('isolates metadata by registry order and audit results by endpoint', async ({registry}) => {
+  const other = await createRegistry({advisories: {}})
+  const rules = [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
+  const app = createApp({
+    server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    firewall: {
+      '/a': {registry: [registry, other.registry], rules},
+      '/b': {registry: [other.registry, registry], rules}
+    }
+  })
+  await app.start()
+  try {
+    const versions = async route => Object.keys((await get(app, route + '/eventsource')).versions)
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await Promise.all([versions('/a'), versions('/b')]), [['1.1.1'], ['1.1.0', '1.1.1']])
+      assert.equal(await size(app), 4)
+    }
+  } finally {
+    await app.stop()
+    await other.close()
+  }
+})
+
+test('shares metadata only for the same upstream authorization', async ({registry}) => {
+  const app = createApp({
+    server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    firewall: {'/r': {registry}, '/fixed': {registry, token: 'private-token'}}
+  })
+  await app.start()
+  try {
+    for (let i = 0; i < 2; i++) {
+      const results = await Promise.all([
+        get(app, '/r/d', 'Bearer private-token'), get(app, '/r/d'), get(app, '/fixed/d', 'Bearer ignored')
+      ])
+      assert.deepEqual(results.map(r => r.description), ['Private', 'Property descriptor factory', 'Private'])
+      assert.equal(await size(app), 2)
+    }
+    for (const key of app.cache.store.keys()) assert.ok(!key.includes('private-token'))
+  } finally {
+    await app.stop()
   }
 })
 

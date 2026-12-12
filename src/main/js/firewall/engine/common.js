@@ -1,6 +1,7 @@
 import {asArray, mapValuesAsync, normalizePath} from '../../util.js'
 import {logger} from '../../logger.js'
 import {getConfig} from '../../config.js'
+import {cachePrefix} from '../../cache.js'
 
 const getAuth = (token, auth) => token
   ? token?.startsWith('Bearer')
@@ -12,10 +13,11 @@ export const getBoundContext = async ({name, version, rules, registry, token, en
   const config = getConfig()
   const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
   const authorization = getAuth(token, req.headers['authorization'])
+  const packumentPrefix = cachePrefix('packument', registry, authorization)
   const entrypoint = _entrypoint || normalizePath(`${config?.server?.entrypoint || ''}${req.base}`)
   const pipeline = await getPipeline(rules)
 
-  return { registry, entrypoint, authorization, name, org, version, pipeline, rules }
+  return { registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules }
 }
 
 export const getDirectives = ({packument, rules, boundContext}) =>
