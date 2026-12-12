@@ -1,25 +1,19 @@
-import crypto from 'node:crypto'
-
 import {getDirectives, getPolicy} from './common.js'
 import {request} from '../../http/index.js'
 import {logger} from '../../logger.js'
 import {asArray, tryQueue, time, replaceAll} from '../../util.js'
-import {withCache} from '../../cache.js'
+import {shareInFlight, withCache} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {gunzip} from '../../zip.js'
 
-// Share only concurrent decompression. Each request mutates its own parsed metadata.
-const inflating = new WeakMap()
-
-const readPackument = async (buffer, name) => {
-  let text = inflating.get(buffer)
-  if (!text) {
-    text = time(gunzip, `unzip packument ${name}`)(buffer)
-      .then(data => data.toString('utf8'))
-      .finally(() => inflating.delete(buffer))
-    inflating.set(buffer, text)
-  }
-  return JSON.parse(await text)
+// Share the text, then parse separately because each route rewrites its own metadata.
+const readPackument = async (buffer, name, encoding) => {
+  if (!encoding || encoding === 'identity') return JSON.parse(buffer.toString('utf8'))
+  const text = await shareInFlight(buffer, async () => {
+    const data = await time(gunzip, `unzip packument ${name}`)(buffer)
+    return data.toString('utf8')
+  })
+  return JSON.parse(text)
 }
 
 export const getPackument = async ({boundContext, rules = boundContext.rules}) => {
@@ -35,28 +29,16 @@ export const getPackument = async ({boundContext, rules = boundContext.rules}) =
     return {buffer, headers}
   })
 
-  const packument = await readPackument(buffer, name)
+  const packument = await readPackument(buffer, name, headers['content-encoding'])
   const directives = await getDirectives({ packument, rules, boundContext})
   const _packument = patchPackument({ packument, directives, entrypoint, registry })
-  const vkeys = Object.keys(_packument.versions)
 
   logDenied(packument.name, directives)
 
-  if (vkeys.length === 0) {
+  if (!Object.keys(_packument.versions).length) {
     return {}
   }
-  const deps = getDeps(_packument)
-  const packumentBufferZip = vkeys.length === Object.keys(packument.versions).length && buffer
-  const etag = 'W/' + JSON.stringify(crypto.createHash('sha256').update(`${packument.name}${vkeys.join(',')}`).digest('hex'))
-
-  return {
-    etag,
-    deps,
-    directives,
-    headers,
-    packument: _packument,
-    packumentBufferZip,
-  }
+  return {deps: getDeps(_packument), directives, headers, packument: _packument}
 }
 
 export const patchVersions = ({packument, directives, entrypoint, registry}) => Object.values(packument.versions).reduce((m, v) => {

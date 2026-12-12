@@ -455,7 +455,7 @@ You can declare as many separate firewall profiles as you need.
 [️More config examples](./examples)
 
 ### Cache
-When enabled, the built-in cache stores compressed package metadata and audit results in memory.
+When enabled, the built-in cache stores package metadata as received from the registry (usually gzip) and audit results in memory.
 ```js
 cache: {              // Optional. Defaults to no-cache (null)
   ttl: 5,             // Time to live in minutes. Specifies how long resolved pkg directives will live.
@@ -846,9 +846,9 @@ Run `npm ci` to install the only dev dependency, `fflate`, used to test alternat
 
 The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds 16 KiB. Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
 
-Concurrent requests for the same compressed package metadata share decompression until it finishes. Each request parses its own copy, evaluates its own rules and rewrites its own tarball URLs.
+Concurrent requests for the same compressed package metadata share decompression until it finishes. Each request parses its own copy, evaluates its own rules and rewrites its own tarball URLs. The proxy computes a weak ETag from the final JSON. Concurrent requests for identical JSON share gzip compression until it finishes.
 
-The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
+The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
 
 Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
 

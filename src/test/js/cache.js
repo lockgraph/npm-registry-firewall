@@ -1,5 +1,5 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
-import { createCache, hasHit, withCache } from '../../main/js/cache.js'
+import { createCache, hasHit, shareInFlight, withCache } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
 
 const test = testFactory('cache', import.meta, () => {
@@ -28,6 +28,15 @@ test('marks a key in flight only until the request settles', async () => {
   assert.equal(hasHit('other'), false)
   await pending
   assert.equal(hasHit('pending'), false)
+})
+
+test('shares concurrent work and permits a retry after failure', async () => {
+  const key = 'gzip:example'
+  const first = shareInFlight(key, async () => { throw Error('failed') })
+  assert.equal(shareInFlight(key, async () => 'duplicate'), first)
+  await assert.rejects(first, /failed/)
+  assert.equal(await shareInFlight(key, async () => 'ok'), 'ok')
+  assert.equal(hasHit(key), false)
 })
 
 test('enforces the configured limit in bytes', () => {

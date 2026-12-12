@@ -1,12 +1,18 @@
+import {createHash} from 'node:crypto'
 import {httpError, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NOT_MODIFIED, OK, FOUND} from '../http/index.js'
 import {getPolicy, getPackument, getAssets, assertPolicy} from './engine/api.js'
 import {dropNullEntries, time, jsonBuffer} from '../util.js'
 import {gzip} from '../zip.js'
-import {hasHit, hasKey, hasLocalKey, isNoCache} from '../cache.js'
+import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
 import {logger} from '../logger.js'
 import {getConfig} from '../config.js'
 import {getBoundContext} from './engine/common.js'
 import {createWarmupQueue} from './warmup.js'
+
+const acceptsGzip = encoding => {
+  const match = encoding?.match(/(?:^|,)\s*gzip\s*(?:;\s*q\s*=\s*([\d.]+)\s*)?(?:,|$)/i)
+  return match && (match[1] === undefined || Number(match[1]) > 0)
+}
 
 const warmupPlugin = async (plugin, opts, options) => {
   try {
@@ -78,14 +84,18 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
   const boundContext = await getBoundContext({org, name, version, rules, registry, token, entrypoint, req})
   const {warmup} = getConfig()
   if (warmup > 0 && !isNoCache()) warmupPipeline(boundContext.pipeline, boundContext)
-  const {packument, packumentBufferZip, headers, etag, deps, directives, tarball} = await getAssets(boundContext)
+  const {packument, headers, deps, directives, tarball} = await getAssets(boundContext)
 
   if (!packument) {
     return next(httpError(NOT_FOUND))
   }
 
-  if (req.headers['if-none-match'] === etag) {
-    res.writeHead(NOT_MODIFIED).end()
+  // The weak validator describes the rewritten JSON across both encodings.
+  const body = tarball ? null : jsonBuffer(packument)
+  const etag = body && `W/"${createHash('sha256').update(body).digest('hex')}"`
+  const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
+  if (body && req.headers['if-none-match'] === etag) {
+    res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
   warmupDepPackuments(queue, boundContext, deps, warmup)
@@ -108,18 +118,18 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
   }
 
   // Packument request
-  const isGzip = req.headers['accept-encoding']?.includes('gzip')
+  const isGzip = acceptsGzip(req.headers['accept-encoding'])
   const buffer = isGzip
-    ? packumentBufferZip || await time(gzip, `gzip packument ${name}`)(jsonBuffer(packument))
-    : jsonBuffer(packument)
-  const cl = '' + buffer.length
-  const extra = isGzip
-    ? {'content-length': cl, 'transfer-encoding': null, 'content-encoding': 'gzip', etag}
-    : {'content-length': cl, 'transfer-encoding': null, 'content-encoding': null, etag}
+    ? await shareInFlight('gzip:' + etag, () => time(gzip, `gzip packument ${name}`)(body))
+    : body
 
   res.writeHead(OK, dropNullEntries({
     ...headers,
-    ...extra,
+    'content-length': buffer.length,
+    'transfer-encoding': null,
+    'content-encoding': isGzip ? 'gzip' : null,
+    etag,
+    vary,
   }))
 
   res.end(method === 'GET' ? buffer : undefined)

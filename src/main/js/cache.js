@@ -69,22 +69,22 @@ export const hasKey = name => getCache().has(name)
 
 export const isNoCache = () => getCache() === voidCache
 
-export const withCache = (name, cb, ttl) => {
+export const shareInFlight = (name, load) => {
   const scope = current()
-  const {hits, cache} = scope
-  if (!hits.has(name)) {
-    hits.set(name, (async () => {
-      if (await cache.has(name)) return cache.get(name)
-
-      const value = await cb()
-      // A load can finish after its app has stopped.
-      if (scope.cache === cache) await cache.add(name, value, ttl)
-      return value
-    })().finally(() => hits.delete(name)))
-  }
-
+  const {hits} = scope
+  if (!hits.has(name)) hits.set(name, load(scope).finally(() => hits.delete(name)))
   return hits.get(name)
 }
+
+export const withCache = (name, cb, ttl) => shareInFlight(name, async scope => {
+  const {cache} = scope
+  if (await cache.has(name)) return cache.get(name)
+
+  const value = await cb()
+  // A load can finish after its app has stopped.
+  if (scope.cache === cache) await cache.add(name, value, ttl)
+  return value
+})
 
 export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinity}) => {
   const store = new Map()
