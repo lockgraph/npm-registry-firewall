@@ -4,7 +4,9 @@ import fs from 'node:fs'
 
 import {getCtx} from './als.js'
 import {asArray, asStrOrRegexpArray, genId, load, normalizePath, mergeDeep} from './util.js'
-import { semver } from './semver.js'
+import { isPolicyRange } from './semver.js'
+
+const checkRange = range => assert.ok(isPolicyRange(range), 'cfg: firewall.rules.version semver')
 
 const populateExtra = (target) => {
   const preset = target.extends || target.preset
@@ -87,12 +89,18 @@ const populate = (config) => {
       }) => {
 
         assert.ok(policy || plugin, 'cfg: firewall.rules.policy or firewall.rules.plugin')
-        version && assert.ok(semver.validRange(version), 'cfg: firewall.rules.version semver')
+        if (version !== undefined) checkRange(version)
+        const names = asStrOrRegexpArray(name)
+        for (const n of names || []) {
+          if (typeof n !== 'string') continue
+          const at = n.indexOf('@', 1)
+          if (at !== -1) checkRange(n.slice(at + 1))
+        }
 
         return {
           policy,
           org: asStrOrRegexpArray(org),
-          name: asStrOrRegexpArray(name),
+          name: names,
           version,
           license: asStrOrRegexpArray(license),
           username: asStrOrRegexpArray(username),

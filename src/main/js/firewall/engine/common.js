@@ -2,6 +2,15 @@ import {asArray, mapValuesAsync, normalizePath} from '../../util.js'
 import {logger} from '../../logger.js'
 import {getConfig} from '../../config.js'
 import {cachePrefix} from '../../cache.js'
+import {isVersion} from '../../semver.js'
+import std from '../plugins/std.js'
+import audit, {InvalidAdvisoryRange} from '../plugins/audit.js'
+import {BAD_GATEWAY, httpError} from '../../http/error.js'
+
+const builtins = new Map([
+  ['npm-registry-firewall/std', std],
+  ['npm-registry-firewall/audit', audit]
+])
 
 const getAuth = (token, auth) => token
   ? token?.startsWith('Bearer')
@@ -21,8 +30,10 @@ export const getBoundContext = async ({name, version, rules, registry, token, en
 }
 
 export const getDirectives = ({packument, rules, boundContext}) =>
-  mapValuesAsync(packument.versions, async (entry) =>
-    getDirective({
+  mapValuesAsync(packument.versions, (entry, key) => {
+    // Rules use entry.version, while directives are indexed by the registry key.
+    if (entry?.version !== key || !isVersion(key)) throw httpError(BAD_GATEWAY)
+    return getDirective({
       entry: {
         ...entry,
         time: Date.parse(packument.time[entry.version])
@@ -30,7 +41,7 @@ export const getDirectives = ({packument, rules, boundContext}) =>
       rules,
       boundContext
     })
-  )
+  })
 
 // `directive` is a matched `rule`
 export const getDirective = async ({rules, entry, boundContext}) => {
@@ -46,7 +57,8 @@ export const getDirective = async ({rules, entry, boundContext}) => {
     try {
       const policy = await plugin({rule, entry, options, boundContext})
       return policy ? {rule, options, pluginName, policy} : false
-    } catch (e){
+    } catch (e) {
+      if (e instanceof InvalidAdvisoryRange) throw httpError(BAD_GATEWAY)
       logger.error(`Error in plugin ${pluginName}`, e)
       return false
     }
@@ -60,7 +72,7 @@ export const getPipeline = async (rules) =>
   Promise.all(normalizePipeline(rules).map(async ([_plugin, options]) => {
     const plugin = typeof _plugin === 'function'
       ? _plugin
-      : (await import(_plugin)).default
+      : builtins.get(_plugin) || (await import(_plugin)).default
 
     return [plugin, options]
   }))

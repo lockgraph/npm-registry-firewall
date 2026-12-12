@@ -1,4 +1,4 @@
-import {testFactory, objectContaining} from '../test-utils.js'
+import {assert, testFactory, objectContaining} from '../test-utils.js'
 import {loadConfig} from '../../main/js/index.js'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +8,20 @@ import os from 'node:os'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const test = testFactory('config', import.meta)
+
+test('rejects ambiguous version rules before starting the proxy', () => {
+  const config = rule => loadConfig({
+    server: {},
+    firewall: {'/r': {registry: 'https://registry.npmjs.org', rules: [{policy: 'allow', ...rule}]}}
+  })
+  for (const version of [false, 0, '', '  ', '1 ||', '|| 2', '1 ||  || 3', '>=1\n<2']) {
+    assert.throws(() => config({version}), /firewall.rules.version/)
+  }
+  assert.throws(() => config({name: '@scope/pkg@1 ||'}), /firewall.rules.version/)
+  config({version: '*'})
+  config({version: '>= 1 < 2 || ^3'})
+  config({name: ['@scope/pkg', '@scope/pkg@^1.0', 'foo@1.x', /bar/]})
+})
 
 test('resolves `extends`', () => {
   const config = loadConfig({

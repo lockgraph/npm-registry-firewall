@@ -22,7 +22,7 @@ npm registry proxy with on-the-fly filtering
 * Standalone. No clouds, no subscriptions.
 * Linux / Windows / macOS compatible.
 * Works with [Bun](https://github.com/Jarred-Sumner/bun). But `config.zlib:` [fflate](https://github.com/101arrowz/fflate) does not work because: `worker_threads.Worker option "eval" is not implemented.`
-* Has no npm runtime dependencies in the manifest. The process uses the `semver` bundled with npm, so `npm` must be on `PATH`.
+* Runs without npm or installed runtime dependencies. Version comparison and range matching are implemented in [semver.js](src/main/js/semver.js).
 
 ## Motivation
 
@@ -382,7 +382,7 @@ export function getMetricsDigest(): Record<string, any>
         {
           "policy": "deny",
           "name": "colors",
-          "version": ">= v1.4.0"  // Any semver range: https://github.com/npm/node-semver#ranges
+          "version": ">= v1.4.0"  // Semver range
         },
         {
           "policy": "deny",
@@ -412,6 +412,11 @@ export function getMetricsDigest(): Record<string, any>
   }
 }
 ```
+
+Versions are limited to 256 characters and [ranges](https://github.com/npm/node-semver#ranges) to 4096.
+Use ASCII spaces or tabs between comparators. In `version` and `name@range` rules, each side of `||`
+must contain a range. Use `*` to match all stable versions.
+The proxy returns HTTP 502 if a registry version key is invalid or differs from the entry's version.
 
 ### Multi-config
 You can declare as many separate firewall profiles as you need.
@@ -602,6 +607,9 @@ const plugin = ({
 ```
 
 ### `npm-registry-firewall/audit`
+The plugin rejects invalid `vulnerable_versions` ranges before caching the result.
+With a single registry, an invalid range results in HTTP 502.
+
 Some registries do not provide audit API, that's why the plugin is disabled by default.
 To activate, add a rule:
 ```js
@@ -833,10 +841,11 @@ It seems possible to avoid using package managers to patch lockfiles in the futu
 
 Keep the runtime dependency-free and the JavaScript small enough to audit. Bound memory and background work. Measure throughput, p95/p99 latency, CPU and memory under sustained load and after traffic stops.
 
-Run `npm ci` to install the only dev dependency, `fflate`, used to test alternative gzip support.
+Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip support and `semver` to check the built-in version matcher against npm.
 
 * `npm test` runs the suite against a local registry fixture. No external registry is needed.
 * `npm run test:smoke` runs the tests marked `test.smoke` with built-in compression and no install. For Bun, run `bun src/test/js/all.js --smoke`.
+* For an experimental smoke check with Deno 2.9.9, run `deno run --no-config --no-lock --no-npm --allow-net=127.0.0.1 --allow-read=. src/test/js/all.js --smoke`.
 * `npm test -- '^cache$'` filters by group, test name or file path.
 * `npm run test:bun` runs the same suite with Bun.
 * `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).

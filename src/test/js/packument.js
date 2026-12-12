@@ -1,7 +1,16 @@
-import { testFactory, objectContaining } from '../test-utils.js'
+import { assert, testFactory, objectContaining } from '../test-utils.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
+import { getDirectives } from '../../main/js/firewall/engine/common.js'
 
 const test = testFactory('packument', import.meta)
+
+test('rejects invalid or inconsistent registry version keys before applying rules', async () => {
+  for (const key of ['1.2.3', '1.x', '1.2.3\n', '__proto__']) {
+    const version = key === '1.2.3' ? '1.2.4' : key
+    const packument = {versions: {[key]: {version}}, time: {}}
+    await assert.rejects(getDirectives({packument, rules: []}), {statusCode: 502})
+  }
+})
 
 test('`guessDistTags` returns prev versions if exist in the packument', async () => {
   objectContaining(

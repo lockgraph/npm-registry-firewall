@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { getConfig } from './config.js'

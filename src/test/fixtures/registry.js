@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {gzipSync, gunzipSync} from 'node:zlib'
 

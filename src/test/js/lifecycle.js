@@ -75,6 +75,25 @@ test('isolates metadata by registry order and audit results by endpoint', async 
   }
 })
 
+test('rejects invalid advisory ranges without caching a clean result', async () => {
+  const advisories = {eventsource: [{severity: 'critical', vulnerable_versions: 'invalid'}]}
+  const {registry, close} = await createRegistry({advisories})
+  const rules = [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
+  const app = createApp({
+    server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    firewall: {'/r': {registry, rules}}
+  })
+  await app.start()
+  try {
+    await assert.rejects(get(app, '/r/eventsource'), {statusCode: 502})
+    advisories.eventsource[0].vulnerable_versions = '<1.1.1'
+    assert.deepEqual(Object.keys((await get(app, '/r/eventsource')).versions), ['1.1.1'])
+  } finally {
+    await app.stop()
+    await close()
+  }
+})
+
 test('shares metadata only for the same upstream authorization', async ({registry}) => {
   const app = createApp({
     server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,

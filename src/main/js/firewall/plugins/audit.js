@@ -1,10 +1,12 @@
-import {semver} from '../../semver.js'
+import {isPolicyRange, semver} from '../../semver.js'
 import {request} from '../../http/index.js'
 import {cachePrefix, withCache} from '../../cache.js'
 import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {logger} from '../../logger.js'
 
 const severityOrder = ['critical', 'high', 'moderate', 'low', 'any' ]
+
+export class InvalidAdvisoryRange extends Error {}
 
 export const auditPlugin = async ({entry: {name, version}, options = {}, boundContext: {registry}}) => {
   options.any = options.any || options['*']
@@ -57,7 +59,17 @@ const processQueue = async (batch, registry) => {
     const names = batch.map(({name}) => name)
     logger.info('audit: fetching advisories for', names)
     const advisories = await getAdvisoriesBatch(names, registry)
-    batch.forEach(({name, resolve}) => resolve(advisories[name] || []))
+    if (!advisories || typeof advisories !== 'object' || Array.isArray(advisories)) {
+      throw new InvalidAdvisoryRange('Invalid audit response')
+    }
+    for (const {name, resolve, reject} of batch) {
+      const entries = Object.prototype.hasOwnProperty.call(advisories, name) ? advisories[name] : []
+      if (!Array.isArray(entries) || entries.some(entry => !isPolicyRange(entry?.vulnerable_versions))) {
+        reject(new InvalidAdvisoryRange('Invalid version range in audit response'))
+      } else {
+        resolve(entries)
+      }
+    }
   } catch (e) {
     batch.forEach(({reject}) => reject(e))
   } finally {
