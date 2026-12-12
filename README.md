@@ -1,9 +1,9 @@
 # npm-registry-firewall   📦📦🔥
 npm registry proxy with on-the-fly filtering 
 
-[![CI](https://github.com/antongolub/npm-registry-firewall/workflows/CI/badge.svg)](https://github.com/antongolub/npm-registry-firewall/actions)
-[![Maintainability](https://api.codeclimate.com/v1/badges/ed66fb48706b02e64f8e/maintainability)](https://codeclimate.com/github/antongolub/npm-registry-firewall/maintainability)
-[![Test Coverage](https://api.codeclimate.com/v1/badges/ed66fb48706b02e64f8e/test_coverage)](https://codeclimate.com/github/antongolub/npm-registry-firewall/test_coverage)
+[![CI](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml)
+[![Maintainability](https://lockgraph.github.io/npm-registry-firewall/repometry/maintainability.svg)](https://lockgraph.github.io/npm-registry-firewall/repometry/#overview?area=maintainability)
+[![Test coverage](https://lockgraph.github.io/npm-registry-firewall/repometry/coverage.svg)](https://lockgraph.github.io/npm-registry-firewall/repometry/#overview?area=coverage)
 [![npm (tag)](https://img.shields.io/npm/v/npm-registry-firewall)](https://www.npmjs.com/package/npm-registry-firewall)
 
 ## Key Features
@@ -101,10 +101,10 @@ Uncontrolled use of new versions may have legal and financial consequences. Ther
 
 ## Implementation notes
 The proxy intercepts packuments and tarball requests and applies the specified filters to them:
-* [Removes all](https://github.com/antongolub/npm-registry-firewall/blob/137cf6f1f5a3bd979099c912a3357b2ea6ece402/src/main/js/firewall/packument.js#L57) forbidden entries from packuments.
-* [Returns 404](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L27) if the filtered packument `versions` are empty.
-* [Returns 404](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L23) if `registy/pkg-tarball@version.tgz` does not satisfy the policies.
-* [Passes any other](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/app.js#L49) requests to the remote registry as is.
+* [Removes all](https://github.com/lockgraph/npm-registry-firewall/blob/137cf6f1f5a3bd979099c912a3357b2ea6ece402/src/main/js/firewall/packument.js#L57) forbidden entries from packuments.
+* [Returns 404](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L27) if the filtered packument `versions` are empty.
+* [Returns 404](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L23) if `registy/pkg-tarball@version.tgz` does not satisfy the policies.
+* [Passes any other](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/app.js#L49) requests to the remote registry as is.
 
 ### Presentation
 [npm vulnerabilities: challenge accepted](https://holyjs.ru/talks/703ae2781cbc46d49a007f16834d7c0b/?referer=/persons/15a4605d3664430ba116f38fc7d0613d/) at [HolyJS](https://holyjs.ru/) 2022 Spring 🦆  
@@ -826,7 +826,7 @@ comes to:
 
 ## Roadmap
 It seems possible to avoid using package managers to patch lockfiles in the future. The algorithm will be greatly simplified:
-* Invoke [the registry audit API directly](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/plugins/audit.js#L84).
+* Invoke [the registry audit API directly](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/plugins/audit.js#L84).
 * Read, modify and write lockfiles. [@antongolub/lockfile](https://github.com/antongolub/lockfile) is aimed to solve this issue.
 
 ## Development
@@ -841,6 +841,17 @@ Run `npm ci` to install the only dev dependency, `fflate`, used to test alternat
 * `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
 * `npm run bench:local` measures the server against a fixture on loopback. Pass another checkout with `npm run bench:local -- /path/to/checkout` to run the same workload against that code.
 * `npm run bench` compares the proxy with the public npm registry. It requires network access.
+
+### Repometry
+
+On pushes to `master`, CI saves missing inspections to the `repometry` branch and imports `lcov.info` for the tested commit. It updates the README at the root of `gh-pages`, exports the [report and badges](https://lockgraph.github.io/npm-registry-firewall/repometry/) to `repometry/` on that branch, and requests a GitHub Pages build.
+
+To browse the published history locally, run
+
+```sh
+git fetch origin repometry
+npx --yes repometry@0.17.5 view --store git:origin/repometry
+```
 
 ### Local HTTP benchmark
 
