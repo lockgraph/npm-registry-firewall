@@ -1,0 +1,1 @@
+[["cert.pem",{"inventory":[[{"path":0,"lines":21,"bytes":1265,"language":"pem","analysed":false}]]}],["csr.pem",{"inventory":[[{"path":0,"lines":17,"bytes":1037,"language":"pem","analysed":false}]]}],["key.pem",{"inventory":[[{"path":0,"lines":27,"bytes":1679,"language":"pem","analysed":false}]],"data":"044894686cd4097b9aad80aad2002a48-e55ad050"}]]

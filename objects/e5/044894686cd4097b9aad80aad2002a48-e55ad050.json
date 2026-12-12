@@ -1,0 +1,1 @@
+{"findings":[[{"tool":"secrets","rule":"sensitive-file","category":"secret","level":"medium","message":"Sensitive file: key file","path":0,"line":1,"endLine":1},{"tool":"secrets","rule":"private-key","category":"secret","level":"high","message":"Hard-coded private key","path":0,"line":1,"endLine":1}]]}

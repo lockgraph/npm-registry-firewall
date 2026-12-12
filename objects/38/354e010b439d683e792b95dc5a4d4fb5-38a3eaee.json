@@ -1,0 +1,1 @@
+{"measurements":[[{"definition":"repometry.legal.checked-dependencies/v1","target":"file","path":0,"value":1}]],"findings":[[{"level":"medium","path":0,"line":21,"endLine":26,"anchor":"fflate","groups":["dev"],"message":"fflate@0.7.4 declares no license.","tool":"licenses","rule":"unknown-license","category":"legal"}]]}

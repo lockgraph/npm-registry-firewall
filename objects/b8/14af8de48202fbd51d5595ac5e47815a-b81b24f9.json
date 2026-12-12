@@ -1,0 +1,1 @@
+[{"operation":"licenses/read","value":[{"path":"package-lock.json","packages":[],"facts":["direct","integrity","installScripts","deprecated","edges","license"],"lockfile":{"format":"npm-2","ecosystem":"npm","roots":["0"],"edges":[],"losses":[]},"groups":[],"licenseKinds":{"osi":0,"other":0,"unknown":0}}]}]
