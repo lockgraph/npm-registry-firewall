@@ -1,89 +1,77 @@
-import {asArray, normalizePath, once, replaceAll} from '../util.js'
+import {asArray, normalizePath} from '../util.js'
 
-const normalizeRoute = (item) => {
-  const [m, p, cb] = asArray(item)
-
-  if (typeof m === 'function') {
-    return ['*', [true], m]
-  }
-
-  if (typeof p === 'function') {
-    return [m, [true], p]
-  }
-
-  return [m, asArray(p), cb]
+const compile = item => {
+  const [method, path, handler] = asArray(item)
+  if (typeof method === 'function') return compile(['*', true, method])
+  if (typeof path === 'function') return compile([method, true, path])
+  const [pattern, keys] = asArray(path)
+  return {method, pattern, keys, fn: handler, error: handler.length === 4}
 }
 
-const matchMethod = (method, expected) =>
-  method === expected || expected === '*' || expected === 'ALL'
+const prefix = (url, path) => url === path || url.startsWith(path) && url[path.length] === '/'
 
-const matchUrl = (url, [pattern]) => {
-  if (typeof pattern === 'string') {
-    return url === pattern || url.startsWith(pattern) && url.charAt(pattern.length) === '/'
-  }
-
-  if (pattern instanceof RegExp) {
-    return pattern.test(url)
-  }
-
-  return !!pattern
+const fallback = err => {
+  if (err) throw err
 }
 
-const getRouteParams = (url, pattern, rmap) => rmap && pattern instanceof RegExp
-  ? pattern.exec(url)
-    .slice(1)
-    .reduce((m, v, k) => {
-      const _k = rmap[k]
-      if (_k) {
-        m[_k] = replaceAll(v, '%2f', '/')
+export const createRouter = (routes, base = '/') => {
+  const table = routes.map(compile)
+  const mount = base.endsWith('/') ? base.slice(0, -1) : base
+
+  return (req, res, next = fallback) => {
+    if (base === '*') {
+      const i = req.url.indexOf('/', 1)
+      req.base = i < 0 ? req.url : req.url.slice(0, i)
+      req.url = i < 0 ? '/' : req.url.slice(i)
+    } else {
+      if (!prefix(req.url, mount)) return next()
+      req.base = (req.base || '') + base
+      if (mount) req.url = req.url.slice(mount.length) || '/'
+    }
+
+    const {method} = req
+    const url = req.url.includes('//') || req.url.endsWith('/') ? normalizePath(req.url) : req.url
+    let i = 0
+
+    // A middleware may advance once and still report a late error (e.g. timeout).
+    const dispatch = err => {
+      while (i < table.length) {
+        const route = table[i++]
+        if (route.error !== !!err) continue
+        if (route.method !== '*' && route.method !== 'ALL' && route.method !== method) continue
+        const {pattern, keys, fn} = route
+        let params
+        if (pattern instanceof RegExp) {
+          if (pattern.global || pattern.sticky) pattern.lastIndex = 0
+          const match = pattern.exec(url)
+          if (!match) continue
+          if (keys) {
+            params = {}
+            for (let k = 0; k < keys.length; k++) {
+              if (keys[k]) params[keys[k]] = match[k + 1]?.replace(/%2f/ig, '/')
+            }
+          }
+        } else if (typeof pattern === 'string' ? !prefix(url, pattern) : !pattern) {
+          continue
+        }
+        req.routeParams = params || {}
+        let called = false
+        let failed = false
+        const advance = error => {
+          if (failed || (!error && called)) return
+          if (error) failed = true
+          else called = true
+          return dispatch(error)
+        }
+        try {
+          const result = err ? fn(err, req, res, advance) : fn(req, res, advance)
+          return result && typeof result.then === 'function' ? result.catch(advance) : result
+        } catch (e) {
+          return advance(e)
+        }
       }
-      return m
-    }, {})
-  : {}
-
-const addTrailingSlash = str => str.endsWith('/') ? str : str + '/'
-
-export const createRouter = (routes, base = '/') => async (req, res, next = () => {}) => {
-  if (base === '*') {
-    const i = req.url.indexOf('/', 1)
-    req.base = req.url.slice(0, i)
-    req.url = req.url.slice(i)
-
-  } else if (addTrailingSlash(req.url).startsWith(addTrailingSlash(base))) {
-    req.base = (req.base || '' ) + base
-    req.url = req.url.replace(base, '/').replace('//', '/')
-
-  } else {
-    return next()
-  }
-
-  const url = normalizePath(req.url)
-  const matched = routes
-    .map(normalizeRoute)
-    .filter(([method, pattern]) => matchMethod(req.method, method) && matchUrl(url, pattern))
-
-  let i = 0
-  const getNext = async (err) => {
-    i = matched.findIndex(([,,cb], _i) => _i >= i && !!err  === (cb.length === 4))
-
-    if (i === -1) {
-      return Promise.resolve()
+      if (err) return next(err)
     }
-
-    const _next = once(getNext)
-    const __next = once(getNext)
-    const next = (err) => err ? __next(err) : _next()
-    const args = err ? [err, req, res, next] : [req, res, next]
-    const [, [pattern, rmap], cb] = matched[i++]
-
-    req.routeParams = getRouteParams(url, pattern, rmap)
-
-    try {
-      await cb(...args)
-    } catch (e) { // Debug point
-      await getNext(e)
-    }
+    return dispatch()
   }
-
-  await getNext()
 }

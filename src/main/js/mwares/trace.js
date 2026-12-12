@@ -4,7 +4,7 @@ import { once } from '../util.js'
 import { logger } from '../logger.js'
 import {pushMetric} from "../metric.js";
 
-export const trace = async (req, res, next) => {
+export const trace = (req, res, next) => {
   req.id = res.id = genId()
 
   const ctx = getCtx()

@@ -31,10 +31,11 @@ const sendJson = function(data, code = 200) {
     .end(buffer)
 }
 
-const getBody = async function() {
-  return new Promise((resolve) => {
+const getBody = function() {
+  return new Promise((resolve, reject) => {
     const body = []
     this
+      .once('error', reject)
       .on('data', chunk => {
         body.push(chunk)
       })
@@ -52,27 +53,27 @@ const getJson = async function() {
   }
 }
 
+const fail = (res, err) => {
+  const code = err?.res?.statusCode || INTERNAL_SERVER_ERROR
+  if (res.headersSent) res.destroy()
+  else res.writeHead(code).end(err?.res?.statusMessage || statusMessages[INTERNAL_SERVER_ERROR])
+  logger.error(err)
+}
+
 export const createServer = ({host, port, secure, router, keepAliveTimeout, headersTimeout, requestTimeout }) => {
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
   const lib = secure ? https : http
   const options = {...secure}
   const sockets = createSocketPool()
-  const server = lib.createServer(options, async (req, res) => {
+  const server = lib.createServer(options, (req, res) => {
+    req.body = getBody
+    req.json = getJson
+    res.json = sendJson
     try {
-      req.body = getBody
-      req.json = getJson
-      res.json = sendJson
-      await router(req, res)
-
-    } catch (e) {
-      const message = e?.res?.statusMessage || statusMessages[INTERNAL_SERVER_ERROR]
-      const code = e?.res?.statusCode || INTERNAL_SERVER_ERROR
-
-      res
-        .writeHead(code)
-        .end(message)
-
-      logger.error(e)
+      const result = router(req, res)
+      if (result && typeof result.then === 'function') result.catch(err => fail(res, err))
+    } catch (err) {
+      fail(res, err)
     }
   })
   server.keepAliveTimeout = keepAliveTimeout

@@ -1,3 +1,4 @@
+import { closeAgents } from './http/agent.js'
 import { createServer } from './http/server.js'
 import { createRouter } from './http/router.js'
 import { runInCtx, mixCtx } from './als.js'
@@ -53,6 +54,7 @@ export const _createApp = (cfg, {
     start() { return this.server.start() },
     stop() {
       queue.stop()
+      closeAgents(config)
       stopCache()
       return this.server.stop()
     },

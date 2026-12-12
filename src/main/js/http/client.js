@@ -1,6 +1,6 @@
 import http from 'node:http'
 import https from 'node:https'
-import { parse } from 'node:url'
+import { pipeline } from 'node:stream'
 import { Buffer } from 'node:buffer'
 import zlib from 'node:zlib'
 
@@ -11,16 +11,11 @@ import { getAgent } from './agent.js'
 import { logger } from '../logger.js'
 import { pushMetric } from '../metric.js'
 
-export const request = async (opts) => {
+export const request = async (opts, redirects = 10) => {
   const {url, headers: _headers, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip, skipUnzip, followRedirects, timeout = 30_000, authorization = null} = opts
-  const {
-    protocol,
-    isSecure = protocol === 'https:',
-    path = '/',
-    host,
-    hostname,
-    port = isSecure ? 443 : 80,
-  } = parse(normalizePath(url))
+  const {streamTo} = opts
+  const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
+  const isSecure = protocol === 'https:'
   const lib = isSecure ? https : http
   const agent = getAgent(isSecure)
   const {promise, resolve, reject} = makeDeferred()
@@ -28,7 +23,7 @@ export const request = async (opts) => {
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
   const acceptEncoding = _gzip ? 'gzip' : '*'
   const contentLength = !contentEncoding && body ? '' + Buffer.byteLength(_body) + '' : undefined
-  const headers = dropNullEntries({
+  const headers = streamTo ? {host, connection: 'keep-alive', 'accept-encoding': 'identity'} : dropNullEntries({
     connection: 'keep-alive',
     ...pipe?.req?.headers,
     ..._headers,
@@ -41,9 +36,9 @@ export const request = async (opts) => {
   const params = {
     protocol,
     method,
-    host: hostname,
-    port,
-    path,
+    host: hostname.startsWith('[') ? hostname.slice(1, -1) : hostname,
+    port: port || undefined,
+    path: pathname + search,
     timeout,
     agent,
     headers
@@ -51,7 +46,9 @@ export const request = async (opts) => {
   logger.debug('HTTP >', method, url)
 
   const s = Date.now()
+  const abort = () => req.destroy()
   const req = lib.request(params, res => {
+    if (streamTo) streamTo.removeListener('close', abort)
     res.req = req
     req.res = res
     res._latency = Date.now() - s
@@ -62,10 +59,13 @@ export const request = async (opts) => {
     const {location} = res.headers
 
     if ([FOUND, PERMANENT_REDIRECT, TEMPORARY_REDIRECT].includes(statusCode) && followRedirects && location) {
-      return request({
-        ...opts,
-        url: location
-      }).then(resolve, reject)
+      res.resume()
+      if (!redirects) return reject(new Error('Too many redirects'))
+      try {
+        return request({...opts, url: new URL(location, url).href}, redirects - 1).then(resolve, reject)
+      } catch (e) {
+        return reject(e)
+      }
     }
 
     if (pipe) {
@@ -74,7 +74,21 @@ export const request = async (opts) => {
     }
 
     if (statusCode < OK || statusCode >= MULTIPLE_CHOICES) {
+      if (!pipe) res.resume()
       return reject(httpError(statusCode, {url, method}))
+    }
+
+    if (streamTo) {
+      if (streamTo.destroyed || streamTo.writableEnded) {
+        res.destroy()
+        return resolve()
+      }
+      // Small, known bodies fit in one write. Stream unknown or larger bodies with backpressure.
+      const length = res.headers['content-length']
+      if (length === undefined || Number(length) > 16 * 1024) {
+        streamTo.writeHead(statusCode, res.headers)
+        return pipeline(res, streamTo, err => err ? reject(err) : resolve())
+      }
     }
 
     const data = []
@@ -82,17 +96,21 @@ export const request = async (opts) => {
     res.on('error', () => reject(httpError(statusCode, {url, method})))
     res.on('data', chunk => data.push(chunk))
     res.on('end', async () => {
-      const _buffer = Buffer.concat(data)
-      const buffer = res.headers['content-encoding'] === 'gzip' && !skipUnzip
-        ? await time(gunzip, `unzip ${url}`)(_buffer)
-        : _buffer
-
-      Object.assign(res, {
-        _buffer,
-        buffer,
-        get body() { return this.buffer.toString('utf8') }
-      })
-      resolve(res)
+      try {
+        res._buffer = data.length === 1 ? data[0] : Buffer.concat(data)
+        data.length = 0
+        if (streamTo) {
+          if (!streamTo.destroyed && !streamTo.writableEnded) streamTo.writeHead(statusCode, res.headers).end(res._buffer)
+          return resolve()
+        }
+        res.buffer = res.headers['content-encoding'] === 'gzip' && !skipUnzip
+          ? await time(gunzip, `unzip ${url}`)(res._buffer)
+          : res._buffer
+        Object.defineProperty(res, 'body', {enumerable: true, get() { return this.buffer.toString('utf8') }})
+        resolve(res)
+      } catch (e) {
+        reject(e)
+      }
     })
     res.on('error', (err) => logger.debug('HTTP RES ERROR <', statusCode, method, url, err))
     res.on('end', () => logger.debug('HTTP <', statusCode, method, url))
@@ -102,7 +120,7 @@ export const request = async (opts) => {
   req.on('timeout', () => req.destroy(httpError(REQUEST_TIMEOUT, {url, method})))
   req.on('timeout', () => logger.debug('HTTP REQ TIMEOUT <', method, url))
 
-  promise.req = req
+  if (streamTo) streamTo.once('close', abort)
 
   if (pipe) {
     pipe.req.on('error', reject)

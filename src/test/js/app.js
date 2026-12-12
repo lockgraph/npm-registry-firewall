@@ -120,3 +120,14 @@ test('provides check API', async ({send}) => {
   assert.equal(res.statusCode, 200)
   assert.deepEqual(JSON.parse(res.body), {'eventsource@1.1.0': 'deny'})
 })
+
+test('keeps concurrent metadata filtering and tarball rewrites local to each route', async ({send, base}) => {
+  const [filtered, full] = await Promise.all([send('/registry/eventsource'), send('/npm-proxy/eventsource')])
+  const a = JSON.parse(filtered.body).versions
+  const b = JSON.parse(full.body).versions
+  assert.deepEqual(Object.keys(a), ['1.1.1'])
+  assert.deepEqual(Object.keys(b), ['1.1.0', '1.1.1'])
+  const path = '/eventsource/-/eventsource-1.1.1.tgz'
+  assert.equal(a['1.1.1'].dist.tarball, base + '/registry' + path)
+  assert.equal(b['1.1.1'].dist.tarball, base + '/npm-proxy' + path)
+})
