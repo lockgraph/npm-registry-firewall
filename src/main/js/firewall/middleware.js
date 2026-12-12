@@ -122,8 +122,5 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
     ...extra,
   }))
 
-  if (method === 'GET') {
-    res.write(buffer)
-  }
-  res.end()
+  res.end(method === 'GET' ? buffer : undefined)
 }

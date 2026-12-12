@@ -1,7 +1,7 @@
 import {httpError, REQUEST_TIMEOUT} from '../http/index.js'
 import {getConfig} from '../config.js'
 
-export const timeout = async (req, res, next) => {
+export const timeout = (req, res, next) => {
   const t = getConfig().server.requestTimeout
   if (!t) {
     return next()

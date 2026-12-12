@@ -1,7 +1,9 @@
 import {INTERNAL_SERVER_ERROR, statusMessages} from '../http/index.js'
 import {logger} from '../logger.js'
 
-export const errorBoundary = async (err, req, res, next) => {
+export const errorBoundary = (err, req, res, next) => {
+  if (res.destroyed || res.writableEnded) return
+  if (res.headersSent) return res.destroy()
   const code = err.statusCode || INTERNAL_SERVER_ERROR
   const _message = err.statusMessage || err.message || statusMessages[code] || statusMessages[INTERNAL_SERVER_ERROR]
   const message = Object.values(statusMessages).includes(_message) ? _message : statusMessages[INTERNAL_SERVER_ERROR]

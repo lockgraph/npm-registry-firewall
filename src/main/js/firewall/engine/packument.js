@@ -8,6 +8,20 @@ import {withCache} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {gunzip} from '../../zip.js'
 
+// Share only concurrent decompression. Each request mutates its own parsed metadata.
+const inflating = new WeakMap()
+
+const readPackument = async (buffer, name) => {
+  let text = inflating.get(buffer)
+  if (!text) {
+    text = time(gunzip, `unzip packument ${name}`)(buffer)
+      .then(data => data.toString('utf8'))
+      .finally(() => inflating.delete(buffer))
+    inflating.set(buffer, text)
+  }
+  return JSON.parse(await text)
+}
+
 export const getPackument = async ({boundContext, rules = boundContext.rules}) => {
   const { registry, authorization, entrypoint, name } = boundContext
   const {buffer, headers} = await withCache(`packument-${name}`, async () => {
@@ -21,8 +35,7 @@ export const getPackument = async ({boundContext, rules = boundContext.rules}) =
     return {buffer, headers}
   })
 
-  const body = (await time(gunzip, `unzip packument ${name}`)(buffer)).toString('utf8')
-  const packument = JSON.parse(body)
+  const packument = await readPackument(buffer, name)
   const directives = await getDirectives({ packument, rules, boundContext})
   const _packument = patchPackument({ packument, directives, entrypoint, registry })
   const vkeys = Object.keys(_packument.versions)

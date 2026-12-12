@@ -501,6 +501,8 @@ const cache = () => {
 Pass `null` as `config.firewall.cache` to disable.
 
 ### Agent
+Each app owns its HTTP and HTTPS pools. `app.stop()` closes idle sockets and lets active requests finish. If you supply an agent instance, you manage its lifetime.
+
 Pass a custom implementation of `http(s).Agent` to control the number of concurrent requests to the remote registry.
 This feature is useful if your service is working behind a proxy.
 ```js
@@ -856,7 +858,18 @@ Run `npm ci` to install the only dev dependency, `fflate`, used to test alternat
 * `npm test -- '^cache$'` filters by group, test name or file path.
 * `npm run test:bun` runs the same suite with Bun.
 * `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
+* `npm run bench:local` measures the server against a fixture on loopback. Pass another checkout with `npm run bench:local -- /path/to/checkout` to run the same workload against that code.
 * `npm run bench` compares the proxy with the public npm registry. It requires network access.
+
+### Local HTTP benchmark
+
+The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds 16 KiB. Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
+
+Concurrent requests for the same compressed package metadata share decompression until it finishes. Each request parses its own copy, evaluates its own rules and rewrites its own tarball URLs.
+
+The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
+
+Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
 
 ## Contributing
 Feel free to open any issues: bug reports, feature requests or questions.

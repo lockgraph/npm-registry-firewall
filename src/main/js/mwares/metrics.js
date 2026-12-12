@@ -1,5 +1,5 @@
 import {getMetricsDigest} from '../metric.js'
 
-export const metrics = async (req, res) => {
+export const metrics = (req, res) => {
   res.json(getMetricsDigest())
 }
