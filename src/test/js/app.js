@@ -57,10 +57,13 @@ test('serves uncached packages without warming their dependencies', async ({send
 })
 
 test('shares four warmup slots across routes and applies depth to every sibling', async ({send, warmups, release, done}) => {
+  // An anonymous copy must not suppress a dependency fetch with credentials.
+  await send('/npm-proxy/root1-a')
+  const authorization = 'Bearer private-token'
   warmups.length = 0
   const children = () => warmups.filter(name => name.includes('-')).sort()
   try {
-    await Promise.all([send('/limited/root1'), send('/second/root2')])
+    await Promise.all([send('/limited/root1', {authorization}), send('/second/root2')])
     assert.equal(children().length, 4)
     assert.equal((await send('/registry/d')).statusCode, 200)
   } finally {
@@ -69,6 +72,8 @@ test('shares four warmup slots across routes and applies depth to every sibling'
   await done.promise
   assert.deepEqual(children(), ['root1-a', 'root1-b', 'root1-c', 'root2-a', 'root2-b', 'root2-c'])
   assert.ok(!warmups.includes('grandchild'))
+  assert.equal(JSON.parse((await send('/npm-proxy/root1-a', {authorization})).body).description, 'Private')
+  assert.equal(JSON.parse((await send('/npm-proxy/root1-a')).body).description, 'root1-a')
 })
 
 test('returns healthcheck', async ({send}) => {

@@ -467,7 +467,9 @@ cache: {              // Optional. Defaults to no-cache (null)
 
 With caching enabled, `warmup: 1` prefetches direct dependencies, `2` includes their dependencies, and `true` (the default) removes the depth limit. Set `warmup: false` to disable prefetching.
 
-Routes in an app share up to four active dependency prefetches and 128 waiting entries. Duplicate package names share a slot. When the queue fills, the proxy skips excess prefetches. Client requests bypass the queue. Stopping the app discards waiting entries and lets active fetches finish.
+Metadata requests share cached values and in-flight loads only when the package name, ordered registry list and upstream authorization match. A configured route token takes precedence over client credentials. Audit results are keyed by package and audit endpoint. Cache keys use a SHA-256 digest of the source settings to keep credentials out of keys.
+
+Routes in an app share up to four active dependency prefetches and 128 waiting entries. Duplicate cache keys share a slot. When the queue fills, the proxy skips excess prefetches. Client requests bypass the queue. Stopping the app discards waiting entries and lets active fetches finish.
 
 Each app owns its in-memory cache and tracks in-flight loads separately. Inspect it with `app.cache`. Stopping an app releases its cached values and eviction timer. Starting it again creates a fresh cache and warmup queue. Set the top-level `cache` to `null` to disable storage.
 

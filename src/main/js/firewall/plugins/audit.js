@@ -1,6 +1,6 @@
 import {semver} from '../../semver.js'
 import {request} from '../../http/index.js'
-import {withCache} from '../../cache.js'
+import {cachePrefix, withCache} from '../../cache.js'
 import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {logger} from '../../logger.js'
 
@@ -30,54 +30,39 @@ const getAdvisories = async (name, registry) => {
   return tryQueue(getAdvisoriesDebounced, ...args)
 }
 
-const queues = {}
+const queues = new Map()
+const waiting = []
+let available = 10
 
 const getAdvisoriesDebounced = async (name, registry) =>
-  withCache(`audit-${name}`, () => {
+  withCache(cachePrefix('audit', registry) + name, () => {
     const {promise, resolve, reject} = makeDeferred()
-    const queue = (queues[registry] = queues[registry] || [])
-
-    queue.push({name, resolve, reject})
-
-    processQueue(queue, registry)
+    const batch = queues.get(registry) || []
+    batch.push({name, resolve, reject})
+    if (batch.length === 1) {
+      queues.set(registry, batch)
+      processQueue(batch, registry)
+    }
     return promise
   }, 3600_000)
 
-let auditConcurrency = 10
-const processQueue = async (queue, registry) => {
-  if (auditConcurrency === 0) {
-    return
-  }
-
-  if (queue.length === 0) {
-    return
-  }
-
-  auditConcurrency -= 1
+const processQueue = async (batch, registry) => {
+  // Reserve one slot per batch. A different registry may release the next slot.
+  if (available) available--
+  else await new Promise(resolve => waiting.push(resolve))
   await new Promise(r => setTimeout(r, 5))
-
-  if (queue.length === 0) {
-    auditConcurrency += 1
-    return
-  }
-
-  const batch = queue.slice()
-  queue.length = 0
-
-  // batch = await asyncFilter(batch, async ({name}) => !(await cache.has(name)))
-
-  logger.info('audit: fetching advisories for', batch.map(({name}) => name))
+  queues.delete(registry)
 
   try {
-    const advisories = batch.length
-      ? await getAdvisoriesBatch(batch.map(({name}) => name), registry)
-      : {}
+    const names = batch.map(({name}) => name)
+    logger.info('audit: fetching advisories for', names)
+    const advisories = await getAdvisoriesBatch(names, registry)
     batch.forEach(({name, resolve}) => resolve(advisories[name] || []))
   } catch (e) {
     batch.forEach(({reject}) => reject(e))
   } finally {
-    auditConcurrency += 1
-    processQueue(queue, registry)
+    if (waiting.length) waiting.shift()()
+    else available++
   }
 }
 
