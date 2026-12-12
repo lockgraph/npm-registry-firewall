@@ -460,6 +460,10 @@ cache: {              // Optional. Defaults to no-cache (null)
 ```
 `limit` caps the estimated size of cached values. Keys, JS object overhead and in-flight requests consume additional memory. If a package does not fit, the proxy still serves it and skips prefetching its dependencies.
 
+With caching enabled, `warmup: 1` prefetches direct dependencies, `2` includes their dependencies, and `true` (the default) removes the depth limit. Set `warmup: false` to disable prefetching.
+
+Routes in an app share up to four active dependency prefetches and 128 waiting entries. Duplicate package names share a slot. When the queue fills, the proxy skips excess prefetches. Client requests bypass the queue. Stopping the app discards waiting entries and lets active fetches finish.
+
 You can also provide your own implementation instead, for example, to create [cassandra](https://cassandra.apache.org/_/index.html)-based distributed cache:
 
 ```js

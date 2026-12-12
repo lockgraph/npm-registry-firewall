@@ -34,6 +34,9 @@ export const stopCache = () => {
 
 export const hasHit = name => hits.has(name)
 
+// Skip local hits before queueing work. Custom cache lookups may be async.
+export const hasLocalKey = name => cache?.store instanceof Map && cache.store.has(name)
+
 export const hasKey = (name) => getCache().has(name)
 
 export const isNoCache = () => getCache() === voidCache

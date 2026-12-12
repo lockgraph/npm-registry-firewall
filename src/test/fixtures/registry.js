@@ -26,7 +26,8 @@ export const createRegistry = async () => {
     }
 
     const name = req.url.slice(1)
-    const versions = packages[name]
+    const root = /^root[12]$/.test(name)
+    const versions = root || /^root[12]-[abc]$/.test(name) ? ['1.0.0'] : packages[name]
     if (!versions) return res.writeHead(404).end()
     const packument = {
       name,
@@ -40,7 +41,11 @@ export const createRegistry = async () => {
       packument.time[version] = '2023-01-01'
       packument.versions[version] = {name, version, dist: {tarball}}
     }
-    if (name === 'oversized') {
+    if (root) {
+      packument.versions['1.0.0'].dependencies = Object.fromEntries(['a', 'b', 'c'].map(s => [name + '-' + s, '*']))
+    } else if (name.startsWith('root')) {
+      packument.versions['1.0.0'].dependencies = {grandchild: '*'}
+    } else if (name === 'oversized') {
       res.setHeader('x-padding', 'x'.repeat(4096))
       packument.versions['1.0.0'].dependencies = {child: '*'}
     }

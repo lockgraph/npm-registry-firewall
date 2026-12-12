@@ -13,6 +13,7 @@ import {
   advisory,
   metrics,
 } from './mwares/index.js'
+import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { getCache, stopCache } from './cache.js'
 
@@ -30,7 +31,8 @@ export const _createApp = (cfg, {
     config,
   })
 
-  const firewalls = createRoutes(config)
+  const queue = createWarmupQueue()
+  const firewalls = createRoutes(config, queue)
 
   const router = createRouter([
     ctx({config, logger}),
@@ -50,15 +52,16 @@ export const _createApp = (cfg, {
     config,
     start() { return this.server.start() },
     stop() {
+      queue.stop()
       stopCache()
       return this.server.stop()
     },
   }
 }
 
-export const createRoutes = (config) =>
+export const createRoutes = (config, queue = createWarmupQueue()) =>
   config.firewall.map(({base, entrypoint, registry, token, rules}) => {
-    const f = firewall({registry, rules, entrypoint, token})
+    const f = firewall({registry, rules, entrypoint, token, queue})
     const a = advisory({registry, rules, entrypoint, token})
 
     return createRouter([
