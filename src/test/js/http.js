@@ -72,7 +72,7 @@ test('rejects broken compression and redirect loops without occupying the pool',
   assert.equal((await send('/ok')).body, 'ok')
 })
 
-test('relays small and large payloads intact', async ({url}) => {
+test.smoke('relays small and large payloads intact', async ({url}) => {
   assert.equal((await request({url: url + 'small'})).body, 'small')
   assert.deepEqual((await request({url: url + 'large'})).buffer, chunk)
 })

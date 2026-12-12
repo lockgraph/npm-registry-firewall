@@ -12,17 +12,20 @@ export const objectContaining = (actual, expected) => {
   }
 }
 
-const filter = new RegExp(process.argv[2] || '.')
+export const smokeOnly = process.argv[2] === '--smoke'
+const filter = new RegExp(smokeOnly ? '.' : process.argv[2] || '.')
 const root = new URL('../../', import.meta.url).href
 const suites = []
 
 export const testFactory = (group, meta, setup) => {
   const file = meta.url.slice(root.length)
   const tests = []
-  const test = (name, fn, ms = 5000, only = false) => {
-    if ([group, name, file].some(s => filter.test(s))) tests.push({name, fn, ms, only})
+  const test = (name, fn, ms = 5000, mode) => {
+    if (smokeOnly && mode !== 'smoke') return
+    if ([group, name, file].some(s => filter.test(s))) tests.push({name, fn, ms, only: mode === 'only'})
   }
-  test.only = (name, fn, ms) => test(name, fn, ms, true)
+  test.smoke = (name, fn, ms) => test(name, fn, ms, 'smoke')
+  test.only = (name, fn, ms) => test(name, fn, ms, 'only')
   test.skip = () => {}
   suites.push({group, setup, tests})
   return test

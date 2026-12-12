@@ -23,6 +23,7 @@
     "docs": "mkdir -p docs && cp ./README.md ./docs/README.md",
     "start": "node src/main/js/cli.js config.cjs",
     "test": "node src/test/js/all.js",
+    "test:smoke": "node src/test/js/all.js --smoke",
     "test:bun": "bun src/test/js/all.js",
     "test:cov": "node --test --experimental-test-coverage --test-coverage-include=src/main/**/*.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info src/test/js/all.js",
     "bench:local": "node src/test/js/bench-local.js",
