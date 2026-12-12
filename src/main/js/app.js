@@ -16,47 +16,51 @@ import {
 } from './mwares/index.js'
 import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
-import { getCache, stopCache } from './cache.js'
+import { createCacheScope } from './cache.js'
 
-export { getCache, stopCache }
+export { getCache, stopCache } from './cache.js'
 
 export const _createApp = (cfg, {
   cache,
   logger
 } = {}) => {
   const config = loadConfig(cfg)
-  getCache(cache || config.cache) // init cache
+  mixCtx({logger, config})
 
-  mixCtx({
-    logger,
-    config,
-  })
+  const init = () => {
+    const queue = createWarmupQueue()
+    const cacheScope = createCacheScope(cache || config.cache)
+    const router = createRouter([
+      ctx({config, logger, cacheScope}),
+      timeout,
+      trace,
+      ['GET', config.server.healthcheck, healthcheck],
+      ['GET', config.server.metrics, metrics],
+      ...createRoutes(config, queue),
+      notFound,
+      errorBoundary,
+    ], config.server.base)
 
-  const queue = createWarmupQueue()
-  const firewalls = createRoutes(config, queue)
+    return {router, queue, cacheScope}
+  }
 
-  const router = createRouter([
-    ctx({config, logger}),
-    timeout,
-    trace,
-    ['GET', config.server.healthcheck, healthcheck],
-    ['GET', config.server.metrics, metrics],
-    ...firewalls,
-    notFound,
-    errorBoundary,
-  ], config.server.base)
-
-  const server = createServer({...config.server, router})
+  let state = init()
+  const server = createServer({...config.server, router: (req, res) => state.router(req, res)})
 
   return {
     server,
     config,
-    start() { return this.server.start() },
+    get cache() { return state.cacheScope.cache },
+    start() {
+      if (!state.router) state = init()
+      return server.start()
+    },
     stop() {
-      queue.stop()
+      state.queue.stop()
       closeAgents(config)
-      stopCache()
-      return this.server.stop()
+      state.cacheScope.stop()
+      state.router = null
+      return server.stop()
     },
   }
 }

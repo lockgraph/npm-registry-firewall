@@ -1,4 +1,5 @@
-import { getByteLength} from './util.js'
+import {getByteLength} from './util.js'
+import {getCtx} from './als.js'
 
 const voidCache = {
   add() {},
@@ -9,49 +10,61 @@ const voidCache = {
   byteLength() {return 0}
 }
 
-const hits = new Map()
-
-let cache
-
-export const getCache = (opts) => {
-  if (cache) {
-    return cache
-  } else if (!opts?.ttl) {
-    cache = voidCache
-  } else if (typeof opts.get === 'function') { // Custom cache implementation
-    cache = opts
-  } else {
-    cache = createCache(opts)
+export const createCacheScope = opts => {
+  const custom = typeof opts?.get === 'function'
+  const cache = custom ? opts : opts?.ttl ? createCache(opts) : voidCache
+  return {
+    cache,
+    hits: new Map(),
+    stop() {
+      if (!custom && cache !== voidCache) cache.close()
+      this.hits.clear()
+      this.cache = voidCache
+    }
   }
+}
 
-  return cache
+// Calls made outside an app have an independent, explicitly initialized cache.
+let standalone = createCacheScope()
+const current = () => getCtx().cacheScope || standalone
+
+export const getCache = opts => {
+  const scope = current()
+  if (opts && scope === standalone && scope.cache === voidCache) {
+    standalone = createCacheScope(opts)
+    return standalone.cache
+  }
+  return scope.cache
 }
 
 export const stopCache = () => {
-  clearInterval(getCache().timer)
-  cache = voidCache
+  const scope = current()
+  scope.stop()
+  if (scope === standalone) standalone = createCacheScope()
 }
 
-export const hasHit = name => hits.has(name)
+export const hasHit = name => current().hits.has(name)
 
 // Skip local hits before queueing work. Custom cache lookups may be async.
-export const hasLocalKey = name => cache?.store instanceof Map && cache.store.has(name)
+export const hasLocalKey = name => {
+  const {store} = getCache()
+  return store instanceof Map && store.has(name)
+}
 
-export const hasKey = (name) => getCache().has(name)
+export const hasKey = name => getCache().has(name)
 
 export const isNoCache = () => getCache() === voidCache
 
 export const withCache = (name, cb, ttl) => {
+  const scope = current()
+  const {hits, cache} = scope
   if (!hits.has(name)) {
     hits.set(name, (async () => {
-      const cache = getCache()
-      if (await cache.has(name)) {
-        return cache.get(name)
-      }
+      if (await cache.has(name)) return cache.get(name)
 
       const value = await cb()
-      await cache.add(name, value, ttl)
-
+      // A load can finish after its app has stopped.
+      if (scope.cache === cache) await cache.add(name, value, ttl)
       return value
     })().finally(() => hits.delete(name)))
   }
@@ -73,6 +86,11 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
   }, evictionTimeout)
 
   const cache = {
+    close() {
+      clearInterval(timer)
+      store.clear()
+      totalByteLength = 0
+    },
     add(key, value, _ttl) {
       const byteLength = getByteLength(value)
       const nextByteLength = totalByteLength - (store.get(key)?.byteLength || 0) + byteLength

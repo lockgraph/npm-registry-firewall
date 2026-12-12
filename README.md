@@ -189,6 +189,7 @@ await assertPolicy({
 type LetAsync<T> = T | Promise<T>
 
 type TApp = {
+  readonly cache: TCacheImpl
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -250,6 +251,8 @@ type TCacheImpl = {
   has(key: string): LetAsync<boolean>
   get(key: string): LetAsync<any>
   del(key: string): LetAsync<void>
+  size?(): number
+  byteLength?(): number
 }
 
 type TFirewallConfigEntry = {
@@ -269,7 +272,7 @@ type TConfig = {
   extend?: string
   agent?: TAgentConfig
   log?: { level?: TLogeLevel }
-  cache?: TCacheConfig | TCacheImpl
+  cache?: TCacheConfig | TCacheImpl | null
   warmup?: boolean | number
 }
 
@@ -297,7 +300,9 @@ type TAppOpts = {
   cache?: TCacheImpl
 }
 
-export function createApp(config: string | TConfig, opts?: TAppOpts): Promise<TApp>
+export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
+export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
+export function stopCache(): void
 
 type TLoggerOptions = {
   extra?: Record<string, any>,
@@ -464,41 +469,15 @@ With caching enabled, `warmup: 1` prefetches direct dependencies, `2` includes t
 
 Routes in an app share up to four active dependency prefetches and 128 waiting entries. Duplicate package names share a slot. When the queue fills, the proxy skips excess prefetches. Client requests bypass the queue. Stopping the app discards waiting entries and lets active fetches finish.
 
-You can also provide your own implementation instead, for example, to create [cassandra](https://cassandra.apache.org/_/index.html)-based distributed cache:
+Each app owns its in-memory cache and tracks in-flight loads separately. Inspect it with `app.cache`. Stopping an app releases its cached values and eviction timer. Starting it again creates a fresh cache and warmup queue. Set the top-level `cache` to `null` to disable storage.
+
+Inside request handlers, `getCache()` returns the current app's cache. Outside an app, `getCache()` and `stopCache()` operate on a separate standalone cache. The standalone `getCache({ttl, evictionTimeout})` helper accepts milliseconds.
+
+To use custom storage, supply an object with `add`, `get`, `has` and `del` methods. They may be asynchronous. The caller manages its lifetime. Passing the same instance to multiple apps shares its stored values.
 
 ```js
-import {createApp} from 'npm-registry-firewall'
-
-const cache = {
-  add() {}, // each method may be async
-  has() {return false},
-  get() {},
-  del() {}
-}
-
-const app = createApp({
-  server: {port: 5000},
-  firewall: {
-    '/registry': {
-      registry: 'https://registry.npmjs.org',
-      cache,
-      rules: []
-    }
-  }
-})
+const app = createApp(config, {cache})
 ```
-Or even a cache factory:
-```js
-const cache = () => {
-  // ... init
-  return {
-    get() {},
-    ...
-  }
-}
-```
-
-Pass `null` as `config.firewall.cache` to disable.
 
 ### Agent
 Each app owns its HTTP and HTTPS pools. `app.stop()` closes idle sockets and lets active requests finish. If you supply an agent instance, you manage its lifetime.
