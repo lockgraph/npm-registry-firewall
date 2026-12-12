@@ -1,19 +1,31 @@
 import {assert, testFactory, objectContaining} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
+import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('app', import.meta, async () => {
   const {registry, close} = await createRegistry()
   const warmups = []
-  const observe = () => false
+  const release = makeDeferred()
+  const done = makeDeferred()
+  let processed = 0
+  const observe = async ({entry}) => {
+    if (entry.name.startsWith('root') && entry.name.includes('-')) {
+      await release.promise
+      if (++processed === 6) done.resolve()
+    }
+    return false
+  }
   observe.warmup = ({name}) => warmups.push(name)
   const app = createApp({
     server: {host: '127.0.0.1', port: 0},
     log: {level: 'error'},
     zlib: process.versions.bun ? 'node:zlib' : 'fflate',
     cache: {ttl: 1, limit: 4096},
+    warmup: 1,
     firewall: {
       '/limited': {registry, rules: [{plugin: [[observe, {}]]}]},
+      '/second': {registry, rules: [{plugin: [[observe, {}]]}]},
       '/registry': {
         registry,
         rules: [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
@@ -28,6 +40,8 @@ const test = testFactory('app', import.meta, async () => {
   return {
     base,
     warmups,
+    release,
+    done,
     send: (path, opts) => request({url: base + path, ...opts}),
     async close() {
       await app.stop()
@@ -40,6 +54,21 @@ test('serves uncached packages without warming their dependencies', async ({send
   const res = await send('/limited/oversized')
   assert.equal(res.statusCode, 200)
   assert.deepEqual(warmups, ['oversized'])
+})
+
+test('shares four warmup slots across routes and applies depth to every sibling', async ({send, warmups, release, done}) => {
+  warmups.length = 0
+  const children = () => warmups.filter(name => name.includes('-')).sort()
+  try {
+    await Promise.all([send('/limited/root1'), send('/second/root2')])
+    assert.equal(children().length, 4)
+    assert.equal((await send('/registry/d')).statusCode, 200)
+  } finally {
+    release.resolve()
+  }
+  await done.promise
+  assert.deepEqual(children(), ['root1-a', 'root1-b', 'root1-c', 'root2-a', 'root2-b', 'root2-c'])
+  assert.ok(!warmups.includes('grandchild'))
 })
 
 test('returns healthcheck', async ({send}) => {
