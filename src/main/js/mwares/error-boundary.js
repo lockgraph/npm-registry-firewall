@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer'
 import {INTERNAL_SERVER_ERROR, statusMessages} from '../http/index.js'
 import {logger} from '../logger.js'
 

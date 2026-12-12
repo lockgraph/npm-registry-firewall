@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {testFactory, assert} from '../test-utils.js'
 import {createApp, request, runInCtx} from '../../main/js/index.js'

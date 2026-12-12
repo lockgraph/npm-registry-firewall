@@ -51,7 +51,7 @@ export const splitStr = v =>
 export const mapValuesAsync = async (obj, cb) =>
   (await Promise.all(Object.entries(obj).map(async ([k, v]) => ({
       k,
-      v: await cb(v)
+      v: await cb(v, k)
     })
   )))
     .reduce((m, {v, k}) => {

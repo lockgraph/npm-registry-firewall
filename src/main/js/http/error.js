@@ -10,6 +10,7 @@ export const NOT_FOUND =              404
 export const METHOD_NOT_ALLOWED =     405
 export const REQUEST_TIMEOUT =        408
 export const INTERNAL_SERVER_ERROR =  500
+export const BAD_GATEWAY =            502
 
 export const statusMessages = {
   [OK]:                     'OK',
@@ -22,6 +23,7 @@ export const statusMessages = {
   [NOT_FOUND]:              'Not Found',
   [REQUEST_TIMEOUT]:        'Request Timeout',
   [INTERNAL_SERVER_ERROR]:  'Internal Server Error',
+  [BAD_GATEWAY]:            'Bad Gateway',
   [METHOD_NOT_ALLOWED]:     'Method Not Allowed',
   [BAD_REQUEST]:            'Bad request',
 }

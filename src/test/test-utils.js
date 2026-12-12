@@ -1,4 +1,5 @@
 import {strict as assert} from 'node:assert'
+import {setImmediate} from 'node:timers'
 import {flatten} from '../main/js/util.js'
 
 export {assert}
@@ -57,7 +58,7 @@ const run = async () => {
         }
       }
     } finally {
-      await context?.close()
+      await context?.close?.()
     }
   }
   console.log(`${passed} passed, ${failed} failed`)
