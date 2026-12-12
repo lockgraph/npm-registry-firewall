@@ -32,7 +32,7 @@ export const stopCache = () => {
   cache = voidCache
 }
 
-export const hasHit = (cache, name) => hits.has(name)
+export const hasHit = name => hits.has(name)
 
 export const hasKey = (name) => getCache().has(name)
 
@@ -72,8 +72,9 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
   const cache = {
     add(key, value, _ttl) {
       const byteLength = getByteLength(value)
-      if (totalByteLength + byteLength <= limit) {
-        totalByteLength += byteLength
+      const nextByteLength = totalByteLength - (store.get(key)?.byteLength || 0) + byteLength
+      if (nextByteLength <= limit) {
+        totalByteLength = nextByteLength
         store.set(key, {
           key,
           value,

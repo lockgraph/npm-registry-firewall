@@ -4,12 +4,16 @@ import {createApp, request} from '../../main/js/index.js'
 
 const test = testFactory('app', import.meta, async () => {
   const {registry, close} = await createRegistry()
+  const warmups = []
+  const observe = () => false
+  observe.warmup = ({name}) => warmups.push(name)
   const app = createApp({
     server: {host: '127.0.0.1', port: 0},
     log: {level: 'error'},
     zlib: process.versions.bun ? 'node:zlib' : 'fflate',
-    cache: {ttl: 1},
+    cache: {ttl: 1, limit: 4096},
     firewall: {
+      '/limited': {registry, rules: [{plugin: [[observe, {}]]}]},
       '/registry': {
         registry,
         rules: [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
@@ -23,12 +27,19 @@ const test = testFactory('app', import.meta, async () => {
   app.config.server.entrypoint = base
   return {
     base,
+    warmups,
     send: (path, opts) => request({url: base + path, ...opts}),
     async close() {
       await app.stop()
       await close()
     }
   }
+})
+
+test('serves uncached packages without warming their dependencies', async ({send, warmups}) => {
+  const res = await send('/limited/oversized')
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(warmups, ['oversized'])
 })
 
 test('returns healthcheck', async ({send}) => {

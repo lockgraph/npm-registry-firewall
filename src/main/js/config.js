@@ -25,6 +25,7 @@ const populate = (config) => {
   const cache = config.cache
     ? {
       name: config.cache.name || genId(),
+      limit: config.cache.limit,
       ttl: config.cache.ttl * 60_000,
       evictionTimeout: (config.cache.evictionTimeout || config.cache.ttl) * 60_000
     }

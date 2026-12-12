@@ -4,6 +4,7 @@ import {gzipSync, gunzipSync} from 'node:zlib'
 
 const packages = {
   d: ['0.1.0'],
+  oversized: ['1.0.0'],
   eventsource: ['1.1.0', '1.1.1'],
   '@antongolub/git-root': ['1.5.6']
 }
@@ -38,6 +39,10 @@ export const createRegistry = async () => {
       const tarball = `${registry}/${name}/-/${name.split('/').pop()}-${version}.tgz`
       packument.time[version] = '2023-01-01'
       packument.versions[version] = {name, version, dist: {tarball}}
+    }
+    if (name === 'oversized') {
+      res.setHeader('x-padding', 'x'.repeat(4096))
+      packument.versions['1.0.0'].dependencies = {child: '*'}
     }
     res.setHeader('content-encoding', 'gzip')
     res.end(gzipSync(JSON.stringify(packument)))

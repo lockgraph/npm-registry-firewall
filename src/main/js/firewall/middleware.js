@@ -19,22 +19,23 @@ const warmupPipeline = (pipeline, opts, warmup = getConfig().warmup) => {
   })
 }
 
-const warmupDepPackuments = (name, deps, boundContext, rules, warmup = getConfig().warmup) => {
-  if (warmup <= 0 || isNoCache()) return
+const warmupDepPackuments = async (name, deps, boundContext, rules, warmup = getConfig().warmup) => {
+  if (warmup <= 0 || !deps?.length || isNoCache()) return
+  // A rejected cache entry cannot break a dependency cycle.
+  if (!await hasKey(`packument-${name}`)) return
 
   const {registry, authorization, entrypoint, pipeline} = boundContext
   logger.debug(`warmup ${name} deps`, deps)
 
   deps.forEach(async (name) => {
-    if (hasHit(`packument-${name}`) || await hasKey(`packument-${name}`)) {
-      return
-    }
-    const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
     try {
+      const key = `packument-${name}`
+      if (hasHit(key) || await hasKey(key)) return
+      const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
       warmupPipeline(pipeline, {name, registry, org}, warmup--)
 
       const {deps: _deps} = await getPackument({ boundContext: {registry, authorization, entrypoint, name, org, pipeline}, rules })
-      warmupDepPackuments(name, _deps, boundContext, rules, warmup--)
+      await warmupDepPackuments(name, _deps, boundContext, rules, warmup--)
     } catch (e) {
       logger.warn('warmup error', e.message, e.stack)
     }
@@ -82,6 +83,7 @@ export const firewall = ({registry, rules, entrypoint, token}) => async (req, re
     return
   }
   warmupDepPackuments(name, deps, boundContext, rules)
+    .catch(e => logger.warn('warmup error', e.message, e.stack))
 
   // Tarball request
   if (tarball) {

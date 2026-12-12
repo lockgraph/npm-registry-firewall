@@ -450,7 +450,7 @@ You can declare as many separate firewall profiles as you need.
 [️More config examples](./examples)
 
 ### Cache
-By default, _nrf_ uses a simple in-memory cache to store patched packuments.
+When enabled, the built-in cache stores compressed package metadata and audit results in memory.
 ```js
 cache: {              // Optional. Defaults to no-cache (null)
   ttl: 5,             // Time to live in minutes. Specifies how long resolved pkg directives will live.
@@ -458,6 +458,8 @@ cache: {              // Optional. Defaults to no-cache (null)
   limit: 1000000      // Optional. Max cache size in bytes. Defaults to Infinity
 }
 ```
+`limit` caps the estimated size of cached values. Keys, JS object overhead and in-flight requests consume additional memory. If a package does not fit, the proxy still serves it and skips prefetching its dependencies.
+
 You can also provide your own implementation instead, for example, to create [cassandra](https://cassandra.apache.org/_/index.html)-based distributed cache:
 
 ```js
