@@ -10,6 +10,41 @@ const maxAdvisoryTerms = 256
 
 export class InvalidAdvisoryRange extends Error {}
 
+const cve = /^CVE-\d{4}-\d{4,}$/i
+const ghsa = /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i
+const githubUrl = 'https://github.com/advisories/'
+
+const isExcluded = (entry, ids) => {
+  const hasGHSA = id => typeof id === 'string' && ghsa.test(id) && ids.has(id.toUpperCase())
+  const hasCVE = id => typeof id === 'string' && cve.test(id) && ids.has(id.toUpperCase())
+  const {id, url, cves} = entry
+  if (hasGHSA(id) || hasGHSA(entry.github_advisory_id)) return true
+  if (typeof url === 'string' && url.startsWith(githubUrl) && hasGHSA(url.slice(githubUrl.length))) return true
+  // A single CVE cannot waive a grouped advisory.
+  if (cves != null) return Array.isArray(cves) && cves.length > 0 && cves.every(hasCVE)
+  return hasCVE(entry.cve ?? id)
+}
+
+// Each rule gets a private view of the shared, validated advisory response.
+const select = Symbol('audit.select')
+export const prepareAuditOptions = options => {
+  if (options?.exclude === undefined || options[select]) return options
+  const ids = new Set()
+  for (const id of asArray(options.exclude)) {
+    if (typeof id !== 'string' || !(cve.test(id) || ghsa.test(id))) {
+      throw new TypeError('audit.exclude expects CVE or GHSA IDs')
+    }
+    ids.add(id.toUpperCase())
+  }
+  if (!ids.size) return {...options, exclude: undefined}
+  const views = new WeakMap()
+  const filter = checks => {
+    if (!views.has(checks)) views.set(checks, checks.filter(({entry}) => !isExcluded(entry, ids)))
+    return views.get(checks)
+  }
+  return {...options, [select]: filter}
+}
+
 // Keep parsed ranges only as long as their response lives, including during warmup.
 const prepared = new WeakMap()
 const prepare = entries => {
@@ -22,15 +57,17 @@ const prepare = entries => {
     if (!range || range.count > remaining) throw new InvalidAdvisoryRange('Invalid or excessive advisory ranges')
     remaining -= range.count
     const rank = severityOrder.indexOf(entry.severity)
-    return {rank: rank < 0 ? severityOrder.length : rank, sets: range.sets}
+    return {entry, rank: rank < 0 ? severityOrder.length : rank, sets: range.sets}
   })
   prepared.set(entries, checks)
   return checks
 }
 
 export const auditPlugin = async ({entry: {name, version}, options = {}, boundContext: {registry}}) => {
+  const filter = prepareAuditOptions(options)[select]
   const advisories = await getAdvisories(name, options.registry || registry)
-  const checks = prepare(advisories)
+  const all = prepare(advisories)
+  const checks = filter ? filter(all) : all
   if (!checks.length) return false
   const matches = versionMatcher(version)
   let worst = Infinity

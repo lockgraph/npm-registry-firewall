@@ -1,7 +1,7 @@
 import {testFactory, assert} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {auditPlugin} from '../../main/js/firewall/plugins/audit.js'
-import {getDirective} from '../../main/js/firewall/engine/common.js'
+import {getDirective, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {runInCtx} from '../../main/js/als.js'
 import {createCacheScope} from '../../main/js/cache.js'
 
@@ -31,6 +31,65 @@ test('an unknown severity cannot cancel a matching critical advisory', async ({r
     entry: {name: 'eventsource', version: '1.1.0'}, options: {critical: 'deny'}, boundContext: {registry}
   }))
   assert.equal(policy, 'deny')
+})
+
+const checkExclusions = (entries, exclude) => {
+  const cacheScope = createCacheScope({has: () => true, get: () => entries})
+  const options = Object.freeze({deny: 'critical', warn: 'low', exclude})
+  return runInCtx({cacheScope}, () => auditPlugin({
+    entry: {name: 'pkg', version: '1.2.3'}, options, boundContext: {registry: 'local'}
+  }))
+}
+
+test('excludes only matching advisories before choosing the highest severity', async () => {
+  const critical = {severity: 'critical', vulnerable_versions: '*', cves: ['CVE-2025-12345']}
+  const low = {severity: 'low', vulnerable_versions: '<2', cve: 'CVE-2025-6789'}
+  const entries = Object.freeze([Object.freeze(critical), Object.freeze(low)])
+  assert.equal(await checkExclusions(entries, ['CVE-2025-1234']), 'deny')
+  assert.equal(await checkExclusions(entries, Object.freeze(['cve-2025-12345'])), 'warn')
+  assert.equal(await checkExclusions(entries, ['CVE-2025-12345', 'CVE-2025-6789']), false)
+  assert.equal(await checkExclusions(entries, []), 'deny')
+})
+
+test('keeps a multi-CVE advisory until all its CVEs are excluded', async () => {
+  const cves = ['CVE-2025-1111', 'CVE-2025-2222']
+  const entries = [{severity: 'critical', vulnerable_versions: '*', id: cves[0], cves}]
+  assert.equal(await checkExclusions(entries, [cves[0]]), 'deny')
+  assert.equal(await checkExclusions(entries, cves), false)
+})
+
+test('matches npm advisory URLs exactly and never infers an ID from free text', async () => {
+  const ghsa = 'GHSA-2345-6789-cfgh'
+  const url = 'https://github.com/advisories/' + ghsa
+  const advisory = {severity: 'critical', vulnerable_versions: '*', id: 123, title: ghsa}
+  assert.equal(await checkExclusions([{...advisory, url}], [ghsa]), false)
+  assert.equal(await checkExclusions([{...advisory, github_advisory_id: ghsa}], ghsa), false)
+  assert.equal(await checkExclusions([{...advisory, id: 'CVE-2025-6789'}], 'CVE-2025-6789'), false)
+  for (const fields of [{}, {cves: []}, {cves: [null]}, {url: url + '/extra'}, {url: 'https://example.org/' + ghsa}]) {
+    assert.equal(await checkExclusions([{...advisory, ...fields}], [ghsa]), 'deny')
+  }
+})
+
+test('a direct plugin call can revoke an exception without flushing the response cache', async () => {
+  const cve = 'CVE-2025-1234'
+  const entries = [{severity: 'critical', vulnerable_versions: '*', cve}]
+  const cacheScope = createCacheScope({has: () => true, get: () => entries})
+  const options = {critical: 'deny', exclude: [cve]}
+  const check = () => runInCtx({cacheScope}, () => auditPlugin({
+    entry: {name: 'pkg', version: '1.2.3'}, options, boundContext: {registry: 'local'}
+  }))
+  assert.equal(await check(), false)
+  options.exclude = []
+  assert.equal(await check(), 'deny')
+})
+
+test('validates audit exclusions before evaluating rules and still validates excluded ranges', async () => {
+  for (const exclude of [['*'], [/CVE/], [123], [null], ['CVE-2025-1'], ['CVE-2025-1234\n']]) {
+    const plugin = ['npm-registry-firewall/audit', {exclude}]
+    await assert.rejects(getPipeline([{plugin}]), /audit.exclude/)
+  }
+  const entries = [{severity: 'critical', vulnerable_versions: 'invalid', cve: 'CVE-2025-1234'}]
+  await assert.rejects(checkExclusions(entries, ['CVE-2025-1234']), /advisory ranges/)
 })
 
 test('parses a cached advisory once across package versions', async ({registry}) => {
