@@ -97,6 +97,10 @@ test('isolates audit exceptions across routes, warmup and repeated cache hits', 
     }
     assert.deepEqual(await get(app, '/exception/_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'warn'})
     assert.deepEqual(await get(app, '/strict/_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'deny'})
+
+    advisories.eventsource[0].cves = ['CVE-2025-5678']
+    for (const [key, entry] of app.cache.store) if (key.startsWith('audit:')) entry.validTill = 0
+    assert.deepEqual(await get(app, '/exception/_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'deny'})
   } finally {
     await app.stop()
     await close()

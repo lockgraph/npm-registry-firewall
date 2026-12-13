@@ -27,6 +27,7 @@ export const createCacheScope = opts => {
   const cache = custom ? opts : opts?.ttl ? createCache(opts) : voidCache
   return {
     cache,
+    custom,
     hits: new Map(),
     prefixes: new Map(),
     stop() {
@@ -61,8 +62,8 @@ export const hasHit = name => current().hits.has(name)
 
 // Skip local hits before queueing work. Custom cache lookups may be async.
 export const hasLocalKey = name => {
-  const {store} = getCache()
-  return store instanceof Map && store.has(name)
+  const {cache, custom} = current()
+  return !custom && cache.has(name)
 }
 
 export const hasKey = name => getCache().has(name)
@@ -78,7 +79,10 @@ export const shareInFlight = (name, load) => {
 
 export const withCache = (name, cb, ttl) => shareInFlight(name, async scope => {
   const {cache} = scope
-  if (await cache.has(name)) return cache.get(name)
+  if (!scope.custom || await cache.has(name)) {
+    const cached = await cache.get(name)
+    if (cached != null) return cached
+  }
 
   const value = await cb()
   // A load can finish after its app has stopped.
@@ -93,11 +97,15 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
   const timer = setInterval(() => {
     const now = Date.now()
     store.forEach(({validTill, key}) => {
-      if (now > validTill) {
-        cache.del(key)
-      }
+      if (now >= validTill) cache.del(key)
     })
   }, evictionTimeout)
+
+  const lookup = key => {
+    const entry = store.get(key)
+    if (!entry || entry.validTill > Date.now()) return entry
+    cache.del(key)
+  }
 
   const cache = {
     close() {
@@ -120,10 +128,10 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
       return value
     },
     has(key) {
-      return store.has(key)
+      return !!lookup(key)
     },
     get(key) {
-      return store.get(key)?.value || null
+      return lookup(key)?.value ?? null
     },
     del(key) {
       totalByteLength -= store.get(key)?.byteLength || 0
