@@ -1,7 +1,11 @@
 type LetAsync<T> = T | Promise<T>
 
 type TApp = {
+  readonly popularity?: {
+    top(base: string, limit?: number): Promise<TPopularityEntry[]>
+  }
   readonly cache: TCacheImpl
+  readonly caches: Readonly<Partial<Record<TCacheKind, TCacheImpl>>>
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -23,6 +27,7 @@ type TServerConfig = {
   base?: string
   entrypoint?: string
   healthcheck?: string | null
+  ready?: string | null
   metrics?: string | null
   secure?: {
     key: string,
@@ -62,7 +67,17 @@ type TCacheConfig = {
   limit?: number // in bytes
 }
 
-type TCacheImpl = {
+type TCacheKind = 'packument' | 'audit'
+type TStores<T> = T | Partial<Record<TCacheKind, T | null>>
+type TPackages = string[] | Record<string, string[]>
+
+export type TPopularityEntry = {name: string, count: number}
+export type TPopularityProvider = {
+  record(key: string, name: string): LetAsync<unknown>
+  top(key: string, limit: number): LetAsync<readonly TPopularityEntry[]>
+}
+
+export type TCacheImpl = {
   add(key: string, value: any, ttl?: number): LetAsync<any>
   has(key: string): LetAsync<boolean>
   get(key: string): LetAsync<any>
@@ -90,8 +105,17 @@ type TConfig = {
   extend?: string
   agent?: TAgentConfig
   log?: { level?: TLogeLevel }
-  cache?: TCacheConfig | TCacheImpl | null
-  warmup?: boolean | number
+  cache?: TStores<TCacheConfig | TCacheImpl> | null
+  popularity?: {limit?: number, file?: string, provider?: TPopularityProvider}
+  warmup?: boolean | number | {
+    packages?: TPackages
+    popular?: number
+    history?: string
+    blocking?: boolean
+    timeout?: number
+  }
+  prefetch?: boolean | {depth?: number, limit?: number}
+  refresh?: {interval: number, packages?: TPackages}
   warmupLimit?: number
 }
 
@@ -117,7 +141,8 @@ export type TPlugin<Options = any> = {
 
 type TAppOpts = {
   logger?: TLogger
-  cache?: TCacheImpl
+  popularity?: TPopularityProvider
+  cache?: TStores<TCacheImpl>
   plugins?: Record<string, TPlugin>
 }
 

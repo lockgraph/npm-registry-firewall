@@ -1,0 +1,116 @@
+import {strict as assert} from 'node:assert'
+import {runInCtx} from '../als.js'
+import {logger} from '../logger.js'
+import {getBoundContext} from './engine/common.js'
+import {loadPackument} from './engine/packument.js'
+import {warmupPipeline} from './warmup.js'
+import {isPackage} from './popularity.js'
+
+const duration = n => Number.isInteger(n) && n > 0 && n <= 2 ** 31 - 1
+
+const lists = (packages, firewall) => {
+  if (Array.isArray(packages)) {
+    assert.ok(firewall.length === 1, 'Use package lists keyed by firewall route')
+    packages = {[firewall[0].base]: packages}
+  }
+  assert.ok(packages && typeof packages === 'object', 'Invalid package lists')
+  const result = new Map()
+  for (const [base, names] of Object.entries(packages)) {
+    assert.ok(firewall.some(route => route.base === base), 'Unknown warmup route')
+    assert.ok(Array.isArray(names) && names.every(isPackage), 'Invalid warmup package')
+    result.set(base, new Set(names))
+  }
+  return result
+}
+
+export const createStartup = ({firewall, warmup, refresh}, ranking) => {
+  const startup = typeof warmup === 'object'
+  if (!startup && !refresh) return
+  const {packages = {}, blocking = false, timeout = 30_000, popular = 0} = startup ? warmup : {}
+  assert.ok(!Array.isArray(warmup) && typeof blocking === 'boolean' && duration(timeout), 'Invalid warmup options')
+  assert.ok(!refresh || duration(refresh.interval), 'Invalid refresh.interval')
+  const initial = lists(packages, firewall)
+  const periodic = refresh?.packages === undefined ? initial : lists(refresh.packages, firewall)
+  let timer, cancel
+  let stopped = false
+
+  async function* targets(source, round) {
+    for (const route of firewall) {
+      for (const name of source.get(route.base) || []) yield {route, name}
+    }
+    if (!popular) return
+    for (const route of firewall) {
+      if (round.cancelled) return
+      try {
+        for (const {name} of await ranking.top(route.base, popular)) {
+          if (!source.get(route.base)?.has(name)) yield {route, name}
+        }
+      } catch {
+        logger.warn('Cannot read package popularity', route.base)
+      }
+    }
+  }
+
+  const run = (ctx, periodicRun) => {
+    // Separate in-flight work keeps a slow refresh off the client request path.
+    const round = {refresh: periodicRun, hits: new Map()}
+    const pending = targets(periodicRun ? periodic : initial, round)
+    const worker = async () => {
+      while (!round.cancelled) {
+        const {value: job} = await pending.next()
+        if (!job || round.cancelled) return
+        const {route, name} = job
+        try {
+          const bound = await getBoundContext({...route, name})
+          if (round.cancelled) return
+          const hooks = warmupPipeline(bound.pipeline, bound)
+          try {
+            if (ctx.cacheScope.caches.packument) await loadPackument(bound, true)
+          } finally {
+            await hooks
+          }
+        } catch (error) {
+          logger.warn('warmup failed', name, error?.message || String(error))
+        }
+      }
+    }
+    return runInCtx({...ctx, round}, () => new Promise(resolve => {
+      const finish = () => {
+        if (round.cancelled) return
+        round.cancelled = true
+        cancel = undefined
+        clearTimeout(timer)
+        resolve()
+      }
+      cancel = finish
+      timer = setTimeout(() => {
+        logger.warn('warmup timed out')
+        finish()
+      }, timeout)
+      // Schedule the next pass only after all active work settles, even on timeout.
+      Promise.allSettled(Array.from({length: 4}, worker)).then(() => {
+        finish()
+        if (!stopped && refresh) schedule(ctx)
+      })
+    }))
+  }
+  const schedule = ctx => {
+    timer = setTimeout(() => run(ctx, true), refresh.interval)
+    timer.unref()
+  }
+
+  return {
+    ready: !startup,
+    start(ctx) {
+      if (!startup) return schedule(ctx)
+      const done = run(ctx, false).then(() => { this.ready = true })
+      if (blocking) return done
+    },
+    stop() {
+      if (stopped) return
+      stopped = true
+      clearTimeout(timer)
+      cancel?.()
+    }
+  }
+}

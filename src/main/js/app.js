@@ -17,6 +17,8 @@ import {
   advisory,
   metrics,
 } from './mwares/index.js'
+import { createPopularity } from './firewall/popularity.js'
+import { createStartup } from './firewall/startup.js'
 import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
@@ -25,6 +27,7 @@ export { getCache, stopCache } from './cache.js'
 
 export const _createApp = (cfg, {
   cache,
+  popularity,
   logger,
   plugins
 } = {}) => {
@@ -36,19 +39,24 @@ export const _createApp = (cfg, {
   const init = () => {
     const pipelines = new Map()
     const queue = createWarmupQueue()
+    const ranking = createPopularity(config, popularity)
+    const startup = createStartup(config, ranking)
     const cacheScope = createCacheScope(cache || config.cache)
+    const context = {config, logger, cacheScope, pipelines}
+    const ready = (req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(req, res)
     const router = createRouter([
-      ctx({config, logger, cacheScope, pipelines}),
+      ctx(context),
       timeout,
       trace,
       ['GET', config.server.healthcheck, healthcheck],
       ['GET', config.server.metrics, metrics],
-      ...createRoutes(config, queue),
+      ['GET', config.server.ready, ready],
+      ...createRoutes(config, queue, ranking?.record),
       notFound,
       errorBoundary,
     ], config.server.base)
 
-    return {router, queue, cacheScope, pipelines}
+    return {router, queue, cacheScope, pipelines, startup, context, ranking}
   }
 
   let state = init()
@@ -57,6 +65,8 @@ export const _createApp = (cfg, {
   return {
     server,
     config,
+    get popularity() { return state.ranking && {top: state.ranking.top} },
+    get caches() { return state.cacheScope.caches },
     get cache() { return state.cacheScope.cache },
     async start() {
       if (!state.router) state = init()
@@ -65,6 +75,7 @@ export const _createApp = (cfg, {
         await Promise.all(config.firewall.map(async ({rules}) => {
           current.pipelines.set(rules, await getPipeline(rules, plugins, dir))
         }))
+        if (current.router && current.startup) await current.startup.start(current.context)
       } catch (error) {
         await current.cacheScope.stop()
         current.router = null
@@ -74,9 +85,10 @@ export const _createApp = (cfg, {
       if (current.router) return server.start()
     },
     async stop() {
+      state.startup?.stop()
       state.queue.stop()
       closeAgents(config)
-      const closing = state.cacheScope.stop()
+      const closing = Promise.all([state.cacheScope.stop(), state.ranking?.stop()])
       state.router = null
       if (server.listening) await server.stop()
       await closing
@@ -84,9 +96,9 @@ export const _createApp = (cfg, {
   }
 }
 
-export const createRoutes = (config, queue = createWarmupQueue()) =>
+export const createRoutes = (config, queue = createWarmupQueue(), record) =>
   config.firewall.map(({base, entrypoint, registry, token, rules}) => {
-    const f = firewall({registry, rules, entrypoint, token, queue})
+    const f = firewall({base, record, registry, rules, entrypoint, token, queue})
     const a = advisory({registry, rules, entrypoint, token})
 
     return createRouter([

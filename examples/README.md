@@ -17,6 +17,28 @@ Other versions proceed to the audit plugin. The example reads script names witho
 Use `http://127.0.0.1:8080/npm/` as the registry. See [Operations](../guides/operations.md) for
 single-version and bulk checks.
 
+## Shared package ranking
+
+[redis-popularity.mjs](redis-popularity.mjs) works with a connected `redis` v5 client and Redis 7.
+Supply the client in your own application. The firewall has no Redis dependency.
+
+```js
+import {createApp} from 'npm-registry-firewall'
+import {redisPopularity} from './examples/redis-popularity.mjs'
+
+const app = createApp({
+  ...config,
+  popularity: {limit: 100, provider: redisPopularity(client, 200, 86400)},
+  warmup: {popular: 20}
+})
+await app.start()
+```
+
+This example keeps up to 200 names per route in a sorted set. The ranking resets 24 hours after
+the first observation in each window. Each instance can read up to 100 names and warm the top 20.
+Use a dedicated Redis namespace for instances that should share rankings. Set client timeouts
+and close the client after stopping the apps. See the [provider contract](../guides/operations.md#popularity-provider).
+
 ## Historical rule examples
 
 [QIWI rules](qiwi-std-firewall-rules.js) combine version restrictions with publisher exceptions.

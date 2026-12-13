@@ -37,3 +37,19 @@ export const createWarmupQueue = (concurrency = 4, capacity = 128) => {
     }
   }
 }
+
+const warmupPlugin = async (plugin, opts, options) => {
+  try {
+    await plugin.warmup({...opts, ...options})
+  } catch (e) {
+    logger.error(`Error in plugin ${plugin.name} warmup`, e?.message || String(e))
+  }
+}
+
+export const warmupPipeline = (pipeline, opts) => {
+  const tasks = []
+  for (const [plugin, options, rule] of pipeline) {
+    if (plugin.warmup) tasks.push(warmupPlugin(plugin, opts, options === rule ? undefined : options))
+  }
+  if (tasks.length) return Promise.all(tasks)
+}
