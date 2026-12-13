@@ -1,17 +1,25 @@
-## ⚙️ [nrf](https://github.com/antongolub/npm-registry-firewall) config examples
+# Examples
 
-### External plugin
+[Quick start](../README.md#try-it-locally) · [Policy rules](../guides/policies.md) · [Plugins](../guides/plugins.md)
 
-Run `node src/main/js/cli.js examples/plugins.json` from the repository root.
-The [configuration](./plugins.json) loads [install-scripts.mjs](./install-scripts.mjs)
-next to the config file and serves the proxy at `http://127.0.0.1:8080/npm/`.
-It denies versions that declare a preinstall or postinstall script in registry metadata.
-Versions without those fields continue to the audit plugin. The example never runs package scripts.
+## Check install scripts before audit
 
-### QIWI std firewall rules*
-https://github.com/antongolub/npm-registry-firewall/blob/5e981e9f02e8678fe647f5365f01bc93cd637ad4/examples/qiwi-std-firewall-rules.js#L1-L9  
-<sub>* Just a demo of how it could look like</sub>
+Run the following command from the repository root with port 8080 free.
 
-### OSI compliant licenses
-https://github.com/antongolub/npm-registry-firewall/blob/341aff07ec72fc3bbee6f7f80789db9d92261bd4/examples/osi-compliant-licenses.js#L1-L139  
-https://opensource.org/comment/1105#comment-1105
+```sh
+node src/main/js/cli.js examples/plugins.json
+```
+
+[plugins.json](plugins.json) loads [install-scripts.mjs](install-scripts.mjs) from the same directory.
+It denies versions that declare a `preinstall` or `postinstall` script in their registry metadata.
+Other versions proceed to the audit plugin. The example reads script names without running the scripts.
+
+Use `http://127.0.0.1:8080/npm/` as the registry. See [Operations](../guides/operations.md) for
+single-version and bulk checks.
+
+## Historical rule examples
+
+[QIWI rules](qiwi-std-firewall-rules.js) combine version restrictions with publisher exceptions.
+[License filtering](osi-compliant-licenses.js) shows a custom predicate using a historical license list.
+Both files are CommonJS snippets. Review the policies and save them as `.cjs` before reusing them in an
+ES module project. Check the current license list and handle missing license metadata in your own filter.
