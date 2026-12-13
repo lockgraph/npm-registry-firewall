@@ -103,3 +103,11 @@ test('drops queued work and rejects new work after stop', async () => {
   assert.equal(started, 0)
   assert.equal(queue.add('c', () => started++), false)
 })
+
+test('uses explicit prefetch budgets independently of startup lists', async () => {
+  const graph = {root: ['a', 'b'], a: ['c'], b: [], c: []}
+  assert.deepEqual(await walk(graph, {warmup: {packages: ['a']}}), [])
+  assert.deepEqual(await walk(graph, {warmup: false, prefetch: {depth: 1}}), ['a', 'b'])
+  assert.deepEqual(await walk(graph, {warmup: {}, prefetch: {depth: 3, limit: 1}}), ['a'])
+  assert.deepEqual(await walk(graph, {warmup: 1, prefetch: false}), [])
+})

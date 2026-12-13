@@ -8,27 +8,11 @@ import {logger} from '../logger.js'
 import {getConfig} from '../config.js'
 import {isVersion} from '../semver.js'
 import {getBoundContext} from './engine/common.js'
-import {createWarmupQueue} from './warmup.js'
+import {createWarmupQueue, warmupPipeline} from './warmup.js'
 
 const acceptsGzip = encoding => {
   const match = encoding?.match(/(?:^|,)\s*gzip\s*(?:;\s*q\s*=\s*([\d.]+)\s*)?(?:,|$)/i)
   return match && (match[1] === undefined || Number(match[1]) > 0)
-}
-
-const warmupPlugin = async (plugin, opts, options) => {
-  try {
-    await plugin.warmup({...opts, ...options})
-  } catch (e) {
-    logger.error(`Error in plugin ${plugin.name} warmup`, e?.message || String(e))
-  }
-}
-
-const warmupPipeline = (pipeline, opts) => {
-  const tasks = []
-  for (const [plugin, options, rule] of pipeline) {
-    if (plugin.warmup) tasks.push(warmupPlugin(plugin, opts, options === rule ? undefined : options))
-  }
-  if (tasks.length) return Promise.all(tasks)
 }
 
 const warmupDepPackuments = async (queue, parent, deps, depth, limit, seen) => {
@@ -79,7 +63,7 @@ export const advisory =  ({registry, rules, token}) => async (req, res, next) =>
   res.json(result)
 }
 
-export const firewall = ({registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (req, res, next) => {
+export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (req, res, next) => {
   const {routeParams: {name, org, archive}, method} = req
   req.timed = true
 
@@ -95,11 +79,11 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
   }
 
   const boundContext = await getBoundContext({org, name, version, rules, registry, token, entrypoint, req})
-  const {warmup, warmupLimit} = getConfig()
-  const prefetch = warmup > 0 && !isNoCache()
+  const {depth, limit} = getConfig().prefetch
+  const prefetch = depth > 0 && !isNoCache()
   if (prefetch) warmupPipeline(boundContext.pipeline, boundContext)
   // Count the root once so a cycle back to it consumes no dependency slot.
-  const depsLimit = prefetch && !version && warmupLimit ? warmupLimit + 1 : 0
+  const depsLimit = prefetch && !version && limit ? limit + 1 : 0
   const {packument, headers, deps, directives} = await getPackument({boundContext, depsLimit})
 
   if (version) {
@@ -117,6 +101,8 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
     return next(httpError(NOT_FOUND))
   }
 
+  if (record && (token || !req.headers.authorization)) record(base, name)
+
   // The weak validator describes the rewritten JSON across both encodings.
   const body = jsonBuffer(packument)
   const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
@@ -125,7 +111,7 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
     res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
-  if (deps.length) warmupDepPackuments(queue, boundContext, deps, warmup, depsLimit)
+  if (deps.length) warmupDepPackuments(queue, boundContext, deps, depth, depsLimit)
     .catch(e => logger.warn('warmup error', e.message, e.stack))
 
   // Packument request

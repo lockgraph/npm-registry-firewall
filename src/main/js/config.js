@@ -1,6 +1,7 @@
 import {strict as assert} from 'node:assert'
 import fs from 'node:fs'
 
+import {isSplitCache} from './cache.js'
 import {getCtx} from './als.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
 import {normalizeFilters, pluginList} from './firewall/engine/rules.js'
@@ -14,24 +15,37 @@ const populateExtra = (target) => {
   return {...res, _raw: {...target}}
 }
 
+const store = opts => !opts || typeof opts.get === 'function' ? opts || null : {
+  name: opts.name || genId(),
+  dir: opts.dir,
+  limit: opts.limit,
+  memoryLimit: opts.memoryLimit,
+  ttl: opts.ttl * 60_000,
+  evictionTimeout: (opts.evictionTimeout || opts.ttl) * 60_000
+}
+
 const populate = (config) => {
   // assert.ok(config.firewall, 'cfg: firewall')
 
   const zlib = config.zlib || 'node:zlib'
-  const warmup = config.warmup === true || config.warmup === undefined ? Number.POSITIVE_INFINITY : config.warmup | 0
+  const startup = !!config.warmup && typeof config.warmup === 'object'
   const {warmupLimit = 128} = config
   assert.ok(Number.isSafeInteger(warmupLimit) && warmupLimit >= 0, 'cfg: warmupLimit must be a nonnegative integer')
+  const warmup = startup ? config.warmup
+    : config.warmup === true || config.warmup === undefined ? Infinity : config.warmup | 0
+  const prefetch = {depth: startup ? 0 : warmup, limit: warmupLimit}
+  if (config.prefetch !== undefined) {
+    const opts = config.prefetch
+    assert.ok(typeof opts === 'boolean' || opts && typeof opts === 'object' && !Array.isArray(opts), 'cfg: prefetch')
+    const {depth = opts ? 1 : 0, limit = warmupLimit} = opts
+    assert.ok(Number.isSafeInteger(depth) && depth >= 0, 'cfg: prefetch.depth')
+    assert.ok(Number.isSafeInteger(limit) && limit >= 0, 'cfg: prefetch.limit')
+    Object.assign(prefetch, {depth, limit})
+  }
   const agent = config.agent
-  const cache = config.cache && typeof config.cache.get !== 'function'
-    ? {
-      name: config.cache.name || genId(),
-      dir: config.cache.dir,
-      limit: config.cache.limit,
-      memoryLimit: config.cache.memoryLimit,
-      ttl: config.cache.ttl * 60_000,
-      evictionTimeout: (config.cache.evictionTimeout || config.cache.ttl) * 60_000
-    }
-    : config.cache || null
+  const cache = isSplitCache(config.cache)
+    ? {packument: store(config.cache.packument), audit: store(config.cache.audit)}
+    : store(config.cache)
   const log = config.log || {
     log: {
       level: 'info'
@@ -42,6 +56,7 @@ const populate = (config) => {
     port = 8080,
     base = '/',
     healthcheck = '/healthcheck',
+    ready = startup ? '/ready' : null,
     metrics = '/metrics',
     secure: _secure,
     entrypoint = `${_secure ? 'https' : 'http'}://${host}:${port}`,
@@ -63,6 +78,7 @@ const populate = (config) => {
       entrypoint,
       metrics,
       healthcheck,
+      ready,
       requestTimeout,
       headersTimeout,
       keepAliveTimeout,
@@ -96,6 +112,9 @@ const populate = (config) => {
     server,
     warmup,
     warmupLimit,
+    prefetch,
+    refresh: config.refresh,
+    popularity: config.popularity,
     zlib
   }
 }

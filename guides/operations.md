@@ -29,28 +29,104 @@ the client's authorization header.
 
 ## Cache and warmup
 
-Storage is off by default. To bound stored data and prefetch only direct dependencies, add these
-top-level fields to the configuration.
+Storage is off by default. Choose a shared cache or [separate providers](#per-entity-providers).
+Use these top-level options to warm a project's packages, prefetch direct dependencies on demand
+and refresh the selected packages every four minutes.
 
 ```json
 {
   "cache": {"ttl": 5, "evictionTimeout": 1, "limit": 67108864},
-  "warmup": 1,
-  "warmupLimit": 128
+  "warmup": {
+    "packages": {"/npm": ["eventsource", "@team/utils"]},
+    "popular": 100,
+    "blocking": false,
+    "timeout": 30000
+  },
+  "popularity": {"limit": 100, "file": "./private/top.json"},
+  "prefetch": {"depth": 1, "limit": 128},
+  "refresh": {"interval": 240000}
 }
 ```
 
-| Option | Unit | Behavior |
-| --- | --- | --- |
-| `cache.ttl` | minutes | Lifetime of package metadata. Audit responses have a separate one-hour lifetime. |
-| `cache.evictionTimeout` | minutes | How often to sweep unused expired entries. Defaults to `ttl`. Reads also discard expired entries. |
-| `cache.limit` | bytes | Estimated total size of stored values, unlimited by default. The example uses 64 MiB. |
-| `warmup` | dependency levels | `false` or `0` disables prefetching. `1` fetches direct dependencies, `2` goes one level deeper. The default `true` has no depth limit. |
-| `warmupLimit` | dependency names | Maximum distinct names considered per original request across all branches and levels, including cache hits. Defaults to `128` and must be a nonnegative safe integer. The root package is excluded. Zero disables dependency prefetch. |
+### Startup and refresh
+
+- `warmup.packages` lists package names per firewall path. With one path, a flat array also works.
+  The proxy uses the route's configured token and runs plugin warmup hooks. It never follows
+  dependencies during startup or refresh.
+- `warmup.popular` adds up to N names from the popularity provider per route during startup and
+  refresh. It defaults to zero and is capped by `popularity.limit`.
+- `refresh.interval` in milliseconds enables periodic reloads, even for live cache entries.
+  Set `refresh.packages` to replace the fixed startup list for these passes. The selected top N
+  still applies. Refresh also works on its own with an explicit list.
+
+By default the server accepts requests during startup. With a warmup object, `GET /ready` returns
+503 until the first pass ends, then 200. `/healthcheck` stays available. Set `blocking: true`
+to delay listening instead. Both modes are best effort. A failed package is logged and skipped.
+The timeout defaults to 30,000 ms per pass. It stops new work and releases startup. Up to four
+packages run concurrently. Active operations can finish, and refresh passes never overlap.
+
+To derive a list locally in a CommonJS config, read the root dependencies of an npm v2/v3
+lockfile. Only send names to a registry authorized to receive them.
+
+```js
+const root = require('./package-lock.json').packages['']
+const packages = Object.keys({...root.dependencies, ...root.devDependencies})
+const warmup = {packages}
+```
+
+### Popularity provider
+
+Enable local counting with `popularity: {limit: 100}` or a positive `warmup.popular`.
+Counting works even with caching and warmup disabled. The proxy counts successful client
+metadata lookups per route and skips requests that forward the client's own authorization.
+Background loads never count. The ranking is available through the JavaScript API only.
+
+```js
+const app = createApp({...config, popularity: {limit: 100, file: './private/top.json'}})
+await app.start()
+const top = await app.popularity.top('/npm', 10) // [{name: 'eventsource', count: 42}, ...]
+```
+
+- `app.popularity` is undefined when disabled. The maximum number of results defaults to
+  `warmup.popular` if positive, otherwise 100. Set `popularity.limit` to keep a larger ranking
+  than the subset you warm.
+- The built-in provider keeps at most twice the limit in memory per route. When full, it
+  halves counts and drops one-off entries. Counts are approximate.
+- With `file`, a graceful stop saves the top entries and counts. Use a private file per instance
+  and create its parent directory first. Package names are stored in plain text. The CLI handles
+  SIGINT and SIGTERM. `warmup.history` remains a file alias. Legacy names start with count 1.
+
+To share rankings across instances, inject a provider with `createApp(config, {popularity: adapter})`
+or set `popularity.provider` in the config. Omit `file`. See the [Redis example](../examples/README.md#shared-package-ranking).
+
+| Method | Contract |
+| --- | --- |
+| `record(key, name)` | Increment one package's count atomically. |
+| `top(key, limit)` | Return up to `limit` entries as `{name, count}` in descending order, using positive integer counts. |
+
+Both methods can be asynchronous. The opaque key is scoped to the route, ordered registries and
+route token. Keep each store bounded and set client timeouts. Recording never waits for a remote
+write. At 64 outstanding writes per app the proxy skips new observations. Shutdown waits up to
+one second for outstanding writes. You own the provider and its connection.
+
+### Dependency prefetch
+
+`prefetch.depth` counts dependency levels. Set it to 1 for direct dependencies or 2 for one
+more level. `prefetch: false` disables the walk. With a startup object it is off by default.
+`prefetch.limit` caps distinct names across the whole tree per request, including hits and
+excluding the root. It defaults to 128. Zero disables dependency loading.
+
+Existing configurations keep their behavior. A numeric `warmup` sets prefetch depth, `false`
+disables it, and `true` (the legacy default) allows any depth. `warmupLimit` remains the fallback
+for `prefetch.limit`. Explicit prefetch settings take precedence.
 
 The proxy stores upstream metadata, usually compressed, and audit responses. It evaluates rules on each
 request. Routes can share metadata when the package, ordered registries and authorization match.
 Audit responses are shared by package and audit endpoint. Simultaneous reads share in-flight work.
+
+The shared cache uses `ttl` in minutes for metadata and one hour for audit responses.
+`evictionTimeout` sets the sweep interval in minutes and defaults to `ttl`. Reads also check expiry.
+`limit` caps stored bytes and defaults to unlimited for memory storage.
 
 The byte limit excludes keys, object overhead, parsed ranges and in-flight work. Leave room for these
 when sizing the process. A value that does not fit is served without caching it or prefetching its
@@ -122,6 +198,28 @@ share stored values across apps. Preserve the original value shapes, including b
 These methods can be asynchronous. Optional synchronous `size()` and `byteLength()` supply metrics.
 Inside a request, `getCache()` returns the app's cache. Outside an app, `getCache({ttl, evictionTimeout})`
 uses a standalone cache with **millisecond** settings. Call `await stopCache()` to release it.
+
+### Per-entity providers
+
+Configure packument and audit storage independently. Built-in `ttl` values use minutes. Audit entries
+live for one hour unless an audit TTL is explicitly configured. Injected adapters use `add`, `get`,
+`has` and `del`, which may be synchronous or asynchronous. Their `add` receives TTL in milliseconds,
+including the one-hour audit TTL. Omit a provider or set it to `null` to disable that storage. The
+legacy flat cache options remain supported. Use separate directories for two file stores.
+The second argument's `cache` replaces the configured cache in full.
+
+```js
+const app = createApp({...config, cache: {packument: {ttl: 5}, audit: auditAdapter}})
+const externalApp = createApp(config, {
+  cache: {packument: s3Adapter, audit: redisAdapter}
+})
+```
+
+Packuments are `{buffer: Buffer, headers}`. Audit values are raw npm advisory arrays, keyed by
+package and audit endpoint. Inspect concrete stores at
+`app.caches.packument` and `app.caches.audit`. The shared `app.cache` dispatches operations by key. No adapter
+SDKs are bundled. These stores can contain private package metadata and audit data, so protect
+external storage and its credentials accordingly.
 
 ## Health, metrics and logs
 

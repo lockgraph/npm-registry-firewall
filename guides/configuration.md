@@ -42,12 +42,13 @@ route URL used in rewritten tarball links, including the path, e.g. `https://pac
 | `entrypoint` | Derived from scheme, host, and port | Public server URL used for generated links |
 | `secure` | — | TLS key and certificate file paths |
 | `healthcheck` | `/healthcheck` | Health endpoint path |
+| `ready` | `/ready` with a warmup object, otherwise disabled | Startup readiness endpoint |
 | `metrics` | `/metrics` | Metrics endpoint path |
 | `keepAliveTimeout` | `61000` ms | HTTP keep-alive timeout |
 | `headersTimeout` | `62000` ms | HTTP headers timeout |
 | `requestTimeout` | `30000` ms | Request deadline. Set to `0` to disable the timer. |
 
-Set `healthcheck` or `metrics` to `null` to disable that endpoint. When `secure` is present, the
+Set `healthcheck`, `ready` or `metrics` to `null` to disable that endpoint. When `secure` is present, the
 loader synchronously reads its key and certificate paths as UTF-8 before creating the HTTPS server.
 
 Use your own TLS files. Relative paths start at the process working directory.
@@ -71,9 +72,12 @@ The server appends the mount path unless a profile supplies its own `entrypoint`
 | `agent` | Internal keep-alive HTTP(S) agents | Agent options object or caller-supplied agent instance |
 | `log.level` | `info` | Minimum log level |
 | `zlib` | `node:zlib` | Module reference for compression support |
-| `warmup` | `true` | Enable dependency warmup, optionally with a depth number |
-| `warmupLimit` | `128` | Maximum distinct dependency names considered per original request across all branches and levels. Must be a nonnegative safe integer. The root package is excluded. Zero disables dependency prefetch. |
-| `cache` | `null` | Cache options or a cache implementation. Set `dir` to persist cache values on disk. |
+| `warmup` | `true` | [Startup package lists and local popularity](operations.md#startup-and-refresh). Boolean and numeric values retain legacy prefetch behavior. |
+| `popularity` | Disabled | [Independent popularity provider](operations.md#popularity-provider). Set a bounded top-list limit to opt in. |
+| `prefetch` | Legacy depth, off with a warmup object | [Dependency depth and total name limit](operations.md#dependency-prefetch) |
+| `warmupLimit` | `128` | Fallback for `prefetch.limit` across all branches and levels |
+| `refresh` | Off | Reload selected packages periodically, with `interval` in milliseconds |
+| `cache` | `null` | Shared cache or [separate packument and audit providers](operations.md#per-entity-providers) |
 
 For [file storage](operations.md#file-storage), specify `dir`, a positive `ttl` in minutes and a
 positive integer `limit` in bytes. Relative paths start at the process working directory.
@@ -144,6 +148,9 @@ logger, cache implementation, and plugin map.
 `app.start()` prepares plugin pipelines and starts the listener. `app.stop()` stops the listener and
 releases app-managed resources. `app.server` is the Node HTTP or HTTPS server. `app.config` exposes
 normalized configuration.
+
+When popularity is enabled, `app.popularity?.top('/npm', 10)` returns a promise for ranked
+`{name, count}` entries. See [Popularity provider](operations.md#popularity-provider).
 
 ### Check a package policy
 

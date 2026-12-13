@@ -16,9 +16,8 @@ const readPackument = async (buffer, name, encoding) => {
   return JSON.parse(text)
 }
 
-export const getPackument = async ({boundContext, rules = boundContext.rules, depsLimit}) => {
-  const { registry, authorization, packumentPrefix, entrypoint, name } = boundContext
-  const {buffer, headers} = await withCache(packumentPrefix + name, async () => {
+export const loadPackument = ({registry, authorization, packumentPrefix, name}, validate = false) =>
+  withCache(packumentPrefix + name, async () => {
     const args = asArray(registry).map(r => [{
       url: `${r}/${name}`,
       authorization,
@@ -26,9 +25,16 @@ export const getPackument = async ({boundContext, rules = boundContext.rules, de
       skipUnzip: true
     }])
     const {buffer, headers} = await tryQueue(request, ...args)
+    if (validate) {
+      const pkg = await readPackument(buffer, name, headers['content-encoding'])
+      if (pkg.name !== name || !pkg.versions || !pkg.time || !pkg['dist-tags']) throw Error('Invalid packument')
+    }
     return {buffer, headers}
   })
 
+export const getPackument = async ({boundContext, rules = boundContext.rules, depsLimit}) => {
+  const {registry, entrypoint, name} = boundContext
+  const {buffer, headers} = await loadPackument(boundContext)
   const packument = await readPackument(buffer, name, headers['content-encoding'])
   const directives = await getDirectives({ packument, rules, boundContext})
   const _packument = patchPackument({ packument, directives, entrypoint, registry })

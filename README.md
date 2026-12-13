@@ -22,7 +22,7 @@ a registry endpoint with your team. It runs on Node.js 14+ with **zero runtime d
   - vulnerability severity via the built-in [npm-registry-firewall/audit plugin][audit], with CVE and GHSA exclusions
 - Give each [registry path][profiles] its own rules and share [presets][presets] across profiles.
 - Load [external plugins][plugins] or extend the built-in HTTP server with middleware.
-- Set a [cache limit and warmup depth][warmup] or supply your own storage.
+- [Warm your own packages][warmup], bound dependency prefetch and use separate stores for metadata and advisories.
 - Run locally or on your own server without a cloud account or subscription.
 - Use Node.js or Bun on Linux, Windows or macOS.
 - Run without npm or installed runtime dependencies. [semver.js][semver] handles version comparison and range matching.

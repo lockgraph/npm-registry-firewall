@@ -1,6 +1,6 @@
 import {policyRange, versionMatcher} from '../../semver.js'
 import {request} from '../../http/index.js'
-import {cachePrefix, withCache} from '../../cache.js'
+import {cachePrefix, isNoCache, withCache} from '../../cache.js'
 import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {logger} from '../../logger.js'
 
@@ -85,6 +85,7 @@ export const auditPlugin = async ({entry: {name, version}, options = {}, boundCo
 }
 
 auditPlugin.warmup = ({name, registry}) => {
+  if (isNoCache('audit')) return
   logger.debug('audit: warming up cache for', name)
   return getAdvisories(name, registry)
 }

@@ -83,7 +83,7 @@ Plugin modules are resolved once per route before the server starts listening. A
 
 If a plugin throws or rejects while checking a version, the firewall logs the error and continues to the next plugin or rule. This is fail-open for that plugin. Return `deny` explicitly when a failed check must block the version. An invalid advisory range from the built-in audit plugin becomes an HTTP 502 error.
 
-Plugins may define an optional `warmup` function. It runs when caching and warmup are enabled, and may run concurrently with requests.
+Plugins may define an optional `warmup` function. It can run during [startup, refresh or dependency prefetch](operations.md#cache-and-warmup), concurrently with requests.
 
 Use the hook to populate the same cache as the version check. Always support a cold cache.
 Limit concurrent work and keep per-package data bounded.

@@ -1,3 +1,4 @@
+import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {asArray, getByteLength} from './util.js'
 import {getCtx} from './als.js'
@@ -23,24 +24,67 @@ const voidCache = {
   byteLength() {return 0}
 }
 
-export const createCacheScope = opts => {
-  const custom = typeof opts?.get === 'function'
-  if (!custom && opts?.memoryLimit !== undefined && opts.dir === undefined) {
+export const isSplitCache = opts => opts && typeof opts.get !== 'function' &&
+  (Object.prototype.hasOwnProperty.call(opts, 'packument') || Object.prototype.hasOwnProperty.call(opts, 'audit'))
+
+const openStore = opts => {
+  if (typeof opts?.get === 'function') return {cache: opts, custom: true}
+  if (opts?.memoryLimit !== undefined && opts.dir === undefined) {
     throw new TypeError('cache.memoryLimit requires cache.dir')
   }
-  const cache = custom ? opts
-    : opts?.dir !== undefined ? createFileCache(opts)
-    : opts?.ttl ? createCache(opts) : voidCache
+  return {cache: opts?.dir !== undefined ? createFileCache(opts) : opts?.ttl ? createCache(opts) : voidCache}
+}
+
+const closeStore = store => {
+  if (!store.custom) return store.cache.close?.()
+}
+
+const combine = (select, caches) => {
+  const facade = {}
+  for (const method of ['has', 'get', 'add', 'del']) {
+    facade[method] = (key, ...args) => select(key).cache[method](key, ...args)
+  }
+  const stores = [...new Set(Object.values(caches).filter(Boolean))]
+  for (const metric of ['size', 'byteLength', 'memorySize', 'memoryByteLength']) {
+    if (stores.some(store => store[metric])) {
+      facade[metric] = () => stores.reduce((sum, store) => sum + (store[metric]?.() || 0), 0)
+    }
+  }
+  return facade
+}
+
+export const createCacheScope = opts => {
+  const split = isSplitCache(opts)
+  const dir = store => !store?.get && store?.dir && resolve(store.dir)
+  if (split && dir(opts.packument) && dir(opts.packument) === dir(opts.audit)) {
+    throw new TypeError('Use separate cache directories for packument and audit')
+  }
+  const packument = openStore(split ? opts.packument : opts)
+  let audit
+  try {
+    audit = split ? openStore(opts.audit) : packument
+  } catch (error) {
+    closeStore(packument)
+    throw error
+  }
+  const select = key => split && key.startsWith('audit:') ? audit : packument
+  const caches = Object.freeze({
+    packument: packument.cache === voidCache ? undefined : packument.cache,
+    audit: audit.cache === voidCache ? undefined : audit.cache
+  })
   return {
-    cache,
-    custom,
+    caches, select, split,
+    cache: split ? combine(select, caches) : packument.cache,
     hits: new Map(),
     prefixes: new Map(),
     stop() {
       this.hits.clear()
       this.prefixes.clear()
       this.cache = voidCache
-      if (!custom && cache !== voidCache) return cache.close()
+      this.caches = {}
+      this.select = () => ({cache: voidCache})
+      if (split) return Promise.all([closeStore(packument), closeStore(audit)]).then(() => {})
+      return closeStore(packument)
     }
   }
 }
@@ -68,31 +112,36 @@ export const hasHit = name => current().hits.has(name)
 
 // Skip local hits before queueing work. Custom cache lookups may be async.
 export const hasLocalKey = name => {
-  const {cache, custom} = current()
+  const {cache, custom} = current().select(name)
   return !custom && cache.has(name)
 }
 
 export const hasKey = name => getCache().has(name)
 
-export const isNoCache = () => getCache() === voidCache
+export const isNoCache = (kind = 'packument') => !current().caches[kind]
 
 export const shareInFlight = (name, load) => {
   const scope = current()
-  const {hits} = scope
+  const hits = getCtx().round?.hits || scope.hits
   if (!hits.has(name)) hits.set(name, load(scope).finally(() => hits.delete(name)))
   return hits.get(name)
 }
 
 export const withCache = (name, cb, ttl) => shareInFlight(name, async scope => {
-  const {cache} = scope
-  if (!scope.custom || await cache.has(name)) {
+  const {cache, custom} = scope.select(name)
+  const round = getCtx().round
+  if (!round?.refresh && (!custom || await cache.has(name))) {
     const cached = await cache.get(name)
     if (cached != null) return cached
   }
 
+  if (round?.cancelled) return
   const value = await cb()
   // A load can finish after its app has stopped.
-  if (scope.cache === cache) await cache.add(name, value, ttl)
+  if (!round?.cancelled && scope.cache !== voidCache) {
+    // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
+    await cache.add(name, value, scope.split && !custom ? undefined : ttl)
+  }
   return value
 })
 
