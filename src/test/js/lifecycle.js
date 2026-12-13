@@ -75,6 +75,34 @@ test('isolates metadata by registry order and audit results by endpoint', async 
   }
 })
 
+test('isolates audit exceptions across routes, warmup and repeated cache hits', async () => {
+  const cve = 'CVE-2025-1234'
+  const advisories = {eventsource: [{severity: 'critical', vulnerable_versions: '<1.1.1', cves: [cve]}]}
+  const {registry, close} = await createRegistry({advisories})
+  const audit = exclude => ({plugin: ['npm-registry-firewall/audit', {critical: 'deny', exclude}]})
+  const app = createApp({
+    server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: 1,
+    firewall: {
+      '/strict': {registry, rules: [audit()]},
+      '/exception': {registry, rules: [audit([cve]), {version: '1.1.0', policy: 'warn'}]}
+    }
+  })
+  try {
+    await app.start()
+    const versions = async base => Object.keys((await get(app, base + '/eventsource')).versions)
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await Promise.all([versions('/strict'), versions('/exception')]),
+        [['1.1.1'], ['1.1.0', '1.1.1']])
+      assert.equal(await size(app), 2)
+    }
+    assert.deepEqual(await get(app, '/exception/_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'warn'})
+    assert.deepEqual(await get(app, '/strict/_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'deny'})
+  } finally {
+    await app.stop()
+    await close()
+  }
+})
+
 test('rejects invalid or excessive advisory ranges without caching a clean result', async () => {
   const advisories = {eventsource: [{severity: 'critical', vulnerable_versions: 'invalid'}]}
   const {registry, close} = await createRegistry({advisories})

@@ -513,6 +513,30 @@ The same thresholds can be written as `{deny: 'critical', warn: 'moderate'}`. At
 an explicit severity key takes precedence. If multiple policies target the same severity, the order
 is `deny`, `warn`, then `allow`. Use `any` or `*` for a fallback.
 
+Use `exclude` to skip specific advisories in one audit rule. It accepts a single CVE or GHSA ID
+or a list of IDs. Matching is exact and case-insensitive. Invalid IDs and wildcards fail at startup.
+
+```js
+{
+  plugin: ['npm-registry-firewall/audit', {
+    critical: 'deny',
+    moderate: 'warn',
+    exclude: ['CVE-2025-12345', 'GHSA-2345-6789-cfgh'] // Example IDs
+  }]
+}
+```
+
+The [npm bulk advisory response](https://docs.npmjs.com/cli/v11/commands/npm-audit/#bulk-advisory-endpoint)
+may omit CVE IDs. When it supplies a GitHub advisory URL, use the GHSA ID from that URL.
+The plugin reads structured IDs (`id`, `github_advisory_id`, `cve`, `cves`) and exact
+`https://github.com/advisories/GHSA-…` URLs. It makes no extra requests to resolve aliases.
+For a grouped advisory, list every CVE in `cves` or exclude the whole advisory by its GHSA ID.
+Entries without a matching identifier still apply.
+
+The plugin validates every range before applying exclusions. The remaining advisories determine
+severity. If none apply, the firewall continues to the next rule. Other routes sharing the same
+cached response keep their own exclusions.
+
 You can also specify the `registry` option to override the inherited value.
 ```js
 {
