@@ -91,6 +91,8 @@ export const noThrow = (cb) => (...args) => {
 
 export const load = (file) => noThrow(require)(path.resolve(file)) || require(file)
 
+export const resolveFile = file => noThrow(require.resolve)(path.resolve(file)) || require.resolve(file)
+
 export const isPlainObject = (item) => item?.constructor === Object
 
 export const mergeDeep = (target, ...sources) => {
@@ -182,12 +184,3 @@ export const time = (fn, label = fn.name) => async (...args) => {
 export const setFnName = (fn, name) => Object.defineProperty(fn, 'name', { value: name })
 
 export const jsonBuffer = (v) => Buffer.from(JSON.stringify(v))
-
-
-export const replaceAll = (a, b, c) => {
-  if (!a) return a
-
-  return a.replaceAll
-    ? a.replaceAll(b, c)
-    : a.split(b).join(c)
-}

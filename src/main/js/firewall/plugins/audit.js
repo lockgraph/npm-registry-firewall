@@ -5,6 +5,7 @@ import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {logger} from '../../logger.js'
 
 const severityOrder = ['critical', 'high', 'moderate', 'low']
+const policies = ['deny', 'warn', 'allow']
 const maxAdvisoryTerms = 256
 
 export class InvalidAdvisoryRange extends Error {}
@@ -38,7 +39,10 @@ export const auditPlugin = async ({entry: {name, version}, options = {}, boundCo
   }
   if (worst === Infinity) return false
   for (let i = worst; i < severityOrder.length; i++) {
-    if (options[severityOrder[i]]) return options[severityOrder[i]]
+    const severity = severityOrder[i]
+    if (options[severity]) return options[severity]
+    const policy = policies.find(p => options[p] === severity)
+    if (policy) return policy
   }
   return options.any || options['*'] || false
 }

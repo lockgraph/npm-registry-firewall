@@ -25,8 +25,8 @@ const warmupPlugin = async (plugin, opts, options) => {
 
 const warmupPipeline = (pipeline, opts) => {
   const tasks = []
-  for (const [plugin, options] of pipeline) {
-    if (plugin.warmup) tasks.push(warmupPlugin(plugin, opts, options))
+  for (const [plugin, options, rule] of pipeline) {
+    if (plugin.warmup) tasks.push(warmupPlugin(plugin, opts, options === rule ? undefined : options))
   }
   if (tasks.length) return Promise.all(tasks)
 }
@@ -43,7 +43,7 @@ const warmupDepPackuments = async (queue, parent, deps, depth) => {
     const accepted = queue.add(key, async () => {
       if (hasHit(key) || await hasKey(key)) return
       const org = name.startsWith('@') ? name.split(/\/|%2f/i, 1)[0] : null
-      const boundContext = {registry, authorization, packumentPrefix, entrypoint, name, org, pipeline, rules}
+      const boundContext = {registry, authorization, packumentPrefix, entrypoint, name, org, pipeline, rules, logger}
       const hooks = warmupPipeline(pipeline, {name, registry, org})
       try {
         const result = await getPackument({boundContext})
@@ -98,7 +98,7 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
     const policy = getPolicy(directives, version)
     if (policy === 'deny') return next(httpError(ACCESS_DENIED))
     if (!packument?.versions[version]) return next(httpError(NOT_FOUND))
-    if (policy === 'warn') logger.warn(`${name}@${version}`, 'directive=', directives[version].rule._raw)
+    if (policy === 'warn') logger.warn(`${name}@${version}`, 'warned by', directives[version].pluginName)
 
     const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
     const tarball = await checkTarball({registry, url})

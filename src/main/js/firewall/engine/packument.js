@@ -1,7 +1,7 @@
 import {getDirectives, getPolicy} from './common.js'
 import {request} from '../../http/index.js'
 import {logger} from '../../logger.js'
-import {asArray, tryQueue, time, replaceAll} from '../../util.js'
+import {asArray, tryQueue, time} from '../../util.js'
 import {shareInFlight, withCache} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {gunzip} from '../../zip.js'
@@ -121,22 +121,14 @@ export const getDeps = (packument) => {
 }
 
 const logDenied = (name, directives) => {
-  const denied = Object.entries(directives).reduce((m, [v, {policy, pluginName, options}]) => {
-    if (policy === 'deny') {
-      const snap = JSON.stringify({pluginName, policy, options})
-      if (!m[snap]) {
-        m[snap] = []
-      }
-      m[snap].push(v)
-    }
-
-    return m
-  }, {})
-
-  if (Object.keys(denied).length > 0) {
-    const formatted = Object.entries(denied).reduce((m, [snap, versions]) =>
-      m + `${versions.join(',')} by ${replaceAll(snap, '\"', '')} `
-    , '')
-    logger.info(`denied ${name} versions: ${formatted}`)
+  const denied = new Map()
+  for (const [version, directive] of Object.entries(directives)) {
+    if (directive.policy !== 'deny') continue
+    const key = directive.pluginName || 'anonymous'
+    if (!denied.has(key)) denied.set(key, [])
+    denied.get(key).push(version)
+  }
+  for (const [plugin, versions] of denied) {
+    logger.info(`denied ${name} versions: ${versions.join(',')} by ${plugin}`)
   }
 }

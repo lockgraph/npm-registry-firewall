@@ -1,16 +1,14 @@
-import {asArray, mapValuesAsync, normalizePath} from '../../util.js'
+import {mapValuesAsync, normalizePath} from '../../util.js'
+import {getCtx} from '../../als.js'
 import {logger} from '../../logger.js'
 import {getConfig} from '../../config.js'
 import {cachePrefix} from '../../cache.js'
 import {isVersion} from '../../semver.js'
-import std from '../plugins/std.js'
-import audit, {InvalidAdvisoryRange} from '../plugins/audit.js'
+import {InvalidAdvisoryRange} from '../plugins/audit.js'
+import {getPipeline} from './plugins.js'
 import {BAD_GATEWAY, httpError} from '../../http/error.js'
 
-const builtins = new Map([
-  ['npm-registry-firewall/std', std],
-  ['npm-registry-firewall/audit', audit]
-])
+export {getPipeline, normalizePipeline} from './plugins.js'
 
 const getAuth = (token, auth) => token
   ? token?.startsWith('Bearer')
@@ -18,15 +16,15 @@ const getAuth = (token, auth) => token
     :`Bearer ${token}`
   : auth
 
-export const getBoundContext = async ({name, version, rules, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}}) => {
+export const getBoundContext = async ({name, version, rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}}) => {
   const config = getConfig()
   const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
   const authorization = getAuth(token, req.headers['authorization'])
   const packumentPrefix = cachePrefix('packument', registry, authorization)
   const entrypoint = _entrypoint || normalizePath(`${config?.server?.entrypoint || ''}${req.base}`)
-  const pipeline = await getPipeline(rules)
+  const pipeline = getCtx().pipelines?.get(rules) || await getPipeline(rules, plugins)
 
-  return { registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules }
+  return { registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules, logger }
 }
 
 export const getDirectives = ({packument, rules, boundContext}) =>
@@ -47,42 +45,18 @@ export const getDirectives = ({packument, rules, boundContext}) =>
 export const getDirective = async ({rules, entry, boundContext}) => {
   const pipeline = boundContext?.pipeline || await getPipeline(rules)
 
-  return pipeline.reduce(async (_m, [plugin, options, rule]) => {
-    if (await _m) {
-      return _m
-    }
-
+  for (const [plugin, options, rule] of pipeline) {
     const pluginName = plugin.name
 
     try {
       const policy = await plugin({rule, entry, options, boundContext})
-      return policy ? {rule, options, pluginName, policy} : false
+      if (policy) return {rule, options, pluginName, policy}
     } catch (e) {
       if (e instanceof InvalidAdvisoryRange) throw httpError(BAD_GATEWAY)
       logger.error(`Error in plugin ${pluginName}`, e)
-      return false
     }
-
-  }, false)
+  }
+  return false
 }
 
 export const getPolicy = (directives, version) => directives[version]?.policy
-
-export const getPipeline = async (rules) =>
-  Promise.all(normalizePipeline(rules).map(async ([_plugin, options]) => {
-    const plugin = typeof _plugin === 'function'
-      ? _plugin
-      : builtins.get(_plugin) || (await import(_plugin)).default
-
-    return [plugin, options]
-  }))
-
-export const normalizePipeline = (rules) =>
-  rules.reduce((m, rule) => {
-    m.push(...rule.plugin
-      ? asArray(rule.plugin).map((v) => [...asArray(v), rule])
-      : [['npm-registry-firewall/std', rule, rule]]
-    )
-
-    return m
-  }, [])

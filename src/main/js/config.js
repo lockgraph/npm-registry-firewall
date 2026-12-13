@@ -1,19 +1,9 @@
 import {strict as assert} from 'node:assert'
 import fs from 'node:fs'
 
-
 import {getCtx} from './als.js'
-import {asArray, asStrOrRegexpArray, genId, load, normalizePath, mergeDeep} from './util.js'
-import {policyRange} from './semver.js'
-
-const checkRange = range => assert.ok(policyRange(range), 'cfg: firewall.rules.version semver')
-
-const normalizeName = name => {
-  const at = name.indexOf('@', 1)
-  if (at === -1) return name.toLowerCase()
-  checkRange(name.slice(at + 1))
-  return name.slice(0, at).toLowerCase() + name.slice(at)
-}
+import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
+import {normalizeFilters, pluginList} from './firewall/engine/rules.js'
 
 const populateExtra = (target) => {
   const preset = target.extends || target.preset
@@ -21,8 +11,7 @@ const populateExtra = (target) => {
     ? mergeDeep({}, ...asArray(preset).map(load), target)
     : target
 
-  res._raw = {...target}
-  return res
+  return {...res, _raw: {...target}}
 }
 
 const populate = (config) => {
@@ -81,36 +70,9 @@ const populate = (config) => {
     .map((f) => {
       assert.ok(f.registry, 'cfg: firewall.registry')
 
-      const rules = asArray(f.rules || []).map(populateExtra).map(({
-        policy,
-        name,
-        org,
-        dateRange,
-        age,
-        version,
-        license,
-        username,
-        filter,
-        plugin,
-        _raw
-      }) => {
-
-        assert.ok(policy || plugin, 'cfg: firewall.rules.policy or firewall.rules.plugin')
-        if (version !== undefined) checkRange(version)
-
-        return {
-          policy,
-          org: asStrOrRegexpArray(org),
-          name: asStrOrRegexpArray(name, normalizeName),
-          version,
-          license: asStrOrRegexpArray(license),
-          username: asStrOrRegexpArray(username),
-          dateRange: dateRange ? dateRange.map(d => typeof d === 'string' ? Date.parse(d) : d|0) : null,
-          age: age ? asArray(age) : null,
-          filter,
-          plugin: plugin ? asArray(plugin).map(asArray) : null,
-          _raw // For 'warn' output
-        }
+      const rules = asArray(f.rules || []).map(populateExtra).map(rule => {
+        assert.ok(rule.policy || rule.plugin, 'cfg: firewall.rules.policy or firewall.rules.plugin')
+        return normalizeFilters({...rule, plugin: rule.plugin ? pluginList(rule.plugin) : null})
       })
 
       return {

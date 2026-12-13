@@ -34,7 +34,7 @@ type TServerConfig = {
   extend?: string
 }
 
-type TPolicy = 'allow' | 'deny' | 'warn'
+export type TPolicy = 'allow' | 'deny' | 'warn'
 
 type TRule = {
   policy?: TPolicy
@@ -50,7 +50,9 @@ type TRule = {
   plugin?: TPluginConfig
 }
 
-type TPluginConfig = string | [string, any] | TPlugin | [TPlugin, any]
+type TPluginRef = string | TPlugin
+type TPluginSpec = TPluginRef | [TPluginRef, any]
+type TPluginConfig = TPluginSpec | TPluginSpec[]
 
 type TCacheConfig = {
   ttl: number
@@ -88,8 +90,8 @@ type TConfig = {
   warmup?: boolean | number
 }
 
-type TValidationContext = {
-  options: any,
+export type TValidationContext<Options = any> = {
+  options: Options,
   rule: TRule,
   entry: Record<string, any>
   boundContext: {
@@ -103,13 +105,15 @@ type TValidationContext = {
   }
 }
 
-type TPlugin = {
-  (context: TValidationContext): LetAsync<TPolicy>
+export type TPlugin<Options = any> = {
+  (context: TValidationContext<Options>): LetAsync<TPolicy | false | undefined>
+  warmup?: (context: {name: string, registry: string | string[], org?: string | null} & Options) => unknown
 }
 
 type TAppOpts = {
   logger?: TLogger
   cache?: TCacheImpl
+  plugins?: Record<string, TPlugin>
 }
 
 export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
@@ -132,5 +136,6 @@ export function assertPolicy(opts: {
   version: string
   rules: TRule | TRule[]
   registry: string
+  plugins?: Record<string, TPlugin>
   token?: string
 }, policy?: TPolicy): TPolicy
