@@ -13,6 +13,11 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run test:bun` runs the same suite with Bun.
 * `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
 * `npm run bench:local` measures the server against a fixture on loopback. Pass another checkout with `npm run bench:local -- /path/to/checkout` to run the same workload against that code.
+* `npm run bench:local -- --many` filters 256 versions per package with a standard version rule. It checks one hot package and 128 rotating packages.
+* `npm run bench:local -- --filter` exercises a custom filter on 64 versions of one cached package. Add `--core` to benchmark the same entry point as the CLI.
+* `npm run bench:local -- --audit` checks 64 versions against a local critical advisory and verifies that only version `1.0.0` remains.
+* `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--uws` for the optional transport.
+* `npm run bench:local -- --memory` streams 6 GiB after warmup and samples RSS, heap, external memory and array buffers every 500 ms. It samples again after shutdown, one second idle and garbage collection. Array buffers are included in external memory.
 * `npm run bench:local -- --file-cache` repeats the workload with a temporary file cache for each scenario.
 * `npm run bench:local -- --hybrid-cache` repeats the workload with a temporary file cache and a 1 MiB memory cache for each scenario.
 * `npm run bench` compares the proxy with the public npm registry. It requires network access.
@@ -30,15 +35,69 @@ git fetch origin repometry
 npx --yes repometry@0.17.5 view --store git:origin/repometry
 ```
 
+## Compatibility
+
+Preserve the [configuration](configuration.md) and [extension contracts](plugins.md) across implementations.
+A port can choose its own algorithms and transport. Check the same configuration, rule order,
+plugin inputs and decisions against the [registry fixture](../src/test/fixtures/registry.js).
+Compare metadata, tarball access and advisory responses, including failure cases. JavaScript
+functions and regular expressions need an explicit compatibility plan in another runtime.
+
+## Context propagation
+
+Pass `ctx` first through internal handlers and operations that use application state. Each request
+gets a shallow copy of the app context. Keep shared resources on the app and create new log fields
+for each [scope](operations.md#log-context). A queued task carries its originating
+context. Avoid capturing request or response objects in background work.
+
+The CLI and `npm-registry-firewall/core` run without `AsyncLocalStorage`. Keep application state explicit at every boundary. Use the logger and
+trace fields supplied to [plugins](plugins.md#write-a-plugin).
+
+The original `npm-registry-firewall` entry point adapts middleware signatures and supplies
+an optional runner for extensions that call `getCtx()`, `getConfig()` or `getCache()` across
+awaits. The standalone `npm-registry-firewall/audit` export also supports `runInCtx()`.
+Run `npm test -- '^context$'` to check both entry points and trace isolation.
+
 ## Local HTTP benchmark
 
 The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds 16 KiB. Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
 
-Concurrent requests for the same compressed package metadata share decompression until it finishes. Each request parses its own copy, evaluates its own rules and rewrites its own tarball URLs. The proxy computes a weak ETag from the final JSON. Concurrent requests for identical JSON share gzip compression until it finishes.
+Concurrent reads share decompression. Built-in rules can share parsing and version validation while
+the read is in progress. Rewriting tarball URLs copies the affected fields. Each custom filter or
+plugin request gets a separate parsed object. Static routes can also share the filtered JSON and
+its weak ETag. Keep the [response cache](operations.md#cache-and-warmup)
+key in sync with all inputs to the standard filter. Any rule that depends on the request, time or external
+state must bypass response reuse.
+
+An audit rule at the start of a pipeline can fetch advisories once before evaluating the
+versions of one package. Later rules run only for versions that still need a decision.
+The semver parser reuses up to 256 valid versions and 64 ranges. Neither cache stores policy decisions.
 
 The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
 
 Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
+
+On macOS, if RSS remains high after heap and array buffers shrink, compare the default allocator
+with a process-local setting from [Apple's libmalloc](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c).
+
+```sh
+npm run bench:local -- --core --memory
+MallocMediumZone=0 npm run bench:local -- --core --memory
+```
+
+Measure throughput and tail latency as well as RSS. The setting is specific to the allocator and OS
+version. The firewall leaves the environment unchanged.
+
+## Optional µWS transport
+
+The [µWS transport](configuration.md#optional-µws-transport) uses an optional peer. To run the app, HTTP, context and configuration tests and compare both transports on Node.js 26, run
+
+```sh
+npm install --no-save uNetworking/uWebSockets.js#v20.72.0
+npm test -- --uws
+npm run bench:local -- --core
+npm run bench:local -- --core --uws
+```
 
 ## Contributing
 

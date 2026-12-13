@@ -1,6 +1,5 @@
 import {assert, testFactory} from '../test-utils.js'
 import {createWarmupQueue} from '../../main/js/firewall/warmup.js'
-import {getCtx, runInCtx} from '../../main/js/als.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createCacheScope} from '../../main/js/cache.js'
@@ -16,23 +15,21 @@ const walk = async (graph, options, evict = false) => {
   const cacheScope = createCacheScope({ttl: 60000})
   const pending = []
   const names = []
-  const queue = {add(key, task) {
+  const queue = {add(ctx, key, task) {
     names.push(key.split(':').pop())
-    return pending.push(task)
+    return pending.push(() => task(ctx))
   }}
   const handler = firewall({registry, rules: [], queue})
   try {
-    await runInCtx({config, cacheScope}, async () => {
-      const req = {method: 'GET', routeParams: {name: 'root'}, headers: {}, base: '/r'}
-      await handler(req, {writeHead() {}, end(body) {
-        assert.deepEqual(Object.keys(JSON.parse(body).versions['1.0.0'].dependencies), graph.root)
-      }})
-      while (pending.length) {
-        assert.ok(names.length <= Object.keys(graph).length, 'dependency cycle')
-        if (evict) for (const key of cacheScope.cache.store.keys()) cacheScope.cache.del(key)
-        await Promise.all(pending.splice(0).map(task => task()))
-      }
-    })
+    const req = {method: 'GET', routeParams: {name: 'root'}, headers: {}, base: '/r'}
+    await handler({config, cacheScope}, req, {writeHead() {}, end(body) {
+      assert.deepEqual(Object.keys(JSON.parse(body).versions['1.0.0'].dependencies), graph.root)
+    }})
+    while (pending.length) {
+      assert.ok(names.length <= Object.keys(graph).length, 'dependency cycle')
+      if (evict) for (const key of cacheScope.cache.store.keys()) cacheScope.cache.del(key)
+      await Promise.all(pending.splice(0).map(task => task()))
+    }
     return names
   } finally {
     cacheScope.stop()
@@ -72,19 +69,15 @@ test('bounds queued work, skips duplicates and releases slots on failure', async
   const duplicate = () => events.push('duplicate')
   const logger = {warn: () => events.push('failure')}
 
-  runInCtx({logger}, () => {
-    queue.add('a', () => gate.promise)
-    queue.add('a', duplicate)
-    queue.add('b', () => events.push('b'))
-    queue.add('b', duplicate)
-  })
-  runInCtx({id: 'c'}, () => {
-    assert.ok(queue.add('c', () => {
-      events.push(getCtx().id)
-      done.resolve()
-    }))
-  })
-  assert.equal(queue.add('overflow', duplicate), false)
+  queue.add({logger}, 'a', () => gate.promise)
+  queue.add({logger}, 'a', duplicate)
+  queue.add({logger}, 'b', () => events.push('b'))
+  queue.add({logger}, 'b', duplicate)
+  assert.ok(queue.add({id: 'c'}, 'c', ctx => {
+    events.push(ctx.id)
+    done.resolve()
+  }))
+  assert.equal(queue.add({}, 'overflow', duplicate), false)
   assert.deepEqual(events, [])
   gate.reject(new Error('registry unavailable'))
   await done.promise
@@ -95,13 +88,13 @@ test('drops queued work and rejects new work after stop', async () => {
   const queue = createWarmupQueue(1)
   const gate = makeDeferred()
   let started = 0
-  queue.add('a', () => gate.promise)
-  queue.add('b', () => started++)
+  queue.add({}, 'a', () => gate.promise)
+  queue.add({}, 'b', () => started++)
   queue.stop()
   gate.resolve()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(started, 0)
-  assert.equal(queue.add('c', () => started++), false)
+  assert.equal(queue.add({}, 'c', () => started++), false)
 })
 
 test('uses explicit prefetch budgets independently of startup lists', async () => {

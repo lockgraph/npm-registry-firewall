@@ -1,32 +1,29 @@
 import {semver} from '../../semver.js'
 import {setFnName} from '../../util.js'
 
-export const stdPlugin = async ({rule, entry, boundContext = {}, options = rule}) => {
+export const testFilter = ({rule, entry, boundContext = {}, options = rule}) => {
   const filter = options.filter || defaultFilter
-  const matched = await filter({
+  return filter({
     ...entry, ...boundContext, rule, // legacy filter contract
     entry, boundContext, options     // new recommended
   })
-
-  return !!matched && options.policy
 }
+
+export const stdPlugin = async args => !!await testFilter(args) && (args.options || args.rule).policy
 
 setFnName(stdPlugin, 'std-plugin')
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now = Date.now()}) => {
-  const matches = [
-    matchByName(opts, name, version),
-    matchByOrg(opts, org),
-    matchByLicense(opts, license),
-    matchByUsername(opts, _npmUser),
-    matchByAge(opts, time, now),
-    matchByDateRange(opts, time),
-    matchByVersion(opts, version)
-  ]
-
-  return opts.cond === 'or'
-    ? matches.some(v => v === true)
-    : !matches.some(v => v === false)
+export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}) => {
+  // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
+  const decisive = opts.cond === 'or'
+  if (matchByName(opts, name, version) === decisive ||
+      matchByOrg(opts, org) === decisive ||
+      matchByLicense(opts, license) === decisive ||
+      matchByUsername(opts, _npmUser) === decisive ||
+      matchByAge(opts, time, now) === decisive ||
+      matchByDateRange(opts, time) === decisive ||
+      matchByVersion(opts, version) === decisive) return decisive
+  return !decisive
 }
 
 // Only rule strings define wildcards. Each star consumes at least one character.
@@ -68,9 +65,11 @@ export const matchByName = (opts, name, version) =>
   })
 
 export const matchByAge = (opts, time, now) => {
+  if (!opts.age) return
+  if (now === undefined) now = Date.now()
   const day = 24 * 3600 * 1000
 
-  return opts.age && time <= now - opts.age[0] * day && time >= now - (opts.age[1] * day || Infinity)
+  return time <= now - opts.age[0] * day && time >= now - (opts.age[1] * day || Infinity)
 }
 
 export const matchByDateRange = (opts, time) => opts.dateRange && time >= opts.dateRange[0] && time <= opts.dateRange[1]

@@ -18,3 +18,10 @@ test('`getMetricsDigest` returns proper digest', () => {
   assert.ok(keys.includes('cpu-usage-user'))
   assert.ok(keys.includes('memory-usage-rss'))
 })
+
+test('percentile reads preserve the rolling sample window', () => {
+  for (let i = 0; i < 1500; i++) pushMetric('rolling', i)
+  assert.equal(getPercentile('rolling', 0), 476)
+  pushMetric('rolling', 1500)
+  assert.equal(getPercentile('rolling', 0), 477)
+})

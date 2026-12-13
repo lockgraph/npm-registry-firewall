@@ -2,11 +2,18 @@
   "server": {
     "host": "localhost",
     "port": 3000,
+    "maxConnections": 2048,
     "secure": {
       "cert": "ssl/cert.pem",
       "key": "ssl/key.pem"
     },
     "_healthcheck": null
+  },
+  "agent": {
+    "maxFreeSockets": 32,
+    "maxPending": 256,
+    "http": {"maxSockets": 64, "maxTotalSockets": 128},
+    "https": {"maxSockets": 256, "maxTotalSockets": 512}
   },
   "log": {
     "level": "debug"

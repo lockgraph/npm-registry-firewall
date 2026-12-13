@@ -1,4 +1,4 @@
-import { getCtx } from './als.js'
+import {invoke} from './extension.js'
 
 export const format = ({level = 'INFO', msgChunks = [], extra}) => JSON.stringify({
   level,
@@ -8,37 +8,32 @@ export const format = ({level = 'INFO', msgChunks = [], extra}) => JSON.stringif
 })
 
 export const levels = ['trace', 'debug', 'info', 'warn', 'error']
+const write = Symbol('write')
 
-export const createLogger = ({extra = {}, formatter = format, level = 'info'} = {}) => {
-  const logger = levels
-    .reduce((m, l) => {
-      m[l] = (...args) => {
-        const ctx = getCtx()
-        const _level = ctx?.config?.log?.level || level
-
-        if (levels.indexOf(l) < levels.indexOf(_level)) {
-          return
-        }
-
-        console[l](formatter({
-          level: l.toUpperCase(),
-          msgChunks: args,
-          extra: {...extra, ...ctx.logExtra}
-        }))
-      }
-      return m
-    }, {})
-
-  logger.log = logger.info
-
-  return logger
+export const createLogger = ({extra = {}, formatter = format, level = 'info'} = {}, context = () => ({})) => {
+  const sink = {
+    [write](ctx, severity, args) {
+      if (levels.indexOf(severity) < levels.indexOf(ctx.config?.log?.level || level)) return
+      const record = {level: severity.toUpperCase(), msgChunks: args, extra: {...extra, ...ctx.logExtra}}
+      console[severity](formatter === format ? format(record) : invoke(ctx, formatter, record))
+    }
+  }
+  for (const severity of levels) sink[severity] = (...args) => sink[write](context(), severity, args)
+  sink.log = sink.info
+  return sink
 }
 
-export const _logger = createLogger()
+const fallback = createLogger()
 
-export const logger = levels
-  .reduce((m, l) => {
-    m[l] = (...args) => (getCtx().logger || _logger)[l](...args)
-    return m
-  }, {})
+export const log = (ctx, level, ...args) => {
+  const sink = ctx.logger || fallback
+  if (sink[write]) return sink[write](ctx, level, args)
+  return invoke(ctx, () => sink[level](...args))
+}
 
+export const bindLogger = ctx => {
+  const logger = {}
+  for (const level of levels) logger[level] = (...args) => log(ctx, level, ...args)
+  logger.log = logger.info
+  return logger
+}

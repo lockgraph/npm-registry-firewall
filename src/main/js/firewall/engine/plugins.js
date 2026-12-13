@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url'
 import {asArray, require} from '../../util.js'
 import {normalizeFilters, pluginList} from './rules.js'
 import std from '../plugins/std.js'
-import audit, {prepareAuditOptions} from '../plugins/audit.js'
+import audit, {auditAliases, prepareAuditOptions} from '../plugins/audit.js'
 
 const builtins = new Map([
   ['npm-registry-firewall/std', std],
@@ -37,6 +37,7 @@ export const getPipeline = async (rules, plugins, dir = process.cwd()) =>
       else plugin = (await import(moduleUrl(name, dir))).default
     }
     if (typeof plugin !== 'function') throw new TypeError(`Plugin ${name} must export a function`)
+    if (auditAliases.has(plugin)) plugin = audit
     if (plugin === audit) options = prepareAuditOptions(options)
     if (plugin === std && (options !== rule || !rule._raw)) options = normalizeFilters(options)
     return [plugin, options, rule]

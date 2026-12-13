@@ -15,7 +15,9 @@ export default function installScripts({entry, options, rule}) {
 }
 ```
 
-The context contains `entry` with registry metadata for this version, `options` paired with the plugin, the containing `rule`, and `boundContext` with request details such as package `name`, `registry`, `entrypoint`, `authorization`, `logger`, and the resolved `pipeline`.
+The context contains `entry` with registry metadata for this version, `options` paired with the plugin, the containing `rule`, and `boundContext` with request details such as package `name`, `registry`, `entrypoint`, `authorization`, `logger`, and the resolved `pipeline`. Use `boundContext.traceId` for correlation. `boundContext.clientIp` is available for client requests.
+
+The CLI and `npm-registry-firewall/core` pass context explicitly. Use `boundContext.logger` after an `await` to keep the request or background job trace. Supply any other app-specific state through plugin options or a closure. If a plugin calls `getCtx()` or `getConfig()`, run it with `createApp` from the original `npm-registry-firewall` entry point until it uses explicit context.
 
 Return `allow`, `warn`, or `deny` to finish evaluation. Return `false`, `undefined`, or another falsy value to let the next plugin or rule run. The first truthy result ends evaluation, so return only a valid policy string.
 
@@ -88,7 +90,7 @@ Plugins may define an optional `warmup` function. It can run during [startup, re
 Use the hook to populate the same cache as the version check. Always support a cold cache.
 Limit concurrent work and keep per-package data bounded.
 
-Warmup receives `name`, `registry`, optional `org`, and separate plugin options. If options are the rule itself, only the package context is passed. Errors are logged and do not stop the proxy.
+Warmup receives `name`, `registry`, `logger`, optional `org`, `traceId`, `clientIp` and separate plugin options. If options are the rule itself, only the package context is passed. Errors are logged and do not stop the proxy.
 
 ## Trust and TypeScript
 

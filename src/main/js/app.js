@@ -1,12 +1,10 @@
 import { dirname } from 'node:path'
-import { resolveFile } from './util.js'
+import { genId, resolveFile } from './util.js'
 import { getPipeline } from './firewall/engine/plugins.js'
 import { closeAgents } from './http/agent.js'
 import { createServer } from './http/server.js'
 import { createRouter } from './http/router.js'
-import { runInCtx, mixCtx } from './als.js'
 import {
-  ctx,
   healthcheck,
   errorBoundary,
   notFound,
@@ -23,29 +21,26 @@ import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
 
-export { getCache, stopCache } from './cache.js'
-
-export const _createApp = (cfg, {
+export const createApp = (cfg, {
   cache,
   popularity,
   logger,
   plugins
-} = {}) => {
+} = {}, runExtension) => {
   const file = typeof cfg === 'string' && resolveFile(cfg)
   const config = loadConfig(file || cfg)
   const dir = file ? dirname(file) : process.cwd()
-  mixCtx({logger, config})
 
+  const app = {config, logger, runExtension, logExtra: {appId: genId(), scope: 'app'}}
   const init = () => {
     const pipelines = new Map()
     const queue = createWarmupQueue()
-    const ranking = createPopularity(config, popularity)
+    const ranking = createPopularity(config, popularity, app)
     const startup = createStartup(config, ranking)
-    const cacheScope = createCacheScope(cache || config.cache)
-    const context = {config, logger, cacheScope, pipelines}
-    const ready = (req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(req, res)
+    const cacheScope = createCacheScope(cache || config.cache, app)
+    Object.assign(app, {cacheScope, pipelines, auditBatches: new Map()})
+    const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
     const router = createRouter([
-      ctx(context),
       timeout,
       trace,
       ['GET', config.server.healthcheck, healthcheck],
@@ -56,33 +51,42 @@ export const _createApp = (cfg, {
       errorBoundary,
     ], config.server.base)
 
-    return {router, queue, cacheScope, pipelines, startup, context, ranking}
+    return {router, queue, cacheScope, pipelines, startup, ranking}
   }
 
   let state = init()
-  const server = createServer({...config.server, router: (req, res) => state.router(req, res)})
+  const server = createServer(app, {
+    ...config.server,
+    router: (ctx, req, res) => state.router(ctx, req, res)
+  })
 
   return {
     server,
     config,
-    get popularity() { return state.ranking && {top: state.ranking.top} },
+    get popularity() {
+      const ranking = state.ranking
+      return ranking && {top: (base, n) => ranking.top(app, base, n)}
+    },
     get caches() { return state.cacheScope.caches },
     get cache() { return state.cacheScope.cache },
     async start() {
       if (!state.router) state = init()
       const current = state
       try {
+        server.prepare?.()
         await Promise.all(config.firewall.map(async ({rules}) => {
           current.pipelines.set(rules, await getPipeline(rules, plugins, dir))
         }))
-        if (current.router && current.startup) await current.startup.start(current.context)
+        if (current.router && current.startup) await current.startup.start({...app})
+        // stop() can run while a module is being imported.
+        if (current.router) await server.start()
       } catch (error) {
+        current.startup?.stop()
+        current.queue.stop()
         await current.cacheScope.stop()
         current.router = null
         throw error
       }
-      // stop() can run while a module is being imported.
-      if (current.router) return server.start()
     },
     async stop() {
       state.startup?.stop()
@@ -102,21 +106,12 @@ export const createRoutes = (config, queue = createWarmupQueue(), record) =>
     const a = advisory({registry, rules, entrypoint, token})
 
     return createRouter([
-      // tarball
+      // Package metadata or tarball
       [
         '*',
         [
-          /^\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)\/-\/([+.a-zA-Z0-9_-]+)\.tgz$/,
+          /^\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)(?:\/-\/([+.a-zA-Z0-9_-]+)\.tgz)?$/,
           ['name', 'org', 'archive']
-        ],
-        f
-      ],
-      // packument
-      [
-        '*',
-        [
-          /^\/((?:(@[a-z0-9\-._]+)(?:%2[fF]|\/))?[a-z0-9\-._]+)\/?$/,
-          ['name', 'org']
         ],
         f
       ],
@@ -141,9 +136,3 @@ export const createRoutes = (config, queue = createWarmupQueue(), record) =>
       errorBoundary,
     ], base)
   })
-
-export const createApp = (...args) => {
-  let app
-  runInCtx({}, () => app = _createApp(...args))
-  return app
-}

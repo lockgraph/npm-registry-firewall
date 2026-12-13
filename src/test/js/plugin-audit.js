@@ -1,11 +1,40 @@
 import {testFactory, assert} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {auditPlugin} from '../../main/js/firewall/plugins/audit.js'
-import {getDirective, getPipeline} from '../../main/js/firewall/engine/common.js'
-import {runInCtx} from '../../main/js/als.js'
+import {auditPlugin, checkAudit} from '../../main/js/firewall/plugins/audit.js'
+import {getDirective, getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {createCacheScope} from '../../main/js/cache.js'
 
 const test = testFactory('audit', import.meta, createRegistry)
+
+test('shares the first audit lookup and respects earlier and later decisions', async () => {
+  let reads = 0
+  const cacheScope = createCacheScope({has: () => true, get: () => {
+    reads++
+    return [{severity: 'critical', vulnerable_versions: '>=2'}]
+  }})
+  const versions = {}
+  for (const version of ['1.0.0', '2.0.0']) versions[version] = {name: 'pkg', version}
+  const check = async rules => {
+    const boundContext = {name: 'pkg', registry: 'local', pipeline: await getPipeline(rules)}
+    return getDirectives({cacheScope}, {packument: {versions, time: {}}, boundContext})
+  }
+  const audit = {plugin: [auditPlugin, {critical: 'deny'}]}
+  const calls = []
+  const allow = {plugin: async ({entry}) => {
+    calls.push(entry.version)
+    return 'allow'
+  }}
+  const result = await check([audit, allow])
+  assert.equal(result['1.0.0'].policy, 'allow')
+  assert.equal(result['2.0.0'].policy, 'deny')
+  assert.deepEqual(calls, ['1.0.0'])
+  assert.equal(reads, 1)
+  await check([allow, audit])
+  assert.equal(reads, 1)
+  versions['2.0.0'].name = 'other'
+  await check([audit])
+  assert.equal(reads, 3)
+})
 
 for (const [title, name, version, options, expected] of [
   ['maps critical to deny', 'minimist', '0.2.1', {critical: 'deny'}, 'deny'],
@@ -27,18 +56,18 @@ for (const [title, name, version, options, expected] of [
 test('an unknown severity cannot cancel a matching critical advisory', async ({registry}) => {
   const entries = ['critical', 'unknown'].map(severity => ({severity, vulnerable_versions: '*'}))
   const cacheScope = createCacheScope({has: () => true, get: () => entries})
-  const policy = await runInCtx({cacheScope}, () => auditPlugin({
+  const policy = await checkAudit({cacheScope}, {
     entry: {name: 'eventsource', version: '1.1.0'}, options: {critical: 'deny'}, boundContext: {registry}
-  }))
+  })
   assert.equal(policy, 'deny')
 })
 
 const checkExclusions = (entries, exclude) => {
   const cacheScope = createCacheScope({has: () => true, get: () => entries})
   const options = Object.freeze({deny: 'critical', warn: 'low', exclude})
-  return runInCtx({cacheScope}, () => auditPlugin({
+  return checkAudit({cacheScope}, {
     entry: {name: 'pkg', version: '1.2.3'}, options, boundContext: {registry: 'local'}
-  }))
+  })
 }
 
 test('excludes only matching advisories before choosing the highest severity', async () => {
@@ -75,9 +104,9 @@ test('a direct plugin call can revoke an exception without flushing the response
   const entries = [{severity: 'critical', vulnerable_versions: '*', cve}]
   const cacheScope = createCacheScope({has: () => true, get: () => entries})
   const options = {critical: 'deny', exclude: [cve]}
-  const check = () => runInCtx({cacheScope}, () => auditPlugin({
+  const check = () => checkAudit({cacheScope}, {
     entry: {name: 'pkg', version: '1.2.3'}, options, boundContext: {registry: 'local'}
-  }))
+  })
   assert.equal(await check(), false)
   options.exclude = []
   assert.equal(await check(), 'deny')
@@ -102,9 +131,9 @@ test('parses a cached advisory once across package versions', async ({registry})
     }
   }]
   const cacheScope = createCacheScope({has: () => true, get: () => entries})
-  const check = version => runInCtx({cacheScope}, () => auditPlugin({
+  const check = version => checkAudit({cacheScope}, {
     entry: {name: 'eventsource', version}, options: {critical: 'deny'}, boundContext: {registry}
-  }))
+  })
   assert.equal(await check('1.1.0'), 'deny')
   assert.equal(await check('1.1.1'), false)
   assert.equal(reads, 1)

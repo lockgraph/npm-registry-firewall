@@ -36,6 +36,8 @@ route URL used in rewritten tarball links, including the path, e.g. `https://pac
 
 | Option | Default | Description |
 | --- | --- | --- |
+| `transport` | `'node'` | Built-in HTTP(S) or [optional µWS](#optional-µws-transport) with `'uws'` |
+| `maxConnections` | Unlimited | Maximum open client connections per listener, including idle keep-alive connections |
 | `host` | `127.0.0.1` | Address to bind |
 | `port` | `8080` | Listener port, including `0` for an assigned port |
 | `base` | `/` | Common URL mount prefix |
@@ -44,12 +46,12 @@ route URL used in rewritten tarball links, including the path, e.g. `https://pac
 | `healthcheck` | `/healthcheck` | Health endpoint path |
 | `ready` | `/ready` with a warmup object, otherwise disabled | Startup readiness endpoint |
 | `metrics` | `/metrics` | Metrics endpoint path |
-| `keepAliveTimeout` | `61000` ms | HTTP keep-alive timeout |
-| `headersTimeout` | `62000` ms | HTTP headers timeout |
+| `keepAliveTimeout` | `61000` ms | Node HTTP keep-alive timeout |
+| `headersTimeout` | `62000` ms | Node HTTP headers timeout |
 | `requestTimeout` | `30000` ms | Request deadline. Set to `0` to disable the timer. |
 
-Set `healthcheck`, `ready` or `metrics` to `null` to disable that endpoint. When `secure` is present, the
-loader synchronously reads its key and certificate paths as UTF-8 before creating the HTTPS server.
+Set `healthcheck`, `ready` or `metrics` to `null` to disable that endpoint. The Node transport reads
+TLS files when loading the config. µWS opens them when starting the listener.
 
 Use your own TLS files. Relative paths start at the process working directory.
 
@@ -64,6 +66,23 @@ const server = {
 
 Set `server.entrypoint` to the public origin when a reverse proxy changes the scheme, host or port.
 The server appends the mount path unless a profile supplies its own `entrypoint`.
+
+### Optional µWS transport
+
+On a supported Node.js platform, install [uWebSockets.js](https://github.com/uNetworking/uWebSockets.js) alongside the firewall.
+
+```sh
+npm install uNetworking/uWebSockets.js#v20.72.0
+```
+
+```js
+const server = {transport: 'uws', port: 8080}
+```
+
+The CLI and `app.start()` fail before warmup if the native module is missing or incompatible.
+Omit `transport` or set it to `'node'` to use the built-in server even when µWS is installed.
+Both transports use the same routes, policies and request deadline. µWS manages its own connection
+timeouts and accepts up to 1 MiB per bulk advisory request.
 
 ### Other top-level options
 
@@ -86,10 +105,35 @@ Set `memoryLimit` to keep frequently read files in memory. It defaults to zero b
 See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 [Plugins](plugins.md) for plugin registration.
 
-An `agent` options object creates app-owned `http.Agent` and `https.Agent` pools. With no `agent`,
-the proxy uses keep-alive, up to 1,000 sockets per origin, `keepAliveMsecs: 20000` and `timeout: 20000`.
-Supplying an options object replaces those defaults. You manage the lifetime of an agent instance
-that you supply directly.
+### Connection pools
+
+`server.maxConnections` limits incoming connections on Node and µWS. Each app owns separate HTTP
+and HTTPS pools for outgoing requests to registries. With no `agent`, each pool uses keep-alive,
+up to 1,000 sockets per origin, `keepAliveMsecs: 20000` and `timeout: 20000`.
+
+Use `agent.http` or `agent.https` to override these defaults per protocol. Both inherit shared
+options from `agent`. For example, the [sample config](../config.json) reserves more capacity for HTTPS.
+
+```json
+{
+  "server": {"maxConnections": 2048},
+  "agent": {
+    "maxFreeSockets": 32,
+    "maxPending": 256,
+    "http": {"maxSockets": 64, "maxTotalSockets": 128},
+    "https": {"maxSockets": 256, "maxTotalSockets": 512}
+  }
+}
+```
+
+`maxSockets` limits sockets per origin. `maxTotalSockets` limits the entire protocol pool
+(Node.js 14.5+). `maxFreeSockets` limits idle keep-alive sockets per origin. Use positive integers.
+The [Node agent](https://nodejs.org/api/http.html#agentrequests) queues excess requests.
+`maxPending` caps the number waiting for sockets across all origins in one protocol pool.
+At capacity, new upstream requests for that pool fail with HTTP 503 until a slot opens.
+Requests already using sockets are excluded. Omit `maxPending` to leave the queue unlimited.
+A flat `agent` object still replaces the defaults.
+You manage the lifetime of an agent instance supplied directly.
 
 ## Multiple profiles
 
@@ -120,7 +164,8 @@ of that route. It takes precedence over client authorization. Without a token, o
 forward the incoming authorization header.
 
 With a registry array the proxy requests metadata from **all** listed registries in parallel using the
-same authorization. It waits for the responses and picks the first success in configuration order.
+same authorization. It returns the first success in configuration order as soon as higher-priority
+requests have failed. Lower-priority requests can still complete in the background.
 Keep registries with different access boundaries on separate profiles. The built-in audit plugin also
 sends package names to its configured registries.
 
@@ -146,7 +191,8 @@ Its inherited rules run before local rules. Top-level configuration does not loa
 logger, cache implementation, and plugin map.
 
 `app.start()` prepares plugin pipelines and starts the listener. `app.stop()` stops the listener and
-releases app-managed resources. `app.server` is the Node HTTP or HTTPS server. `app.config` exposes
+releases app-managed resources. `app.server` is the Node HTTP(S) server by default. The µWS adapter
+exposes `address()` and `listening` for inspecting the listener. `app.config` exposes
 normalized configuration.
 
 When popularity is enabled, `app.popularity?.top('/npm', 10)` returns a promise for ranked

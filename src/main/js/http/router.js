@@ -5,7 +5,7 @@ const compile = item => {
   if (typeof method === 'function') return compile(['*', true, method])
   if (typeof path === 'function') return compile([method, true, path])
   const [pattern, keys] = asArray(path)
-  return {method, pattern, keys, fn: handler, error: handler.length === 4}
+  return {method, pattern, keys, fn: handler, error: handler.length === 5}
 }
 
 const prefix = (url, path) => url === path || url.startsWith(path) && url[path.length] === '/'
@@ -18,7 +18,7 @@ export const createRouter = (routes, base = '/') => {
   const table = routes.map(compile)
   const mount = base.endsWith('/') ? base.slice(0, -1) : base
 
-  return (req, res, next = fallback) => {
+  return (ctx, req, res, next = fallback) => {
     if (base === '*') {
       const i = req.url.indexOf('/', 1)
       req.base = i < 0 ? req.url : req.url.slice(0, i)
@@ -48,7 +48,8 @@ export const createRouter = (routes, base = '/') => {
           if (keys) {
             params = {}
             for (let k = 0; k < keys.length; k++) {
-              if (keys[k]) params[keys[k]] = match[k + 1]?.replace(/%2f/ig, '/')
+              const value = match[k + 1]
+              if (keys[k]) params[keys[k]] = value?.includes('%') ? value.replace(/%2f/ig, '/') : value
             }
           }
         } else if (typeof pattern === 'string' ? !prefix(url, pattern) : !pattern) {
@@ -64,7 +65,7 @@ export const createRouter = (routes, base = '/') => {
           return dispatch(error)
         }
         try {
-          const result = err ? fn(err, req, res, advance) : fn(req, res, advance)
+          const result = err ? fn(ctx, err, req, res, advance) : fn(ctx, req, res, advance)
           return result && typeof result.then === 'function' ? result.catch(advance) : result
         } catch (e) {
           return advance(e)

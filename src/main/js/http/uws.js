@@ -1,0 +1,132 @@
+import {EventEmitter} from 'node:events'
+import {STATUS_CODES} from 'node:http'
+import {Buffer} from 'node:buffer'
+import {require} from '../util.js'
+import {log} from '../logger.js'
+
+const maxBody = 1024 * 1024 // Bulk advisory request, in bytes.
+
+// µWS owns framing and the lifetime of the native response.
+class Response extends EventEmitter {
+  constructor(raw, head) {
+    super()
+    this.raw = raw
+    this.head = head
+    this.statusCode = 200
+    raw.onAborted(() => {
+      this.destroyed = true
+      this.emit('close')
+    })
+  }
+
+  writeHead(code, headers) {
+    this.statusCode = code
+    this.headers = headers
+    return this
+  }
+
+  flush() {
+    if (this.headersSent) return
+    this.headersSent = true
+    const code = this.statusCode
+    if (code !== 200) this.raw.writeStatus(code + ' ' + STATUS_CODES[code])
+    for (const key in this.headers) {
+      const name = key.toLowerCase()
+      if (name === 'content-length' || name === 'transfer-encoding' || name === 'connection' || name === 'date') continue
+      const value = this.headers[key]
+      if (Array.isArray(value)) {
+        for (const item of value) this.raw.writeHeader(key, item)
+      } else this.raw.writeHeader(key, String(value))
+    }
+  }
+
+  write(chunk) {
+    if (this.destroyed || this.writableEnded) return false
+    let ok
+    this.raw.cork(() => {
+      this.flush()
+      ok = this.raw.write(chunk)
+    })
+    if (!ok) this.raw.onWritable(() => {
+      this.emit('drain')
+      return true
+    })
+    return ok
+  }
+
+  end(data) {
+    if (this.destroyed || this.writableEnded) return
+    this.writableEnded = true
+    this.raw.cork(() => {
+      this.flush()
+      if (this.head || this.statusCode === 304 || this.statusCode === 204) {
+        const size = this.headers?.['content-length'] ?? this.headers?.['Content-Length']
+        this.raw.endWithoutBody(size == null ? undefined : Number(size))
+      } else this.raw.end(data)
+    })
+    this.emit('finish')
+    this.emit('close')
+  }
+
+  destroy() {
+    if (!this.destroyed && !this.writableEnded) this.raw.close()
+  }
+}
+
+export const createUwsServer = (app, {host, port, secure, maxConnections}, handle) => {
+  let uws, server, address = null
+  const prepare = () => {
+    try {
+      uws = require('uWebSockets.js')
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error
+      throw Error('server.transport "uws" requires uWebSockets.js. Install it with npm install uNetworking/uWebSockets.js#v20.72.0')
+    }
+  }
+  return {
+    prepare,
+    get listening() { return !!address },
+    address: () => address,
+    async start() {
+      if (address) throw Error('Server is already listening')
+      if (!uws) prepare()
+      server = secure ? uws.SSLApp({key_file_name: secure.key, cert_file_name: secure.cert}) : uws.App()
+      if (maxConnections) {
+        let active = 0
+        server.filter((socket, delta) => {
+          active += delta
+          if (delta > 0 && active > maxConnections) socket.close()
+        })
+      }
+      server.any('/*', (raw, request) => {
+        // Request data must be copied before the native callback returns.
+        const headers = Object.create(null)
+        request.forEach((key, value) => { headers[key] = value })
+        const query = request.getQuery()
+        const method = request.getCaseSensitiveMethod()
+        const req = {
+          method, headers,
+          url: request.getUrl() + (query ? '?' + query : ''),
+          socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
+          body: () => new Promise((resolve, reject) => {
+            raw.collectBody(maxBody, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
+          })
+        }
+        handle(req, new Response(raw, method === 'HEAD'))
+      })
+      server.listen(host, Number(port), uws.LIBUS_LISTEN_EXCLUSIVE_PORT, socket => {
+        if (socket) address = {address: host, port: uws.us_socket_local_port(socket)}
+      })
+      if (!address) {
+        server.close()
+        throw Error(`Cannot listen on ${host}:${port}`)
+      }
+      log(app, 'info', `µWS listening on ${host}:${address.port}`)
+    },
+    async stop() {
+      server.close()
+      log(app, 'info', `µWS stopped on ${host}:${address.port}`)
+      address = null
+    }
+  }
+}

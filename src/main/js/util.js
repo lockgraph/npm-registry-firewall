@@ -2,7 +2,7 @@ import path from 'node:path'
 import {createRequire} from 'node:module'
 import {Buffer} from 'node:buffer'
 
-import {logger} from './logger.js'
+import {log} from './logger.js'
 
 export const require = createRequire(import.meta.url)
 
@@ -16,10 +16,10 @@ export const makeDeferred = () => {
 
 export const genId = () => Math.random().toString(16).slice(2)
 
-export const once = (fn) => (() => {
-  let r
-  return function (...args) { return r || (r = fn.call(this, ...args)) }
-})()
+export const once = fn => {
+  let result
+  return function (...args) { return result || (result = fn.apply(this, args)) }
+}
 
 export const isArray = Array.isArray
 
@@ -38,17 +38,6 @@ export const asStrOrRegexpArray = (v, normalize = s => s.toLowerCase()) => v
     return item.split(',').map(s => normalize(s.trim()))
   })
   : null
-
-export const mapValuesAsync = async (obj, cb) =>
-  (await Promise.all(Object.entries(obj).map(async ([k, v]) => ({
-      k,
-      v: await cb(v, k)
-    })
-  )))
-    .reduce((m, {v, k}) => {
-      m[k] = v
-      return m
-    }, {})
 
 // https://stackoverflow.com/a/61602592/13894191
 export const flatten = (obj, roots = [], sep = '.') => Object
@@ -116,15 +105,17 @@ export const mergeDeep = (target, ...sources) => {
 }
 
 export const tryQueue = async (fn, ...args) => {
-  const results = await Promise.allSettled(args.map(a => fn(...a)))
-  const success = results.find(r => r.status === 'fulfilled')
-
-  if (success) {
-    return success.value
+  if (args.length === 1) return fn(...args[0])
+  // Start all lookups together. Only higher-priority registries can delay a success.
+  const pending = args.map(async a => {
+    try { return {value: await fn(...a)} }
+    catch (error) { return {error} }
+  })
+  for (const attempt of pending) {
+    const result = await attempt
+    if ('value' in result) return result.value
   }
-
-  const error = results.find(r => r.status === 'rejected')
-  return Promise.reject(error.reason)
+  throw (await pending[0]).error
 }
 
 export const dropNullEntries = (object) => Object.entries(object).reduce((m, [k, v]) => {
@@ -134,51 +125,33 @@ export const dropNullEntries = (object) => Object.entries(object).reduce((m, [k,
   return m
 }, {})
 
-export const asyncFilter = async (arr, predicate) => Promise.all(arr.map(predicate))
-  .then((results) => arr.filter((_v, index) => results[index]))
-
-// https://stackoverflow.com/questions/1248302/how-to-get-the-size-of-a-javascript-object
-export const getByteLength = (object) => {
-  const objectList = []
-  const stack = [object]
+// Account for each retained object once, including cyclic provider values.
+export const getByteLength = value => {
+  const seen = new Set()
+  const stack = [value]
   let bytes = 0
-
   while (stack.length) {
-    var value = stack.pop()
-    
-    if (value instanceof Buffer) {
-      bytes += Buffer.byteLength(value)
-    }
-
-    else if ( typeof value === 'boolean' ) {
-      bytes += 4
-    }
-    else if ( typeof value === 'string' ) {
-      bytes += value.length * 2
-    }
-    else if ( typeof value === 'number' ) {
-      bytes += 8
-    }
-    else if
-    (
-      typeof value === 'object'
-      && objectList.indexOf( value ) === -1
-    )
-    {
-      objectList.push( value )
-
-      for( const i in value ) {
-        stack.push( value[ i ] )
+    const item = stack.pop()
+    if (typeof item === 'string') bytes += item.length * 2
+    else if (typeof item === 'number') bytes += 8
+    else if (typeof item === 'boolean') bytes += 4
+    else if (Buffer.isBuffer(item)) bytes += item.length
+    else if (item && typeof item === 'object' && !seen.has(item)) {
+      seen.add(item)
+      if (item instanceof Map) {
+        for (const [key, value] of item) stack.push(key, value)
+      } else {
+        for (const key of Object.keys(item)) stack.push(item[key])
       }
     }
   }
   return bytes
 }
 
-export const time = (fn, label = fn.name) => async (...args) => {
+export const time = (ctx, fn, label, buffer) => {
   const b = Date.now()
 
-  return fn(...args).finally(() => logger.debug(`${label} took ${Date.now() - b}ms`))
+  return fn(ctx, buffer).finally(() => log(ctx, 'debug', `${label} took ${Date.now() - b}ms`))
 }
 
 export const setFnName = (fn, name) => Object.defineProperty(fn, 'name', { value: name })

@@ -14,14 +14,21 @@ type TLogger = typeof console
 
 type TLogeLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
 
-type TAgentConfig = {
+type TPoolOptions = {
   keepAliveMsecs?: number
-  keepAlive?: number
+  keepAlive?: boolean | number
   maxSockets?: number
+  maxTotalSockets?: number
+  maxFreeSockets?: number
+  maxPending?: number
   timeout?: number
 }
 
+type TAgentConfig = TPoolOptions & {http?: TPoolOptions, https?: TPoolOptions}
+
 type TServerConfig = {
+  transport?: 'node' | 'uws'
+  maxConnections?: number
   host?: string
   port?: string | number
   base?: string
@@ -125,6 +132,8 @@ export type TValidationContext<Options = any> = {
   entry: Record<string, any>
   boundContext: {
     logger: TLogger
+    traceId?: string
+    clientIp?: string
     registry: string
     authorization?: string
     entrypoint: string
@@ -136,7 +145,7 @@ export type TValidationContext<Options = any> = {
 
 export type TPlugin<Options = any> = {
   (context: TValidationContext<Options>): LetAsync<TPolicy | false | undefined>
-  warmup?: (context: {name: string, registry: string | string[], org?: string | null} & Options) => unknown
+  warmup?: (context: {name: string, registry: string | string[], org?: string | null, logger: TLogger, traceId?: string, clientIp?: string} & Options) => unknown
 }
 
 type TAppOpts = {

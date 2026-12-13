@@ -2,7 +2,7 @@ import {strict as assert} from 'node:assert'
 import fs from 'node:fs'
 
 import {isSplitCache} from './cache.js'
-import {getCtx} from './als.js'
+import {poolOptions} from './http/agent.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
 import {normalizeFilters, pluginList} from './firewall/engine/rules.js'
 
@@ -42,7 +42,7 @@ const populate = (config) => {
     assert.ok(Number.isSafeInteger(limit) && limit >= 0, 'cfg: prefetch.limit')
     Object.assign(prefetch, {depth, limit})
   }
-  const agent = config.agent
+  const agent = poolOptions(config.agent)
   const cache = isSplitCache(config.cache)
     ? {packument: store(config.cache.packument), audit: store(config.cache.audit)}
     : store(config.cache)
@@ -52,6 +52,8 @@ const populate = (config) => {
     }
   }
   const server = (({
+    transport = 'node',
+    maxConnections,
     host = '127.0.0.1',
     port = 8080,
     base = '/',
@@ -64,13 +66,22 @@ const populate = (config) => {
     headersTimeout = 62_000,
     requestTimeout = 30_000
   }) => {
-    const secure = _secure
-      ? {
-        key: fs.readFileSync(_secure.key, 'utf8'),
-        cert: fs.readFileSync(_secure.cert, 'utf8'),
-      } : null
+    assert.ok(transport === 'node' || transport === 'uws', 'cfg: server.transport must be "node" or "uws"')
+    assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
+    let secure = _secure || null
+    if (transport === 'uws') {
+      assert.ok(Number.isInteger(+port) && +port >= 0 && +port <= 65535, 'cfg: server.port')
+      assert.ok(!secure || secure.key && secure.cert, 'cfg: server.secure requires key and cert')
+    } else if (secure) {
+      secure = {
+        key: fs.readFileSync(secure.key, 'utf8'),
+        cert: fs.readFileSync(secure.cert, 'utf8'),
+      }
+    }
 
     return {
+      transport,
+      maxConnections,
       secure,
       host,
       port,
@@ -127,5 +138,3 @@ export const loadConfig = (file) => {
     : file
   )
 }
-
-export const getConfig = () => getCtx().config

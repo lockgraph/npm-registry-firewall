@@ -1,19 +1,18 @@
-import { getCtx } from '../als.js'
-import { genId } from '../util.js'
-import { once } from '../util.js'
-import { logger } from '../logger.js'
-import {pushMetric} from "../metric.js";
+import { genId, once } from '../util.js'
+import { log } from '../logger.js'
+import {pushMetric} from '../metric.js'
 
-export const trace = (req, res, next) => {
+export const trace = (ctx, req, res, next) => {
   req.id = res.id = genId()
 
-  const ctx = getCtx()
-  ctx.logExtra = Object.assign(ctx.logExtra || {}, {
+  ctx.logExtra = {
+    ...ctx.logExtra,
+    scope: 'request',
     traceId: req.id,
     clientIp: req.headers['x-forwarded-for'] || req.socket.remoteAddress
-  })
+  }
 
-  logger.info(req.method, req.url)
+  log(ctx, 'info', req.method, req.url)
 
   const end = res.end
   const startedAt = Date.now()
@@ -26,7 +25,7 @@ export const trace = (req, res, next) => {
     if (req.timed) {
       pushMetric('response-time', delay)
     }
-    logger[isErr ? 'error' : 'info']('HTTP', statusCode, `${delay}ms`, req.method, req.url)
+    log(ctx, isErr ? 'error' : 'info', 'HTTP', statusCode, `${delay}ms`, req.method, req.url)
 
     return end.call(this, ...args)
   })

@@ -1,8 +1,8 @@
 import {policyRange, versionMatcher} from '../../semver.js'
-import {request} from '../../http/index.js'
-import {cachePrefix, isNoCache, withCache} from '../../cache.js'
-import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
-import {logger} from '../../logger.js'
+import {sendRequest} from '../../http/client.js'
+import {prefixFor, isNoCache, cached} from '../../cache.js'
+import {asArray, genId, makeDeferred, setFnName, tryQueue} from '../../util.js'
+import {log} from '../../logger.js'
 
 const severityOrder = ['critical', 'high', 'moderate', 'low']
 const policies = ['deny', 'warn', 'allow']
@@ -63,11 +63,28 @@ const prepare = entries => {
   return checks
 }
 
-export const auditPlugin = async ({entry: {name, version}, options = {}, boundContext: {registry}}) => {
+export const auditPlugin = args => checkAudit({}, args)
+
+export const auditAliases = new WeakSet()
+
+export const loadChecks = async (ctx, name, registry, options) => {
   const filter = prepareAuditOptions(options)[select]
-  const advisories = await getAdvisories(name, options.registry || registry)
-  const all = prepare(advisories)
-  const checks = filter ? filter(all) : all
+  const all = prepare(await getAdvisories(ctx, name, options.registry || registry))
+  return filter ? filter(all) : all
+}
+
+export const checkAudit = async (ctx, {entry: {name, version}, options = {}, boundContext}, audits) => {
+  // Share one lookup across versions of this package, never across policy evaluations.
+  if (name !== boundContext.name) audits = undefined
+  let pending = audits?.get(options)
+  if (!pending) {
+    pending = loadChecks(ctx, name, boundContext.registry, options)
+    audits?.set(options, pending)
+  }
+  return auditPolicy(await pending, version, options)
+}
+
+export const auditPolicy = (checks, version, options) => {
   if (!checks.length) return false
   const matches = versionMatcher(version)
   let worst = Infinity
@@ -84,38 +101,41 @@ export const auditPlugin = async ({entry: {name, version}, options = {}, boundCo
   return options.any || options['*'] || false
 }
 
-auditPlugin.warmup = ({name, registry}) => {
-  if (isNoCache('audit')) return
-  logger.debug('audit: warming up cache for', name)
-  return getAdvisories(name, registry)
+auditPlugin.warmup = args => warmAudit({}, args)
+
+export const warmAudit = (ctx, {name, registry}) => {
+  if (isNoCache(ctx, 'audit')) return
+  log(ctx, 'debug', 'audit: warming up cache for', name)
+  return getAdvisories(ctx, name, registry)
 }
 
 setFnName(auditPlugin, 'audit-plugin')
 
-const getAdvisories = async (name, registry) => {
+const getAdvisories = async (ctx, name, registry) => {
   const registries = asArray(registry)
-  const args = registries.map(r => [name, r])
+  const args = registries.map(r => [ctx, name, r])
 
   return tryQueue(getAdvisoriesDebounced, ...args)
 }
 
-const queues = new Map()
+const standalone = new Map()
 const waiting = []
 let available = 10
 
-const getAdvisoriesDebounced = async (name, registry) =>
-  withCache(cachePrefix('audit', registry) + name, () => {
+const getAdvisoriesDebounced = async (ctx, name, registry) =>
+  cached(ctx, prefixFor(ctx, 'audit', registry) + name, () => {
     const {promise, resolve, reject} = makeDeferred()
+    const queues = ctx.auditBatches || standalone
     const batch = queues.get(registry) || []
-    batch.push({name, resolve, reject})
+    batch.push({name, resolve, reject, traceId: ctx.logExtra?.traceId})
     if (batch.length === 1) {
       queues.set(registry, batch)
-      processQueue(batch, registry)
+      processQueue(ctx, queues, batch, registry)
     }
     return promise
   }, 3600_000)
 
-const processQueue = async (batch, registry) => {
+const processQueue = async (ctx, queues, batch, registry) => {
   // Reserve one slot per batch. A different registry may release the next slot.
   if (available) available--
   else await new Promise(resolve => waiting.push(resolve))
@@ -124,8 +144,15 @@ const processQueue = async (batch, registry) => {
 
   try {
     const names = batch.map(({name}) => name)
-    logger.info('audit: fetching advisories for', names)
-    const advisories = await getAdvisoriesBatch(names, registry)
+    if (batch.length > 1) {
+      const traceIds = [...new Set(batch.map(item => item.traceId).filter(Boolean))]
+      if (traceIds.length > 1) {
+        const logExtra = {appId: ctx.logExtra?.appId, scope: 'audit', traceId: genId(), traceIds}
+        ctx = {...ctx, logExtra}
+      }
+    }
+    log(ctx, 'info', 'audit: fetching advisories for', names)
+    const advisories = await fetchBatch(ctx, names, registry)
     if (!advisories || typeof advisories !== 'object' || Array.isArray(advisories)) {
       throw new InvalidAdvisoryRange('Invalid audit response')
     }
@@ -146,7 +173,7 @@ const processQueue = async (batch, registry) => {
   }
 }
 
-export const getAdvisoriesBatch = async (batch = [], registry) => {
+export const fetchBatch = async (ctx, batch = [], registry) => {
   const data = JSON.stringify(batch.reduce((m, name) => {
     m[name] = ['0.0.0']
     return m
@@ -157,7 +184,7 @@ export const getAdvisoriesBatch = async (batch = [], registry) => {
     'content-type': 'application/json',
     accept: '*/*'
   }
-  const {body} = await request({
+  const {body} = await sendRequest(ctx, {
     method: 'POST',
     url: `${registry}/-/npm/v1/security/advisories/bulk`,
     data,

@@ -1,17 +1,21 @@
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {asArray, getByteLength} from './util.js'
-import {getCtx} from './als.js'
+import {invoke} from './extension.js'
 import {createFileCache} from './file-cache.js'
 
 // Registry order determines fallback priority. Keep credentials out of storage keys.
-export const cachePrefix = (kind, registry, authorization) => {
+export const cachePrefix = (kind, registry, authorization) => prefixFor({}, kind, registry, authorization)
+
+export const prefixFor = (ctx, kind, registry, authorization) => {
   // Only memoize configured sources. Never retain client credentials here.
-  const prefixes = authorization == null && getCtx().cacheScope?.prefixes
-  const source = JSON.stringify([kind, asArray(registry), authorization])
-  if (prefixes && prefixes.has(source)) return prefixes.get(source)
+  const sources = asArray(registry)
+  const prefixes = authorization == null && ctx.cacheScope?.prefixes
+  const key = prefixes && (sources.length === 1 ? kind + ':' + sources[0] : JSON.stringify([kind, sources]))
+  if (key && prefixes.has(key)) return prefixes.get(key)
+  const source = JSON.stringify([kind, sources, authorization])
   const prefix = `${kind}:${createHash('sha256').update(source).digest('hex')}:`
-  if (prefixes) prefixes.set(source, prefix)
+  if (key) prefixes.set(key, prefix)
   return prefix
 }
 
@@ -27,12 +31,13 @@ const voidCache = {
 export const isSplitCache = opts => opts && typeof opts.get !== 'function' &&
   (Object.prototype.hasOwnProperty.call(opts, 'packument') || Object.prototype.hasOwnProperty.call(opts, 'audit'))
 
-const openStore = opts => {
+const openStore = (app, opts) => {
   if (typeof opts?.get === 'function') return {cache: opts, custom: true}
   if (opts?.memoryLimit !== undefined && opts.dir === undefined) {
     throw new TypeError('cache.memoryLimit requires cache.dir')
   }
-  return {cache: opts?.dir !== undefined ? createFileCache(opts) : opts?.ttl ? createCache(opts) : voidCache}
+  if (opts?.dir !== undefined) return {cache: createFileCache(opts, app), file: true}
+  return {cache: opts?.ttl ? createCache(opts) : voidCache}
 }
 
 const closeStore = store => {
@@ -53,16 +58,16 @@ const combine = (select, caches) => {
   return facade
 }
 
-export const createCacheScope = opts => {
+export const createCacheScope = (opts, app = {}) => {
   const split = isSplitCache(opts)
   const dir = store => !store?.get && store?.dir && resolve(store.dir)
   if (split && dir(opts.packument) && dir(opts.packument) === dir(opts.audit)) {
     throw new TypeError('Use separate cache directories for packument and audit')
   }
-  const packument = openStore(split ? opts.packument : opts)
+  const packument = openStore(app, split ? opts.packument : opts)
   let audit
   try {
-    audit = split ? openStore(opts.audit) : packument
+    audit = split ? openStore(app, opts.audit) : packument
   } catch (error) {
     closeStore(packument)
     throw error
@@ -74,12 +79,15 @@ export const createCacheScope = opts => {
   })
   return {
     caches, select, split,
+    views: packument.custom ? undefined : packument.cache.views,
     cache: split ? combine(select, caches) : packument.cache,
     hits: new Map(),
     prefixes: new Map(),
     stop() {
       this.hits.clear()
       this.prefixes.clear()
+      this.lastUrl = undefined
+      this.views = undefined
       this.cache = voidCache
       this.caches = {}
       this.select = () => ({cache: voidCache})
@@ -91,10 +99,10 @@ export const createCacheScope = opts => {
 
 // Calls made outside an app have an independent, explicitly initialized cache.
 let standalone = createCacheScope()
-const current = () => getCtx().cacheScope || standalone
+const current = ctx => ctx.cacheScope || standalone
 
-export const getCache = opts => {
-  const scope = current()
+export const getCache = (opts, ctx = {}) => {
+  const scope = current(ctx)
   if (opts && scope === standalone && scope.cache === voidCache) {
     standalone = createCacheScope(opts)
     return standalone.cache
@@ -102,37 +110,43 @@ export const getCache = opts => {
   return scope.cache
 }
 
-export const stopCache = () => {
-  const scope = current()
+export const stopCache = (ctx = {}) => {
+  const scope = current(ctx)
   if (scope === standalone) standalone = createCacheScope()
   return scope.stop()
 }
 
-export const hasHit = name => current().hits.has(name)
+export const hasHit = (ctx, name) => current(ctx).hits.has(name)
 
 // Skip local hits before queueing work. Custom cache lookups may be async.
-export const hasLocalKey = name => {
-  const {cache, custom} = current().select(name)
+export const hasLocalKey = (ctx, name) => {
+  const {cache, custom} = current(ctx).select(name)
   return !custom && cache.has(name)
 }
 
-export const hasKey = name => getCache().has(name)
+export const hasKey = (ctx, name) => {
+  const {cache, custom} = current(ctx).select(name)
+  return custom ? invoke(ctx, () => cache.has(name)) : cache.has(name)
+}
 
-export const isNoCache = (kind = 'packument') => !current().caches[kind]
+export const isNoCache = (ctx, kind = 'packument') => !current(ctx).caches[kind]
 
-export const shareInFlight = (name, load) => {
-  const scope = current()
-  const hits = getCtx().round?.hits || scope.hits
+export const shareInFlight = (ctx, name, load) => {
+  const scope = current(ctx)
+  const hits = ctx.round?.hits || scope.hits
   if (!hits.has(name)) hits.set(name, load(scope).finally(() => hits.delete(name)))
   return hits.get(name)
 }
 
-export const withCache = (name, cb, ttl) => shareInFlight(name, async scope => {
-  const {cache, custom} = scope.select(name)
-  const round = getCtx().round
-  if (!round?.refresh && (!custom || await cache.has(name))) {
-    const cached = await cache.get(name)
-    if (cached != null) return cached
+const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name) : null
+
+export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
+  const {cache, custom, file} = scope.select(name)
+  const {round} = ctx
+  if (!round?.refresh) {
+    const hit = custom ? await invoke(ctx, readCustom, cache, name)
+      : file ? await cache.read(ctx, name) : cache.get(name)
+    if (hit != null) return hit
   }
 
   if (round?.cancelled) return
@@ -140,7 +154,9 @@ export const withCache = (name, cb, ttl) => shareInFlight(name, async scope => {
   // A load can finish after its app has stopped.
   if (!round?.cancelled && scope.cache !== voidCache) {
     // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
-    await cache.add(name, value, scope.split && !custom ? undefined : ttl)
+    if (custom) await invoke(ctx, () => cache.add(name, value, ttl))
+    else if (file) await cache.write(ctx, name, value, scope.split ? undefined : ttl)
+    else cache.add(name, value, scope.split ? undefined : ttl)
   }
   return value
 })
@@ -162,7 +178,32 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     cache.del(key)
   }
 
+  const reserve = (entry, value) => {
+    const bytes = getByteLength(value)
+    if (totalByteLength + bytes > limit) return false
+    entry.byteLength += bytes
+    totalByteLength += bytes
+    return true
+  }
+
   const cache = {
+    // At most one rendered response and one decision table per source.
+    views: !Number.isFinite(limit) ? undefined : {
+      get(key, id, slot = 'view') {
+        const view = lookup(key)?.[slot]
+        if (view?.id === id) return view.result
+      },
+      set(key, source, id, result, slot = 'view') {
+        const entry = lookup(key)
+        if (!entry || entry.value !== source || entry[slot]) return
+        const view = {id, result}
+        if (reserve(entry, view)) entry[slot] = view
+      },
+      compress(key, result, gzip) {
+        const entry = lookup(key)
+        if (entry?.view?.result === result && !result.gzip && reserve(entry, gzip)) result.gzip = gzip
+      }
+    },
     close() {
       clearInterval(timer)
       store.clear()

@@ -1,7 +1,7 @@
 import {assert, testFactory} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {createApp, request, getCache, stopCache} from '../../main/js/index.js'
-import {withCache} from '../../main/js/cache.js'
+import {createApp, request, getCtx, getCache, stopCache} from '../../main/js/index.js'
+import {cached} from '../../main/js/cache.js'
 import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('lifecycle', import.meta, createRegistry)
@@ -184,11 +184,11 @@ test('detaches pending work and clears owned values on stop', async () => {
   const gate = makeDeferred()
   try {
     old.add('existing', Buffer.alloc(1024))
-    const pending = withCache('key', () => gate.promise)
+    const pending = cached({}, 'key', () => gate.promise)
     await Promise.resolve()
     stopCache()
     const fresh = getCache({ttl: 60000})
-    const current = withCache('key', () => 'new')
+    const current = cached({}, 'key', () => 'new')
     gate.resolve('old')
     assert.equal(await pending, 'old')
     assert.equal(await current, 'new')
@@ -206,7 +206,7 @@ test('does not repopulate a stopped app when a background load finishes', async 
   const pending = []
   const filter = () => {
     const value = pending.length ? 'fresh' : gate.promise
-    pending.push(withCache('slow', () => value))
+    pending.push(cached(getCtx(), 'slow', () => value))
     return false
   }
   const app = createApp({
@@ -248,4 +248,125 @@ test('leaves externally supplied async cache entries intact', async ({registry})
     await app.stop()
   }
   assert.equal(entries.size, 1)
+})
+
+test('separates rendered responses by policy, URL, credentials and encoding', async ({registry}) => {
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {
+      '/r': {registry, rules: [{policy: 'deny', name: /^eventsource$/, version: '1.1.0'}]},
+      '/s': {registry}
+    }
+  })
+  try {
+    await app.start()
+    const path = '/r/eventsource'
+    const url = 'http://127.0.0.1:' + app.server.address().port + path
+    const gzip = () => request({url, gzip: true})
+    const replies = await Promise.all([gzip(), gzip(), request({url}), get(app, '/s/eventsource')])
+    const [a, b, plain, other] = replies
+    assert.equal(a.headers['content-encoding'], 'gzip')
+    assert.equal(plain.headers['content-encoding'], undefined)
+    assert.equal(a.headers.etag, plain.headers.etag)
+    assert.deepEqual(a.buffer, plain.buffer)
+    assert.deepEqual(b.buffer, plain.buffer)
+    assert.deepEqual(Object.keys(JSON.parse(plain.body).versions), ['1.1.1'])
+    assert.equal(Object.keys(other.versions).length, 2)
+    assert.equal((await get(app, path, 'Bearer private-token')).description, 'Private')
+    assert.equal((await gzip()).body, plain.body)
+    app.config.server.entrypoint = 'http://other.local'
+    assert.match((await get(app, path)).versions['1.1.1'].dist.tarball, /^http:\/\/other\.local\/r\//)
+    app.config.server.entrypoint = 'http://127.0.0.1:0'
+    app.config.firewall[0].rules[0].name = [/^different$/]
+    assert.equal(Object.keys((await get(app, path)).versions).length, 2)
+  } finally {
+    await app.stop()
+  }
+})
+
+test('isolates nested metadata mutations from concurrent filters and built-in rules', async ({registry}) => {
+  const seen = new Set()
+  const filter = ({entry}) => {
+    seen.add(entry.dist)
+    entry.dist.tarball = 'https://local.invalid/changed'
+    return false
+  }
+  const app = createApp({
+    server: {port: 0, entrypoint: 'http://local'}, cache: {ttl: 1}, warmup: false, log: {level: 'error'},
+    firewall: {'/a': {registry}, '/b': {registry}, '/f': {registry, rules: [{policy: 'deny', filter}]}}
+  })
+  await app.start()
+  try {
+    const urls = await Promise.all(['/f', '/a', '/b', '/f'].map(async base =>
+      (await get(app, base + '/d')).versions['0.1.0'].dist.tarball))
+    assert.equal(seen.size, 2)
+    assert.deepEqual(urls, [
+      'https://local.invalid/changed', 'http://local/a/d/-/d-0.1.0.tgz',
+      'http://local/b/d/-/d-0.1.0.tgz', 'https://local.invalid/changed'
+    ])
+  } finally {
+    await app.stop()
+  }
+})
+
+test('shares static checks across versions until policy, credentials or source change', async ({registry}) => {
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {'/r': {registry, rules: [{policy: 'deny', version: '1.1.0'}]}, '/other': {registry}}
+  })
+  await app.start()
+  try {
+    const tar = (version, route = '/r') => get(app, route + '/eventsource/-/eventsource-' + version + '.tgz')
+    const check = '/r/_check/eventsource/1.1.0'
+    await assert.rejects(tar('1.1.0'), {statusCode: 403})
+    const [entry] = app.cache.store.values()
+    const bytes = app.cache.byteLength()
+    assert.ok(entry.policy)
+    assert.equal(entry.view, undefined)
+    assert.deepEqual(await get(app, check), {'eventsource@1.1.0': 'deny'})
+    await assert.rejects(tar('1.1.1'), {statusCode: 302})
+    await assert.rejects(tar('9.9.9'), {statusCode: 404})
+    await assert.rejects(tar('1.1.0', '/other'), {statusCode: 302})
+    assert.equal(app.cache.byteLength(), bytes)
+    await assert.rejects(get(app, '/r/eventsource/-/eventsource-1.1.0.tgz', 'Bearer private'), {statusCode: 403})
+    assert.equal(app.cache.size(), 2)
+    app.config.firewall[0].rules[0].version = '1.1.1'
+    await assert.rejects(tar('1.1.1'), {statusCode: 403})
+    entry.validTill = 0
+    await assert.rejects(tar('1.1.0'), {statusCode: 302})
+    assert.notEqual(app.cache.store.get(entry.key), entry)
+  } finally {
+    await app.stop()
+  }
+})
+
+test('never reuses decisions for filters, plugins, audit or age rules', async ({registry}) => {
+  let checks = 0
+  const filter = () => ++checks === 2
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {
+      '/f': {registry, rules: [{policy: 'deny', filter}]},
+      '/p': {registry, rules: [{plugin: async () => ++checks === 4 && 'deny'}]},
+      '/a': {registry, rules: [{plugin: 'npm-registry-firewall/audit'}]},
+      '/t': {registry, rules: [{age: 1, policy: 'warn'}]}
+    }
+  })
+  try {
+    await app.start()
+    for (const route of ['/f/d', '/p/d']) {
+      const results = await Promise.allSettled([get(app, route), get(app, route)])
+      assert.deepEqual(results.map(r => r.reason?.statusCode || 200).sort(), [200, 404])
+    }
+    await get(app, '/a/d')
+    await get(app, '/t/d')
+    for (const route of ['/f', '/p', '/a', '/t']) await get(app, route + '/_check/d/0.1.0')
+    assert.equal(checks, 6)
+    for (const entry of app.cache.store.values()) {
+      assert.equal(entry.view, undefined)
+      assert.equal(entry.policy, undefined)
+    }
+  } finally {
+    await app.stop()
+  }
 })

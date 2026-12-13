@@ -120,13 +120,21 @@ Existing configurations keep their behavior. A numeric `warmup` sets prefetch de
 disables it, and `true` (the legacy default) allows any depth. `warmupLimit` remains the fallback
 for `prefetch.limit`. Explicit prefetch settings take precedence.
 
-The proxy stores upstream metadata, usually compressed, and audit responses. It evaluates rules on each
-request. Routes can share metadata when the package, ordered registries and authorization match.
+The proxy stores upstream metadata, usually compressed, and audit responses.
+Routes can share metadata when the package, ordered registries and authorization match.
+Concurrent built-in checks share parsing and version validation. Each route rewrites its own URLs.
 Audit responses are shared by package and audit endpoint. Simultaneous reads share in-flight work.
 
 The shared cache uses `ttl` in minutes for metadata and one hour for audit responses.
 `evictionTimeout` sets the sweep interval in minutes and defaults to `ttl`. Reads also check expiry.
 `limit` caps stored bytes and defaults to unlimited for memory storage.
+
+For static rules, simultaneous requests on the same route can share the rendered response.
+An in-memory cache with a finite `limit` can also retain one rendered response (including gzip)
+and one table of version decisions per source entry. Tarball and `_check` requests can share that
+table when their source, authorization and static rules match. The table and rendered bytes count
+against the same limit and expire with the source. A different route, entrypoint or policy requires
+a fresh render. Age rules, custom filters, plugins and audit checks run on each request.
 
 The byte limit excludes keys, object overhead, parsed ranges and in-flight work. Leave room for these
 when sizing the process. A value that does not fit is served without caching it or prefetching its
@@ -154,7 +162,7 @@ instance. Filenames are hashed, but file contents can include private package da
 ```
 
 The app scans the directory at startup and keeps an index in memory. Reads and writes during
-requests are asynchronous. Each entry keeps its original expiry. Rules run again on every request.
+requests are asynchronous. Each entry keeps its original expiry. Files contain upstream data only.
 Tarballs and policy decisions are never stored.
 
 The required `limit` counts stored file bytes. Allow extra space for a temporary file during writes
@@ -244,8 +252,20 @@ endpoints when sharing the proxy.
 Timing series keep up to 1,024 recent observations per process and report p50, p75, p95 and p99.
 In JavaScript use `getPercentiles('response-time', [0.5, 0.95, 0.99])` or `getMetricsDigest()`.
 
-Set `log.level` to `trace`, `debug`, `info` (default), `warn` or `error`. Use `traceId` to correlate
-request logs. For custom formatting pass a logger when creating the app.
+### Log context
+
+Set `log.level` to `trace`, `debug`, `info` (default), `warn` or `error`. Built-in logs include an
+`appId` for the lifetime of the app. Use `scope` to distinguish related work.
+
+| Scope | Correlation |
+| --- | --- |
+| `app` | Server lifecycle and cache maintenance have no client or request ID. |
+| `request` | A new `traceId` and `clientIp` identify each incoming request. |
+| `prefetch` | Background dependency loads keep the initiating request's `traceId`. |
+| `warmup`, `refresh` | Each pass has its own `traceId`. Set `debug` to log pass boundaries. |
+| `audit` | A batch covering multiple traces has its own ID and a `traceIds` list of contributing traces. |
+
+For custom formatting pass a logger when creating the app.
 
 ```js
 import {createApp, createLogger} from 'npm-registry-firewall'
