@@ -73,10 +73,10 @@ export const createRoutes = (config, queue = createWarmupQueue()) =>
     return createRouter([
       // tarball
       [
-        'GET',
+        '*',
         [
-          /^\/((?:(@[a-z0-9\-._]+)(?:%2[fF]|\/))?[a-z0-9\-._]+)\/-\/[a-z0-9\-._]+-(\d+\.\d+\.\d+(?:-[+\-.a-z0-9_]+)?)\.tgz$/,
-          ['name', 'org', 'version']
+          /^\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)\/-\/([+.a-zA-Z0-9_-]+)\.tgz$/,
+          ['name', 'org', 'archive']
         ],
         f
       ],
@@ -93,7 +93,7 @@ export const createRoutes = (config, queue = createWarmupQueue()) =>
       [
         'GET',
         [
-          /^\/_check\/((?:(@[a-z0-9\-._]+)(?:%2[fF]|\/))?[a-z0-9\-._]+)\/(\d+\.\d+\.\d+(?:-[+\-.a-z0-9_]+)?)\/?$/,
+          /^\/_check\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)\/(\d+\.\d+\.\d+(?:[-+][+.a-zA-Z0-9_-]+)?)\/?$/,
           ['name', 'org', 'version']
         ],
         a

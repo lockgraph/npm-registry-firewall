@@ -1,13 +1,21 @@
+const maxVersionLength = 256
+const maxRangeLength = 4096
+const maxTerms = 64
+const maxCachedRanges = 64
+
 // The firewall uses strict versions, with partial versions and wildcards in ranges only.
-const version = /^v?(\d+|[xX*])(?:\.(\d+|[xX*])(?:\.(\d+|[xX*])(?:-([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?)?)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/
+// Delimiters separate disjoint runs. Check dotted identifiers without nested repetitions.
+const version = /^v?(\d+|[xX*])(?:\.(\d+|[xX*])(?:\.(\d+|[xX*])(?:-([0-9a-zA-Z.-]+))?)?)?(?:\+([0-9a-zA-Z.-]+))?$/
+const emptyId = s => s && (s.startsWith('.') || s.endsWith('.') || s.includes('..'))
 
 const parse = (input, partial = false, truncate = false) => {
-  if (typeof input !== 'string' || input.length > 256) return null
+  if (typeof input !== 'string' || input.length > maxVersionLength) return null
   // Only horizontal ASCII whitespace may separate comparators in a range.
   if (!partial && /[^\x20-\x7e]/.test(input)) return null
   const match = version.exec(partial ? input : input.trim())
   if (!match) return null
-  const [, major, minor, patch, pre] = match
+  const [, major, minor, patch, pre, build] = match
+  if (emptyId(pre) || emptyId(build)) return null
   let precision = 0
   for (let i = 1; i <= 3; i++) {
     const part = match[i]
@@ -35,8 +43,8 @@ const order = (a, b) => {
   const diff = core(a, b)
   if (diff || a.pre === b.pre) return Math.sign(diff)
   if (!a.pre || !b.pre) return a.pre ? -1 : 1
-  const left = a.pre.split('.')
-  const right = b.pre.split('.')
+  const left = a.ids || (a.ids = a.pre.split('.'))
+  const right = b.ids || (b.ids = b.pre.split('.'))
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
     const x = left[i], y = right[i]
     if (x === y) continue
@@ -74,17 +82,15 @@ const expand = (op, v) => {
   return [['>=', v], ['<', next]]
 }
 
-const parseSet = input => {
-  const pair = input.split(' - ')
-  const terms = pair.length === 2 ? ['>=' + pair[0], '<=' + pair[1]]
-    : input.replace(/(<=?|>=?|=|~>?|\^) /g, '$1').split(' ')
+const parseSet = (terms, hyphen) => {
   const result = []
   for (const term of terms) {
     if (!term) continue
-    const [, op = '=', raw] = /^(<=?|>=?|=|~>?|\^)?(.*)$/.exec(term)
-    const v = parse(raw, true, pair.length === 2 || op === '^' || op.startsWith('~'))
+    const prefix = /^(?:[<>]=?|~>?|[=^])/.exec(term)?.[0] || ''
+    const op = prefix === '~>' ? '~' : prefix || '='
+    const v = parse(term.slice(prefix.length), true, hyphen || op === '^' || op === '~')
     if (!v) return null
-    for (const [operator, bound] of expand(op === '~>' ? '~' : op, v)) {
+    for (const [operator, bound] of expand(op, v)) {
       if (![bound.major, bound.minor, bound.patch].every(Number.isSafeInteger)) return null
       if (operator === '>=' && !bound.major && !bound.minor && !bound.patch && !bound.pre) continue
       result.push([operator, bound])
@@ -93,27 +99,46 @@ const parseSet = input => {
   return result
 }
 
-// The same few policy and advisory ranges run against every version in a package.
-const ranges = new Map()
-const compile = range => {
-  // Bound work before hashing, normalizing or splitting untrusted advisory data.
-  if (typeof range !== 'string' || range.length > 4096) return null
-  if (ranges.has(range)) return ranges.get(range)
+// Charge every term before expansion, including wildcards and empty alternatives.
+const parseRange = (range, policy) => {
   if (/[^\t\x20-\x7e]/.test(range)) return null
-  const sets = range.replace(/[ \t]+/g, ' ').split('||').map(s => parseSet(s.trim()))
-  if (sets.includes(null)) return null
-  const compiled = sets.some(set => !set.length) ? [[]] : sets
-  if (range.length <= 256) {
-    if (ranges.size === 64) ranges.delete(ranges.keys().next().value)
-    ranges.set(range, compiled)
+  const parts = range.replace(/[ \t]+/g, ' ').split('||', maxTerms + 1)
+  if (parts.length > maxTerms) return null
+  const sets = []
+  let count = 0
+  for (const part of parts) {
+    const input = part.trim()
+    if (policy && !input) return null
+    const pair = input.split(' - ', 3)
+    if (pair.length > 2) return null
+    const hyphen = pair.length === 2
+    const terms = hyphen ? ['>=' + pair[0], '<=' + pair[1]]
+      : input.replace(/([<>=~^]) /g, '$1').split(' ', maxTerms - count + 1)
+    count += terms.length
+    if (count > maxTerms) return null
+    const set = parseSet(terms, hyphen)
+    if (!set) return null
+    sets.push(set)
   }
-  return compiled
+  return {sets: sets.some(set => !set.length) ? [[]] : sets, count}
 }
 
 export const isVersion = value => !!parse(value) && value === value.trim()
 
 // npm treats an empty alternative as "*". Require an explicit wildcard in firewall rules.
-export const isPolicyRange = range => !!compile(range) && range.split('||').every(s => s.trim())
+const withinLimit = range => typeof range === 'string' && range.length <= maxRangeLength
+export const policyRange = range => withinLimit(range) ? parseRange(range, true) : null
+
+const ranges = new Map()
+const compile = range => {
+  if (!withinLimit(range)) return null
+  if (ranges.has(range)) return ranges.get(range)
+  const sets = parseRange(range, false)?.sets
+  if (!sets) return null
+  if (ranges.size === maxCachedRanges) ranges.delete(ranges.keys().next().value)
+  ranges.set(range, sets)
+  return sets
+}
 
 const matches = (v, set) => {
   let allowed = !v.pre
@@ -128,10 +153,13 @@ const matches = (v, set) => {
   return allowed
 }
 
-const satisfies = (version, range) => {
+// Parse a package version once for all advisories in the response.
+export const versionMatcher = version => {
   const v = parse(version)
-  return !!v && !!compile(range)?.some(set => matches(v, set))
+  return sets => !!v && !!sets && sets.some(set => matches(v, set))
 }
+
+const satisfies = (version, range) => versionMatcher(version)(compile(range))
 
 const validRange = range => {
   const sets = compile(range)

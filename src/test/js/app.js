@@ -26,6 +26,9 @@ const test = testFactory('app', import.meta, async () => {
     cache: {ttl: 1, limit: 4096},
     warmup: 1,
     firewall: {
+      '/blocked': {registry, rules: [{policy: 'deny', name: 'd'}]},
+      '/releases': {registry, rules: [{policy: 'deny', name: 'releases@1.0.0-RC.1'}]},
+      '/mirrors': {registry: [registry + '/missing', registry]},
       '/limited': {registry, rules: [{plugin: [[observe, {}]]}]},
       '/second': {registry, rules: [{plugin: [[observe, {}]]}]},
       '/registry': {
@@ -89,6 +92,15 @@ for (const [name, path, method, statusCode, run = test] of [
   ['404 if not found', '/registry/not-found/path/on/remote', 'GET', 404],
   ['gets tarball if allowed', '/registry/@antongolub/git-root/-/git-root-1.5.6.tgz', 'GET', 302, test.smoke],
   ['denies blocked tarball', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'GET', 403, test.smoke],
+  ['checks tarball HEAD against the same rules', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'HEAD', 403],
+  ['rejects a mismatched archive name locally', '/npm-proxy/d/-/other-0.1.0.tgz', 'HEAD', 404],
+  ['hides fully denied metadata', '/blocked/d', 'GET', 404],
+  ['denies tarball when all versions are denied', '/blocked/d/-/d-0.1.0.tgz', 'GET', 403],
+  ['returns 404 for an unknown tarball version', '/npm-proxy/d/-/d-0.2.0.tgz', 'GET', 404],
+  ['finds a tarball on the second registry', '/mirrors/d/-/d-0.1.0.tgz', 'GET', 302],
+  ['checks uppercase prerelease tarballs', '/releases/releases/-/releases-1.0.0-RC.1.tgz', 'GET', 403],
+  ['serves versions with build metadata', '/releases/releases/-/releases-1.0.0+build-name.tgz', 'GET', 302],
+  ['keeps version-like suffixes in prereleases', '/releases/releases/-/releases-2.0.0-beta-1.0.0.tgz', 'GET', 302],
   ['reads packument via HEAD', '/registry/d', 'HEAD', 200],
   ['405 if not allowed', '/registry/d', 'PUT', 405],
   ['works as proxy', '/npm-proxy/d', 'GET', 200],
@@ -163,6 +175,16 @@ test('a metadata validator cannot change a tarball policy decision', async ({sen
   const {headers: {etag}} = await send('/registry/eventsource')
   const headers = {'if-none-match': etag}
   await assert.rejects(send('/registry/eventsource/-/eventsource-1.1.0.tgz', {headers}), {statusCode: 403})
+})
+
+test('preserves prerelease case in inline ranges', async ({send}) => {
+  const res = await send('/releases/releases')
+  assert.deepEqual(Object.keys(JSON.parse(res.body).versions), ['1.0.0-rc.1', '1.0.0+build-name', '2.0.0-beta-1.0.0'])
+})
+
+test('preserves the policy when the last version is filtered out', async ({send}) => {
+  const res = await send('/blocked/_check/d/0.1.0')
+  assert.deepEqual(JSON.parse(res.body), {'d@0.1.0': 'deny'})
 })
 
 test.smoke('provides check API', async ({send}) => {

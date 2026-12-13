@@ -1,21 +1,46 @@
-import {isPolicyRange, semver} from '../../semver.js'
+import {policyRange, versionMatcher} from '../../semver.js'
 import {request} from '../../http/index.js'
 import {cachePrefix, withCache} from '../../cache.js'
 import {asArray, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {logger} from '../../logger.js'
 
-const severityOrder = ['critical', 'high', 'moderate', 'low', 'any' ]
+const severityOrder = ['critical', 'high', 'moderate', 'low']
+const maxAdvisoryTerms = 256
 
 export class InvalidAdvisoryRange extends Error {}
 
-export const auditPlugin = async ({entry: {name, version}, options = {}, boundContext: {registry}}) => {
-  options.any = options.any || options['*']
-  const advisories = await getAdvisories(name, options.registry || registry)
-  const vulns = advisories.filter(({vulnerable_versions}) => semver.satisfies(version, vulnerable_versions))
-  const worst = Math.min(...vulns.map(({severity}) => severityOrder.indexOf(severity)))
-  const directive = worst !== -1 && options[severityOrder.slice(worst).find(l => options[l])]
+// Keep parsed ranges only as long as their response lives, including during warmup.
+const prepared = new WeakMap()
+const prepare = entries => {
+  if (prepared.has(entries)) return prepared.get(entries)
+  let remaining = maxAdvisoryTerms
+  if (!Array.isArray(entries) || entries.length > remaining) throw new InvalidAdvisoryRange('Invalid advisory list')
+  if (!entries.length) return entries
+  const checks = entries.map(entry => {
+    const range = policyRange(entry?.vulnerable_versions)
+    if (!range || range.count > remaining) throw new InvalidAdvisoryRange('Invalid or excessive advisory ranges')
+    remaining -= range.count
+    const rank = severityOrder.indexOf(entry.severity)
+    return {rank: rank < 0 ? severityOrder.length : rank, sets: range.sets}
+  })
+  prepared.set(entries, checks)
+  return checks
+}
 
-  return directive || false
+export const auditPlugin = async ({entry: {name, version}, options = {}, boundContext: {registry}}) => {
+  const advisories = await getAdvisories(name, options.registry || registry)
+  const checks = prepare(advisories)
+  if (!checks.length) return false
+  const matches = versionMatcher(version)
+  let worst = Infinity
+  for (const {rank, sets} of checks) {
+    if (rank < worst && matches(sets)) worst = rank
+  }
+  if (worst === Infinity) return false
+  for (let i = worst; i < severityOrder.length; i++) {
+    if (options[severityOrder[i]]) return options[severityOrder[i]]
+  }
+  return options.any || options['*'] || false
 }
 
 auditPlugin.warmup = ({name, registry}) => {
@@ -64,10 +89,11 @@ const processQueue = async (batch, registry) => {
     }
     for (const {name, resolve, reject} of batch) {
       const entries = Object.prototype.hasOwnProperty.call(advisories, name) ? advisories[name] : []
-      if (!Array.isArray(entries) || entries.some(entry => !isPolicyRange(entry?.vulnerable_versions))) {
-        reject(new InvalidAdvisoryRange('Invalid version range in audit response'))
-      } else {
+      try {
+        prepare(entries)
         resolve(entries)
+      } catch (e) {
+        reject(e)
       }
     }
   } catch (e) {
@@ -97,7 +123,11 @@ export const getAdvisoriesBatch = async (batch = [], registry) => {
     gzip: true
   })
 
-  return JSON.parse(body)
+  try {
+    return JSON.parse(body)
+  } catch {
+    throw new InvalidAdvisoryRange('Invalid audit JSON')
+  }
 }
 
 export default auditPlugin

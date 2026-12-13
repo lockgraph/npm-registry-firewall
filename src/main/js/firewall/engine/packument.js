@@ -36,7 +36,7 @@ export const getPackument = async ({boundContext, rules = boundContext.rules}) =
   logDenied(packument.name, directives)
 
   if (!Object.keys(_packument.versions).length) {
-    return {}
+    return {directives}
   }
   return {deps: getDeps(_packument), directives, headers, packument: _packument}
 }
@@ -63,6 +63,8 @@ export const patchTime = (time, versions) => Object.entries(time).reduce((m, [k,
   modified: time.modified,
 })
 
+const isStable = version => !/^[^+]*-/.test(version)
+
 export const guessDistTags = (distTags, versions, time) => {
   const _versions = Object.keys(versions).sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))
 
@@ -71,7 +73,7 @@ export const guessDistTags = (distTags, versions, time) => {
       if (_versions.includes(v)) {
         m[tag] = v
       } else if (tag === 'latest') {
-        m[tag] = _versions.find(v => !v.includes('-')) || _versions[0]
+        m[tag] = _versions.find(isStable) || _versions[0]
       } else {
         m[tag] = _versions.find(v => v.includes(`-${tag}.`))
       }
@@ -99,7 +101,7 @@ export const patchPackument = ({packument, directives, entrypoint, registry}) =>
 
 export const getDeps = (packument) => {
   const stable = Object.values(packument.versions)
-    .filter(p => !p.version.includes('-'))
+    .filter(p => isStable(p.version))
     .sort((a, b) => semver.compare(b.version, a.version))
 
   const majors = stable.reduce((m, p) => {
