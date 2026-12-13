@@ -2,6 +2,7 @@ const maxVersionLength = 256
 const maxRangeLength = 4096
 const maxTerms = 64
 const maxCachedRanges = 64
+const maxCachedVersions = 256
 
 // The firewall uses strict versions, with partial versions and wildcards in ranges only.
 // Delimiters separate disjoint runs. Check dotted identifiers without nested repetitions.
@@ -19,11 +20,11 @@ const parse = (input, partial = false, truncate = false) => {
   let precision = 0
   for (let i = 1; i <= 3; i++) {
     const part = match[i]
-    if (!part || /[xX*]/.test(part)) {
+    if (!part || part === 'x' || part === 'X' || part === '*') {
       if (truncate) break
       continue
     }
-    if (i !== precision + 1 || /^0\d/.test(part) || !Number.isSafeInteger(+part)) return null
+    if (i !== precision + 1 || (part.length > 1 && part[0] === '0') || !Number.isSafeInteger(+part)) return null
     precision++
   }
   if (!partial && precision !== 3) return null
@@ -35,6 +36,20 @@ const parse = (input, partial = false, truncate = false) => {
     pre: precision === 3 ? pre : undefined,
     precision
   }
+}
+
+// Validation, comparison and advisory matching often read the same versions.
+const versions = new Map()
+const parsedVersion = value => {
+  if (typeof value !== 'string' || value.length > maxVersionLength) return null
+  const hit = versions.get(value)
+  if (hit) return hit
+  const result = parse(value)
+  if (result) {
+    if (versions.size === maxCachedVersions) versions.clear()
+    versions.set(value, result)
+  }
+  return result
 }
 
 const core = (a, b) => a.major - b.major || a.minor - b.minor || a.patch - b.patch
@@ -57,7 +72,7 @@ const order = (a, b) => {
 }
 
 const compare = (left, right) => {
-  const a = parse(left), b = parse(right)
+  const a = parsedVersion(left), b = parsedVersion(right)
   if (!a || !b) throw new TypeError('Invalid version')
   return order(a, b)
 }
@@ -123,7 +138,7 @@ const parseRange = (range, policy) => {
   return {sets: sets.some(set => !set.length) ? [[]] : sets, count}
 }
 
-export const isVersion = value => !!parse(value) && value === value.trim()
+export const isVersion = value => !!parsedVersion(value) && value === value.trim()
 
 // npm treats an empty alternative as "*". Require an explicit wildcard in firewall rules.
 const withinLimit = range => typeof range === 'string' && range.length <= maxRangeLength
@@ -155,7 +170,7 @@ const matches = (v, set) => {
 
 // Parse a package version once for all advisories in the response.
 export const versionMatcher = version => {
-  const v = parse(version)
+  const v = parsedVersion(version)
   return sets => !!v && !!sets && sets.some(set => matches(v, set))
 }
 

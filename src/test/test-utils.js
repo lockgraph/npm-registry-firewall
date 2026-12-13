@@ -13,8 +13,9 @@ export const objectContaining = (actual, expected) => {
   }
 }
 
+export const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 export const smokeOnly = process.argv[2] === '--smoke'
-const filter = new RegExp(smokeOnly ? '.' : process.argv[2] || '.')
+const filter = new RegExp(process.argv[2] === '--uws' ? '^(app|http|context|config)$' : smokeOnly ? '.' : process.argv[2] || '.')
 const root = new URL('../../', import.meta.url).href
 const suites = []
 

@@ -2,24 +2,22 @@ import http from 'node:http'
 import https from 'node:https'
 import { pipeline } from 'node:stream'
 import { Buffer } from 'node:buffer'
-import zlib from 'node:zlib'
 
 import { gzip, gunzip } from '../zip.js'
 import { makeDeferred, normalizePath, dropNullEntries, time } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT } from './error.js'
-import { getAgent } from './agent.js'
-import { logger } from '../logger.js'
+import { agentFor, checkCapacity } from './agent.js'
+import { log } from '../logger.js'
 import { pushMetric } from '../metric.js'
 
-export const request = async (opts, redirects = 10) => {
+export const sendRequest = async (ctx, opts, redirects = 10) => {
   const {url, headers: _headers, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip, skipUnzip, followRedirects, timeout = 30_000, authorization = null} = opts
   const {streamTo} = opts
   const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
   const isSecure = protocol === 'https:'
   const lib = isSecure ? https : http
-  const agent = getAgent(isSecure)
-  const {promise, resolve, reject} = makeDeferred()
-  const _body = body && (_gzip ? await gzip(Buffer.from(body), {level: zlib.constants.Z_BEST_COMPRESSION}) : Buffer.from(body))
+  const agent = agentFor(ctx, isSecure)
+  const _body = body && (_gzip ? await gzip(ctx, Buffer.from(body)) : Buffer.from(body))
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
   const acceptEncoding = _gzip ? 'gzip' : '*'
   const contentLength = !contentEncoding && body ? '' + Buffer.byteLength(_body) + '' : undefined
@@ -43,17 +41,19 @@ export const request = async (opts, redirects = 10) => {
     agent,
     headers
   }
-  logger.debug('HTTP >', method, url)
+  log(ctx, 'debug', 'HTTP >', method, url)
 
   const s = Date.now()
   const abort = () => req.destroy()
+  checkCapacity(agent)
+  const {promise, resolve, reject} = makeDeferred()
   const req = lib.request(params, res => {
     if (streamTo) streamTo.removeListener('close', abort)
     res.req = req
     req.res = res
     res._latency = Date.now() - s
     pushMetric('http-time', res._latency)
-    logger.debug('HTTP < latency', `${res._latency}ms`, method, url)
+    log(ctx, 'debug', 'HTTP < latency', `${res._latency}ms`, method, url)
 
     const statusCode = res.statusCode
     const {location} = res.headers
@@ -62,7 +62,7 @@ export const request = async (opts, redirects = 10) => {
       res.resume()
       if (!redirects) return reject(new Error('Too many redirects'))
       try {
-        return request({...opts, url: new URL(location, url).href}, redirects - 1).then(resolve, reject)
+        return sendRequest(ctx, {...opts, url: new URL(location, url).href}, redirects - 1).then(resolve, reject)
       } catch (e) {
         return reject(e)
       }
@@ -104,7 +104,7 @@ export const request = async (opts, redirects = 10) => {
           return resolve()
         }
         res.buffer = method !== 'HEAD' && res.headers['content-encoding'] === 'gzip' && !skipUnzip
-          ? await time(gunzip, `unzip ${url}`)(res._buffer)
+          ? await time(ctx, gunzip, `unzip ${url}`, res._buffer)
           : res._buffer
         Object.defineProperty(res, 'body', {enumerable: true, get() { return this.buffer.toString('utf8') }})
         resolve(res)
@@ -112,26 +112,22 @@ export const request = async (opts, redirects = 10) => {
         reject(e)
       }
     })
-    res.on('error', (err) => logger.debug('HTTP RES ERROR <', statusCode, method, url, err))
-    res.on('end', () => logger.debug('HTTP <', statusCode, method, url))
+    res.on('error', (err) => log(ctx, 'debug', 'HTTP RES ERROR <', statusCode, method, url, err))
+    res.on('end', () => log(ctx, 'debug', 'HTTP <', statusCode, method, url))
   })
-  req.on('error', reject)
-  req.on('error', (err) => logger.debug('HTTP REQ ERROR <', method, url, err))
-  req.on('timeout', () => req.destroy(httpError(REQUEST_TIMEOUT, {url, method})))
-  req.on('timeout', () => logger.debug('HTTP REQ TIMEOUT <', method, url))
+  req.on('error', err => {
+    reject(err)
+    log(ctx, 'debug', 'HTTP REQ ERROR <', method, url, err)
+  })
+  req.on('timeout', () => {
+    req.destroy(httpError(REQUEST_TIMEOUT, {url, method}))
+    log(ctx, 'debug', 'HTTP REQ TIMEOUT <', method, url)
+  })
 
   if (streamTo) streamTo.once('close', abort)
 
-  if (pipe) {
-    pipe.req.on('error', reject)
-    pipe.req.pipe(req, { end: true })//.pipe(pipe.res)
-
-  } else {
-    if (_body) {
-      req.write(_body)
-    }
-    req.end()
-  }
+  if (pipe) pipe.req.on('error', reject).pipe(req)
+  else req.end(_body || undefined)
 
   return promise
 }

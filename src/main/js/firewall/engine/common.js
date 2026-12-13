@@ -1,12 +1,11 @@
-import {mapValuesAsync, normalizePath} from '../../util.js'
-import {getCtx} from '../../als.js'
-import {logger} from '../../logger.js'
-import {getConfig} from '../../config.js'
-import {cachePrefix} from '../../cache.js'
+import {normalizePath} from '../../util.js'
+import {bindLogger, log} from '../../logger.js'
+import {stdPlugin, defaultFilter, testFilter} from '../plugins/std.js'
+import {prefixFor} from '../../cache.js'
 import {isVersion} from '../../semver.js'
-import {InvalidAdvisoryRange} from '../plugins/audit.js'
+import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
-import {BAD_GATEWAY, httpError} from '../../http/error.js'
+import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
 
 export {getPipeline, normalizePipeline} from './plugins.js'
 
@@ -16,44 +15,118 @@ const getAuth = (token, auth) => token
     :`Bearer ${token}`
   : auth
 
-export const getBoundContext = async ({name, version, rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}}) => {
-  const config = getConfig()
-  const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
-  const authorization = getAuth(token, req.headers['authorization'])
-  const packumentPrefix = cachePrefix('packument', registry, authorization)
-  const entrypoint = _entrypoint || normalizePath(`${config?.server?.entrypoint || ''}${req.base}`)
-  const pipeline = getCtx().pipelines?.get(rules) || await getPipeline(rules, plugins)
-
-  return { registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules, logger }
+const publicUrl = (ctx, base) => {
+  const origin = ctx.config?.server?.entrypoint || ''
+  const last = ctx.cacheScope?.lastUrl
+  if (last && last.origin === origin && last.base === base) return last.url
+  const url = normalizePath(origin + base)
+  if (ctx.cacheScope) ctx.cacheScope.lastUrl = {origin, base, url}
+  return url
 }
 
-export const getDirectives = ({packument, rules, boundContext}) =>
-  mapValuesAsync(packument.versions, (entry, key) => {
-    // Rules use entry.version, while directives are indexed by the registry key.
-    if (entry?.version !== key || !isVersion(key)) throw httpError(BAD_GATEWAY)
-    return getDirective({
-      entry: {
-        ...entry,
-        time: Date.parse(packument.time[entry.version])
-      },
-      rules,
-      boundContext
-    })
-  })
+export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.rules)) => {
+  const {name, version, rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}} = opts
+  if (!pipeline) return getPipeline(rules, plugins).then(steps => getBoundContext(ctx, opts, steps))
+  const {logExtra} = ctx
+  const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
+  const authorization = getAuth(token, req.headers['authorization'])
+  const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization)
+  const entrypoint = _entrypoint || publicUrl(ctx, req.base)
 
-// `directive` is a matched `rule`
+  return {
+    registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules,
+    logger: pipeline.some(isExtension) ? bindLogger(ctx) : undefined,
+    traceId: logExtra?.traceId, clientIp: logExtra?.clientIp
+  }
+}
+
+export const isExtension = ([plugin, options]) => plugin === stdPlugin ? !!options.filter : plugin !== auditPlugin
+
+// One compatibility scope per packument, even when a filter checks thousands of versions.
+export const getDirectives = (ctx, args) => ctx.runExtension && args.boundContext?.pipeline?.some(isExtension)
+  ? ctx.runExtension(ctx, evaluateAll, ctx, args)
+  : evaluateAll(ctx, args)
+
+export const validateVersions = packument => {
+  const keys = Object.keys(packument.versions)
+  for (const key of keys) {
+    if (packument.versions[key]?.version !== key || !isVersion(key)) throw httpError(BAD_GATEWAY)
+  }
+  return keys
+}
+
+const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validateVersions(packument)}) => {
+  const pipeline = boundContext?.pipeline || await getPipeline(rules)
+  const directives = {}
+  if (!pipeline.length) return directives
+  const needsTime = pipeline.some(step => isExtension(step) || step[1]?.age || step[1]?.dateRange)
+  const run = {ctx, pipeline, boundContext}
+  const [first, options, rule] = pipeline[0]
+  let checks
+  // Only the first rule is unconditional. Later lookups must respect short-circuiting.
+  if (first === auditPlugin && keys.length && boundContext?.name &&
+      keys.every(key => packument.versions[key].name === boundContext.name)) {
+    try {
+      checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)
+    } catch (error) {
+      failed(ctx, first, error)
+      checks = []
+    }
+  }
+  let results = keys.map(key => {
+    if (checks) {
+      const policy = auditPolicy(checks, key, options)
+      if (policy) return {rule, options, pluginName: first.name, policy}
+      if (pipeline.length === 1) return false
+    }
+    const entry = packument.versions[key]
+    return evaluate(run, needsTime ? {...entry, time: Date.parse(packument.time[key])} : entry, checks ? 1 : 0)
+  })
+  if (results.some(r => r?.then)) results = await Promise.all(results)
+  for (let i = 0; i < keys.length; i++) directives[keys[i]] = results[i]
+  return directives
+}
+
 export const getDirective = async ({rules, entry, boundContext}) => {
   const pipeline = boundContext?.pipeline || await getPipeline(rules)
+  return evaluate({ctx: {}, pipeline, boundContext, now: entry.now}, entry)
+}
 
-  for (const [plugin, options, rule] of pipeline) {
+const failed = (ctx, plugin, error) => {
+  if (plugin === auditPlugin && error?.statusCode === SERVICE_UNAVAILABLE) throw error
+  if (error instanceof InvalidAdvisoryRange) throw httpError(BAD_GATEWAY)
+  log(ctx, 'error', `Error in plugin ${plugin.name}`, error)
+}
+
+// Synchronous rules stay in the loop. Resume at the next rule only after an async miss.
+const evaluate = (run, entry, start = 0) => {
+  const {ctx, pipeline, boundContext = {}, now} = run
+  for (let i = start; i < pipeline.length; i++) {
+    const [plugin, options, rule] = pipeline[i]
     const pluginName = plugin.name
-
+    const decision = value => {
+      const policy = plugin === stdPlugin ? value && options.policy : value
+      return policy && {rule, options, pluginName, policy}
+    }
     try {
-      const policy = await plugin({rule, entry, options, boundContext})
-      if (policy) return {rule, options, pluginName, policy}
-    } catch (e) {
-      if (e instanceof InvalidAdvisoryRange) throw httpError(BAD_GATEWAY)
-      logger.error(`Error in plugin ${pluginName}`, e)
+      let result
+      if (plugin === stdPlugin) {
+        result = options.filter
+          ? testFilter({entry, options, boundContext, rule})
+          : defaultFilter({entry, options, boundContext, now})
+      } else if (plugin === auditPlugin) {
+        if (!run.audits) run.audits = new Map()
+        result = checkAudit(ctx, {entry, options, boundContext}, run.audits)
+      } else result = plugin({rule, entry, options, boundContext})
+      if (typeof result?.then === 'function') {
+        return Promise.resolve(result)
+          .catch(error => failed(ctx, plugin, error))
+          .then(value => decision(value) || evaluate(run, entry, i + 1))
+      }
+      const match = decision(result)
+      if (match) return match
+    } catch (error) {
+      failed(ctx, plugin, error)
     }
   }
   return false

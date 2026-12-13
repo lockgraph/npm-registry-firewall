@@ -76,10 +76,10 @@ const options = {firewall: [{base: '/a', registry: ['local']}], popularity: {lim
 test('ages one-off names while retaining frequently requested packages', async () => {
   const ranking = createPopularity(options)
   for (let i = 0; i < 100; i++) {
-    ranking.record('/a', '@team/hot')
-    ranking.record('/a', 'once-' + i)
+    ranking.record({}, '/a', '@team/hot')
+    ranking.record({}, '/a', 'once-' + i)
   }
-  const rows = await ranking.top('/a', 100)
+  const rows = await ranking.top({}, '/a', 100)
   assert.equal(rows[0].name, '@team/hot')
   assert.ok(rows.length <= 2)
   await ranking.stop()
@@ -90,7 +90,7 @@ test('validates provider responses before using them as package paths', async ()
     record() {},
     top: () => [{name: '../other', count: 3}, {name: 'd', count: 2}, {name: 'plain', count: 1}]
   })
-  assert.deepEqual(await ranking.top('/a', 9), [{name: 'd', count: 2}])
+  assert.deepEqual(await ranking.top({}, '/a', 9), [{name: 'd', count: 2}])
   await ranking.stop()
 })
 
@@ -101,12 +101,12 @@ test('bounds slow observations and drains pending writes on shutdown', async () 
     top: () => [],
     record() { writes++; return gate.promise }
   })
-  for (let i = 0; i < 1000; i++) ranking.record('/a', 'd')
+  for (let i = 0; i < 1000; i++) ranking.record({}, '/a', 'd')
   assert.equal(writes, 64)
   const closing = ranking.stop()
   gate.resolve()
   await closing
-  ranking.record('/a', 'd')
+  ranking.record({}, '/a', 'd')
   assert.equal(writes, 64)
 })
 

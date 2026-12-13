@@ -1,6 +1,5 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
-import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, withCache } from '../../main/js/cache.js'
-import {runInCtx} from '../../main/js/als.js'
+import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
 
 const test = testFactory('cache', import.meta, () => {
@@ -33,7 +32,7 @@ test('expires reads and warmup hits before the next sweep', () => {
     }
     assert.equal(cache.get('get'), null)
     assert.equal(cache.has('has'), false)
-    assert.equal(runInCtx({cacheScope}, () => hasLocalKey('warmup')), false)
+    assert.equal(hasLocalKey({cacheScope}, 'warmup'), false)
     assert.equal(cache.size(), 0)
     assert.equal(cache.byteLength(), 0)
   } finally {
@@ -44,26 +43,26 @@ test('expires reads and warmup hits before the next sweep', () => {
 test('shares a reload if an async entry expires between has and get', async () => {
   const cacheScope = createCacheScope({has: async () => true, get: async () => null, add() {}})
   let loads = 0
-  const read = () => withCache('pkg', () => ++loads)
-  const values = await runInCtx({cacheScope}, () => Promise.all([read(), read()]))
+  const read = () => cached({cacheScope}, 'pkg', () => ++loads)
+  const values = await Promise.all([read(), read()])
   assert.deepEqual(values, [1, 1])
 })
 
 test('marks a key in flight only until the request settles', async () => {
-  const pending = withCache('pending', () => 'value')
-  assert.equal(hasHit('pending'), true)
-  assert.equal(hasHit('other'), false)
+  const pending = cached({}, 'pending', () => 'value')
+  assert.equal(hasHit({}, 'pending'), true)
+  assert.equal(hasHit({}, 'other'), false)
   await pending
-  assert.equal(hasHit('pending'), false)
+  assert.equal(hasHit({}, 'pending'), false)
 })
 
 test('shares concurrent work and permits a retry after failure', async () => {
   const key = 'gzip:example'
-  const first = shareInFlight(key, async () => { throw Error('failed') })
-  assert.equal(shareInFlight(key, async () => 'duplicate'), first)
+  const first = shareInFlight({}, key, async () => { throw Error('failed') })
+  assert.equal(shareInFlight({}, key, async () => 'duplicate'), first)
   await assert.rejects(first, /failed/)
-  assert.equal(await shareInFlight(key, async () => 'ok'), 'ok')
-  assert.equal(hasHit(key), false)
+  assert.equal(await shareInFlight({}, key, async () => 'ok'), 'ok')
+  assert.equal(hasHit({}, key), false)
 })
 
 test('enforces the configured limit in bytes', () => {
@@ -102,5 +101,33 @@ test('reuses space on replacement and preserves the old value on overflow', () =
     assert.equal(cache.byteLength(), 8)
   } finally {
     clearInterval(cache.timer)
+  }
+})
+
+test('charges rendered responses to their source and ignores late writes after replacement', () => {
+  const cache = createCache({ttl: 60000, limit: 12})
+  try {
+    const source = Buffer.alloc(4)
+    const result = {body: Buffer.alloc(4)}
+    cache.add('pkg', source)
+    cache.views.set('pkg', source, 'r', {decisions: new Map([['1.0.0', false]])}, 'policy')
+    assert.equal(cache.views.get('pkg', 'r', 'policy'), undefined)
+    cache.views.set('pkg', source, 'r', result)
+    assert.equal(cache.views.get('pkg', 'r'), result)
+    assert.equal(cache.views.get('pkg', 's'), undefined)
+    assert.equal(cache.byteLength(), 10)
+    cache.views.compress('pkg', result, Buffer.alloc(3))
+    assert.equal(result.gzip, undefined)
+    cache.views.compress('pkg', result, Buffer.alloc(2))
+    assert.equal(cache.byteLength(), 12)
+    cache.add('pkg', Buffer.alloc(8))
+    cache.views.set('pkg', source, 'r', result)
+    assert.equal(cache.views.get('pkg', 'r'), undefined)
+    assert.equal(cache.byteLength(), 8)
+    cache.store.get('pkg').validTill = 0
+    assert.equal(cache.views.get('pkg', 'r'), undefined)
+    assert.equal(cache.byteLength(), 0)
+  } finally {
+    cache.close()
   }
 })

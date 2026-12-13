@@ -1,8 +1,8 @@
 import {Buffer} from 'node:buffer'
 import {INTERNAL_SERVER_ERROR, statusMessages} from '../http/index.js'
-import {logger} from '../logger.js'
+import {log} from '../logger.js'
 
-export const errorBoundary = (err, req, res, next) => {
+export const errorBoundary = (ctx, err, req, res, next) => {
   if (res.destroyed || res.writableEnded) return
   if (res.headersSent) return res.destroy()
   const code = err.statusCode || INTERNAL_SERVER_ERROR
@@ -10,7 +10,7 @@ export const errorBoundary = (err, req, res, next) => {
   const message = Object.values(statusMessages).includes(_message) ? _message : statusMessages[INTERNAL_SERVER_ERROR]
 
   if (!err.statusCode || err.statusCode >= INTERNAL_SERVER_ERROR) {
-    logger.error(err.stack || err)
+    log(ctx, 'error', err.stack || err)
   }
 
   res.statusCode = code

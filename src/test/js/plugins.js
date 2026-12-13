@@ -8,6 +8,20 @@ import {createApp, assertPolicy, loadConfig, request} from '../../main/js/index.
 import {getDirective, getPipeline} from '../../main/js/firewall/index.js'
 
 const test = testFactory('plugins', import.meta, createRegistry)
+
+test('resumes once after async misses and stops at the first matching rule', async () => {
+  const calls = []
+  const rules = [
+    {filter: async () => { calls.push('filter'); return false }, policy: 'deny'},
+    {plugin: async () => { calls.push('miss'); return false }},
+    {plugin: () => { calls.push('match'); return 'warn' }},
+    {plugin: () => calls.push('skipped')}
+  ]
+  const result = await getDirective({entry: {name: 'pkg', version: '1.0.0'}, rules})
+  assert.equal(result.policy, 'warn')
+  assert.deepEqual(calls, ['filter', 'miss', 'match'])
+})
+
 const config = (registry, rules) => ({
   server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: 1,
   firewall: {'/r': {registry, rules}}

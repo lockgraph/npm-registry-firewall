@@ -1,11 +1,9 @@
-import {createHash} from 'node:crypto'
 import {httpError, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NOT_MODIFIED, OK, FOUND} from '../http/index.js'
-import {getPolicy, getPackument, checkTarball, assertPolicy} from './engine/api.js'
-import {dropNullEntries, time, jsonBuffer} from '../util.js'
+import {getPackument, checkTarball, checkPolicy} from './engine/api.js'
+import {time} from '../util.js'
 import {gzip} from '../zip.js'
 import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
-import {logger} from '../logger.js'
-import {getConfig} from '../config.js'
+import {bindLogger, log} from '../logger.js'
 import {isVersion} from '../semver.js'
 import {getBoundContext} from './engine/common.js'
 import {createWarmupQueue, warmupPipeline} from './warmup.js'
@@ -15,10 +13,10 @@ const acceptsGzip = encoding => {
   return match && (match[1] === undefined || Number(match[1]) > 0)
 }
 
-const warmupDepPackuments = async (queue, parent, deps, depth, limit, seen) => {
-  const {registry, authorization, packumentPrefix, entrypoint, pipeline, rules} = parent
+const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen) => {
+  const {registry, packumentPrefix, pipeline, traceId, clientIp} = parent
   // Skip prefetching if the parent didn't fit in cache.
-  if (!await hasKey(packumentPrefix + parent.name)) return
+  if (!await hasKey(ctx, packumentPrefix + parent.name)) return
 
   // All branches share one set, even if a cached parent expires.
   if (!seen) seen = new Set([parent.name])
@@ -27,16 +25,16 @@ const warmupDepPackuments = async (queue, parent, deps, depth, limit, seen) => {
     if (seen.has(name)) continue
     seen.add(name)
     const key = packumentPrefix + name
-    if (hasHit(key) || hasLocalKey(key)) continue
-    const accepted = queue.add(key, async () => {
-      if (hasHit(key) || await hasKey(key)) return
+    if (hasHit(ctx, key) || hasLocalKey(ctx, key)) continue
+    const accepted = queue.add(ctx, key, async ctx => {
+      if (hasHit(ctx, key) || await hasKey(ctx, key)) return
       const org = name.startsWith('@') ? name.split(/\/|%2f/i, 1)[0] : null
-      const boundContext = {registry, authorization, packumentPrefix, entrypoint, name, org, pipeline, rules, logger}
-      const hooks = warmupPipeline(pipeline, {name, registry, org})
+      const boundContext = {...parent, name, org}
+      const hooks = warmupPipeline(ctx, pipeline, {name, registry, org, traceId, clientIp, logger: parent.logger})
       try {
         const depsLimit = depth > 1 && seen.size < limit ? limit : 0
-        const result = await getPackument({boundContext, depsLimit})
-        if (result.deps?.length) await warmupDepPackuments(queue, boundContext, result.deps, depth - 1, limit, seen)
+        const result = await getPackument(ctx, {boundContext, depsLimit})
+        if (result.deps?.length) await warmupDepPackuments(ctx, queue, boundContext, result.deps, depth - 1, limit, seen)
       } finally {
         if (hooks) await hooks
       }
@@ -45,25 +43,27 @@ const warmupDepPackuments = async (queue, parent, deps, depth, limit, seen) => {
   }
 }
 
-export const advisory =  ({registry, rules, token}) => async (req, res, next) => {
+export const advisory = ({registry, rules, token}) => async (ctx, req, res, next) => {
   const {routeParams: {name, version}} = req
-  const data = version
-    ? [`${name}@${version}`]
-    : await req.json()
-
+  if (version) {
+    const policy = await checkPolicy(ctx, {name, version, registry, rules, token})
+    req.timed = true
+    return res.json({[`${name}@${version}`]: policy})
+  }
+  const data = await req.json()
   const result = Object.fromEntries(await Promise.all(data.map(async entry => {
     const atSepPos = entry.indexOf('@', 1)
     const name = entry.slice(0, atSepPos)
     const version = entry.slice(atSepPos + 1)
 
-    return [entry, await assertPolicy({name, version, registry, rules, token})]
+    return [entry, await checkPolicy(ctx, {name, version, registry, rules, token})]
   })))
 
   req.timed = true
   res.json(result)
 }
 
-export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (req, res, next) => {
+export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (ctx, req, res, next) => {
   const {routeParams: {name, org, archive}, method} = req
   req.timed = true
 
@@ -78,56 +78,55 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, queu
     if (!archive.startsWith(prefix) || !isVersion(version)) return next(httpError(NOT_FOUND))
   }
 
-  const boundContext = await getBoundContext({org, name, version, rules, registry, token, entrypoint, req})
-  const {depth, limit} = getConfig().prefetch
-  const prefetch = depth > 0 && !isNoCache()
-  if (prefetch) warmupPipeline(boundContext.pipeline, boundContext)
+  let boundContext = getBoundContext(ctx, {org, name, version, rules, registry, token, entrypoint, req})
+  if (boundContext.then) boundContext = await boundContext
+  const {depth, limit} = ctx.config.prefetch
+  const prefetch = depth > 0 && !isNoCache(ctx)
+  if (prefetch) warmupPipeline(ctx, boundContext.pipeline, boundContext)
   // Count the root once so a cycle back to it consumes no dependency slot.
   const depsLimit = prefetch && !version && limit ? limit + 1 : 0
-  const {packument, headers, deps, directives} = await getPackument({boundContext, depsLimit})
-
+  let result = getPackument(ctx, {boundContext, depsLimit, check: !!version, base: version ? undefined : base || ''})
+  if (result.then) result = await result
   if (version) {
-    const policy = getPolicy(directives, version)
-    if (policy === 'deny') return next(httpError(ACCESS_DENIED))
-    if (!packument?.versions[version]) return next(httpError(NOT_FOUND))
-    if (policy === 'warn') logger.warn(`${name}@${version}`, 'warned by', directives[version].pluginName)
+    const decision = result.decisions.get(version)
+    if (decision === undefined) return next(httpError(NOT_FOUND))
+    if (decision.policy === 'deny') return next(httpError(ACCESS_DENIED))
+    if (decision.policy === 'warn') log(ctx, 'warn', `${name}@${version}`, 'warned by', decision.pluginName)
 
     const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
-    const tarball = await checkTarball({registry, url})
+    let tarball = checkTarball(ctx, {registry, url})
+    if (tarball.then) tarball = await tarball
     return res.writeHead(FOUND, {Location: tarball}).end()
   }
 
-  if (!packument) {
+  const {headers, body, deps} = result
+  if (!body) {
     return next(httpError(NOT_FOUND))
   }
 
-  if (record && (token || !req.headers.authorization)) record(base, name)
+  if (record && (token || !req.headers.authorization)) record(ctx, base, name)
 
-  // The weak validator describes the rewritten JSON across both encodings.
-  const body = jsonBuffer(packument)
-  const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
-  const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
+  const {etag, vary} = headers
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
-  if (deps.length) warmupDepPackuments(queue, boundContext, deps, depth, depsLimit)
-    .catch(e => logger.warn('warmup error', e.message, e.stack))
+  if (deps.length) {
+    const background = {...ctx, logExtra: {...ctx.logExtra, scope: 'prefetch'}}
+    const parent = boundContext.logger ? {...boundContext, logger: bindLogger(background)} : boundContext
+    warmupDepPackuments(background, queue, parent, deps, depth, depsLimit)
+      .catch(e => log(background, 'warn', 'prefetch error', e.message, e.stack))
+  }
 
-  // Packument request
-  const isGzip = acceptsGzip(req.headers['accept-encoding'])
-  const buffer = isGzip
-    ? await shareInFlight('gzip:' + etag, () => time(gzip, `gzip packument ${name}`)(body))
-    : body
-
-  res.writeHead(OK, dropNullEntries({
-    ...headers,
-    'content-length': buffer.length,
-    'transfer-encoding': null,
-    'content-encoding': isGzip ? 'gzip' : null,
-    etag,
-    vary,
-  }))
-
-  res.end(method === 'GET' ? buffer : undefined)
+  let response = result
+  if (acceptsGzip(req.headers['accept-encoding'])) {
+    response = result.gzip
+    if (!response) {
+      const buffer = await shareInFlight(ctx, 'gzip:' + etag, () => time(ctx, gzip, `gzip packument ${name}`, body))
+      response = {body: buffer, headers: {...headers, 'content-encoding': 'gzip', 'content-length': buffer.length}}
+      ctx.cacheScope?.views?.compress(boundContext.packumentPrefix + name, result, response)
+    }
+  }
+  res.writeHead(OK, response.headers)
+  res.end(method === 'GET' ? response.body : undefined)
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import {createApp} from './app.js'
+import {createApp} from './core.js'
 
 const cfg = process.argv.slice(2)[0]
 const app = createApp(cfg)

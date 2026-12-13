@@ -11,7 +11,11 @@
       "import": "./src/main/js/index.js",
       "default": "./src/main/js/index.js"
     },
-    "./audit": "./src/main/js/firewall/plugins/audit.js",
+    "./core": {
+      "types": "./src/main/js/core.d.ts",
+      "default": "./src/main/js/core.js"
+    },
+    "./audit": "./src/main/js/audit.js",
     "./std": "./src/main/js/firewall/plugins/std.js"
   },
   "types": "./src/main/js/index.d.ts",
@@ -49,6 +53,12 @@
     "url": "https://github.com/lockgraph/npm-registry-firewall/issues"
   },
   "homepage": "https://github.com/lockgraph/npm-registry-firewall#readme",
+  "peerDependencies": {
+    "uWebSockets.js": "^20.72.0"
+  },
+  "peerDependenciesMeta": {
+    "uWebSockets.js": {"optional": true}
+  },
   "devDependencies": {
     "fflate": "^0.8.4",
     "semver": "^7.8.5"

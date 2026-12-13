@@ -1,6 +1,6 @@
 import { testFactory } from '../test-utils.js'
 import { createApp } from '../../main/js/index.js'
-import { request } from '../../main/js/http/client.js'
+import { request } from '../../main/js/index.js'
 
 const test = testFactory('bench', import.meta)
 

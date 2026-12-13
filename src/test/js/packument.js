@@ -33,7 +33,7 @@ test('rejects invalid or inconsistent registry version keys before applying rule
   for (const key of ['1.2.3', '1.x', '1.2.3\n', '__proto__']) {
     const version = key === '1.2.3' ? '1.2.4' : key
     const packument = {versions: {[key]: {version}}, time: {}}
-    await assert.rejects(getDirectives({packument, rules: []}), {statusCode: 502})
+    await assert.rejects(getDirectives({}, {packument, rules: []}), {statusCode: 502})
   }
 })
 

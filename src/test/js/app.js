@@ -1,6 +1,6 @@
 import http from 'node:http'
 import {once} from 'node:events'
-import {assert, testFactory, objectContaining, smokeOnly} from '../test-utils.js'
+import {assert, testFactory, transport, objectContaining, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
 import {makeDeferred} from '../../main/js/util.js'
@@ -20,7 +20,7 @@ const test = testFactory('app', import.meta, async () => {
   }
   observe.warmup = ({name}) => warmups.push(name)
   const app = createApp({
-    server: {host: '127.0.0.1', port: 0},
+    server: {transport, host: '127.0.0.1', port: 0},
     log: {level: 'error'},
     zlib: smokeOnly || process.versions.bun ? 'node:zlib' : 'fflate',
     cache: {ttl: 1, limit: 4096},
@@ -91,6 +91,9 @@ for (const [name, path, method, statusCode, run = test] of [
   ['returns metrics', '/metrics/', 'GET', 200],
   ['404 if not found', '/registry/not-found/path/on/remote', 'GET', 404],
   ['gets tarball if allowed', '/registry/@antongolub/git-root/-/git-root-1.5.6.tgz', 'GET', 302, test.smoke],
+  ['reads scoped metadata with an encoded slash', '/registry/@antongolub%2fgit-root/', 'GET', 200],
+  ['checks scoped tarballs with an encoded slash', '/registry/@antongolub%2Fgit-root/-/git-root-1.5.6.tgz', 'HEAD', 302],
+  ['rejects writes to tarball routes', '/registry/d/-/d-0.1.0.tgz', 'PUT', 405],
   ['denies blocked tarball', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'GET', 403, test.smoke],
   ['checks tarball HEAD against the same rules', '/registry/eventsource/-/eventsource-1.1.0.tgz', 'HEAD', 403],
   ['rejects a mismatched archive name locally', '/npm-proxy/d/-/other-0.1.0.tgz', 'HEAD', 404],
@@ -191,6 +194,13 @@ test.smoke('provides check API', async ({send}) => {
   const res = await send('/registry/_check/bulk', {method: 'POST', body: '["eventsource@1.1.0"]'})
   assert.equal(res.statusCode, 200)
   assert.deepEqual(JSON.parse(res.body), {'eventsource@1.1.0': 'deny'})
+})
+
+if (transport === 'uws') test('bounds bulk advisory bodies and handles invalid JSON', async ({send}) => {
+  for (const body of ['[', ' '.repeat(1024 * 1024) + '[]']) {
+    await assert.rejects(send('/registry/_check/bulk', {method: 'POST', body}), {statusCode: 400})
+  }
+  assert.equal((await send('/healthcheck')).statusCode, 200)
 })
 
 test.smoke('keeps concurrent metadata filtering and tarball rewrites local to each route', async ({send, base}) => {

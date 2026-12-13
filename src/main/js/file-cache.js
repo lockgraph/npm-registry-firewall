@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto'
 import {constants, lstatSync, mkdirSync, promises as fs, readdirSync, unlinkSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {logger} from './logger.js'
+import {log} from './logger.js'
 
 const hash = (data, prefix = '') => createHash('sha256').update(prefix).update(data).digest('hex')
 const filename = /^nrf1-([a-f0-9]{64})-(\d{1,16})-([a-f0-9]{64})(\.tmp)?$/
 const maxPendingWrites = 16
 const maxInterval = 2 ** 31 - 1
-const warn = error => logger.warn('file cache:', error.code || error.message)
+const warn = (ctx, error) => log(ctx, 'warn', 'file cache:', error.code || error.message)
 
 // JSON never contains a literal newline. Keep compressed metadata binary after the header.
 const encode = value => {
@@ -36,7 +36,7 @@ const read = async (id, entry) => {
   }
 }
 
-export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryLimit = 0}) => {
+export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryLimit = 0}, app = {}) => {
   if (!Number.isSafeInteger(memoryLimit) || memoryLimit < 0) {
     throw new TypeError('cache.memoryLimit must be a non-negative integer byte count')
   }
@@ -90,8 +90,8 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
   }
 
   // Serialize mutations so replacement, expiry and quota accounting agree.
-  const enqueue = task => {
-    const operation = (tail || Promise.resolve()).then(task).catch(warn)
+  const enqueue = (ctx, task) => {
+    const operation = (tail || Promise.resolve()).then(task).catch(error => warn(ctx, error))
     tail = operation
     return operation.finally(() => {
       if (tail === operation) tail = undefined
@@ -108,7 +108,7 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
     bytes -= entry.size
   }
 
-  const discard = (id, entry) => enqueue(() => index.get(id) === entry && remove(id))
+  const discard = (ctx, id, entry) => enqueue(ctx, () => index.get(id) === entry && remove(id))
   // Yield between files so a large sweep cannot hold up all new writes.
   const timer = setInterval(async () => {
     if (sweeping) return
@@ -116,16 +116,18 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
     const now = Date.now()
     for (const [id, entry] of index) {
       if (closed) break
-      if (now >= entry.expires) await discard(id, entry)
+      if (now >= entry.expires) await discard(app, id, entry)
     }
     sweeping = false
   }, Math.min(evictionTimeout, maxInterval))
 
-  return {
+  const cache = {
+    get: key => cache.read(app, key),
+    add: (key, value, ttl) => cache.write(app, key, value, ttl),
     has(key) {
       return !closed && index.get(hash(key))?.expires > Date.now()
     },
-    async get(key) {
+    async read(ctx, key) {
       const id = hash(key)
       const entry = index.get(id)
       if (closed || !entry) return null
@@ -144,19 +146,19 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
             return value
           }
         } catch (error) {
-          warn(error)
+          warn(ctx, error)
           if (error.code && error.code !== 'ENOENT') return null
         }
       }
-      if (!closed) await discard(id, entry)
+      if (!closed) await discard(ctx, id, entry)
       return null
     },
-    async add(key, value, duration = ttl) {
+    async write(ctx, key, value, duration = ttl) {
       const expires = Date.now() + Math.ceil(duration)
       if (closed || pending >= maxPendingWrites || !Number.isSafeInteger(expires)) return value
       if ((Buffer.isBuffer(value) ? value.length : value?.buffer?.length) > limit) return value
       pending++
-      await enqueue(async () => {
+      await enqueue(ctx, async () => {
         if (expires <= Date.now()) return
         const id = hash(key)
         const old = index.get(id)
@@ -185,7 +187,7 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
       return value
     },
     del(key) {
-      if (!closed) return enqueue(() => remove(hash(key)))
+      if (!closed) return enqueue(app, () => remove(hash(key)))
     },
     size: () => index.size,
     byteLength: () => bytes,
@@ -200,4 +202,5 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
       bytes = 0
     }
   }
+  return cache
 }

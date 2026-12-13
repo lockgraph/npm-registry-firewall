@@ -1,5 +1,8 @@
 import {assert, testFactory, objectContaining} from '../test-utils.js'
-import {loadConfig} from '../../main/js/index.js'
+import {createApp, loadConfig} from '../../main/js/index.js'
+import {require} from '../../main/js/util.js'
+import {once} from 'node:events'
+import {readFileSync} from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import https from 'node:https'
@@ -8,6 +11,40 @@ import os from 'node:os'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const test = testFactory('config', import.meta)
+
+test('defaults to Node and rejects unknown transports', () => {
+  const config = transport => loadConfig({server: {transport}, firewall: {}})
+  assert.equal(config().server.transport, 'node')
+  assert.equal(config('uws').server.transport, 'uws')
+  assert.throws(() => config('uwss'), /server.transport/)
+  assert.throws(() => loadConfig({server: {transport: 'uws', port: 'oops'}, firewall: {}}), /server.port/)
+})
+
+test('requires the selected µWS transport at startup and supports TLS restarts', async () => {
+  const secure = {key: resolve(__dirname, '../../../ssl/key.pem'), cert: resolve(__dirname, '../../../ssl/cert.pem')}
+  const app = createApp({server: {transport: 'uws', port: 0, secure}, firewall: {}})
+  try {
+    require.resolve('uWebSockets.js')
+  } catch {
+    await assert.rejects(app.start(), /server.transport.*requires uWebSockets\.js/)
+    assert.equal(app.server.listening, false)
+    return
+  }
+  for (let i = 0; i < 2; i++) {
+    await app.start()
+    try {
+      const {port} = app.server.address()
+      const req = https.get({host: '127.0.0.1', port, servername: 'localhost', ca: readFileSync(secure.cert), path: '/healthcheck'})
+      const [res] = await once(req, 'response')
+      res.resume()
+      await once(res, 'end')
+      assert.equal(res.statusCode, 200)
+    } finally {
+      await app.stop()
+    }
+    assert.equal(app.server.listening, false)
+  }
+})
 
 test('rejects ambiguous version rules before starting the proxy', () => {
   const config = rule => loadConfig({
@@ -93,6 +130,11 @@ test('resolves `preset` as string[]', () => {
 })
 
 test('handles `agent` opts', () => {
+  const config = (agent, server = {}) => loadConfig({server, agent, firewall: {}})
+  assert.throws(() => config({http: {maxSockets: 0}}), /maxSockets/)
+  assert.throws(() => config({maxPending: 0}), /maxPending/)
+  assert.throws(() => config({https: {maxTotalSockets: -1}}), /maxTotalSockets/)
+  assert.throws(() => config({}, {maxConnections: 0}), /maxConnections/)
   const config1 = loadConfig({
     server: { port: 3000 },
     firewall: {

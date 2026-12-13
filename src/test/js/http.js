@@ -1,9 +1,13 @@
 import http from 'node:http'
 import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
-import {testFactory, assert} from '../test-utils.js'
-import {createApp, request, runInCtx} from '../../main/js/index.js'
-import {closeAgents, getAgent} from '../../main/js/http/agent.js'
+import {connect} from 'node:net'
+import {testFactory, transport, assert} from '../test-utils.js'
+import {createApp, request} from '../../main/js/index.js'
+import {sendRequest} from '../../main/js/http/client.js'
+import {closeAgents, agentFor} from '../../main/js/http/agent.js'
+import {makeDeferred} from '../../main/js/util.js'
+import {getDirectives} from '../../main/js/firewall/engine/common.js'
 
 const chunk = Buffer.alloc(32768, 0xab)
 
@@ -26,12 +30,12 @@ const test = testFactory('http', import.meta, async () => {
   await once(server, 'listening')
   const base = `http://127.0.0.1:${server.address().port}`
   const agent = new http.Agent({keepAlive: true, maxSockets: 1})
-  const app = createApp({server: {port: 0}, firewall: {'/r': {registry: base}}})
+  const app = createApp({server: {transport, port: 0}, firewall: {'/r': {registry: base}}})
   await app.start()
   return {
     url: 'http://127.0.0.1:' + app.server.address().port + '/r/-/',
     finish: () => finish(),
-    send: path => runInCtx({config: {agent}}, () => request({url: base + path, followRedirects: true})),
+    send: path => sendRequest({config: {agent}}, {url: base + path, followRedirects: true}),
     async close() {
       await app.stop()
       agent.destroy()
@@ -53,7 +57,7 @@ test('isolates app pools and leaves supplied agents under caller control', () =>
   const options = {keepAlive: true}
   const first = {agent: options}
   const second = {agent: options}
-  const pool = config => runInCtx({config}, () => getAgent(false))
+  const pool = config => agentFor({config}, false)
   const a = pool(first)
   const b = pool(second)
   assert.notEqual(a, b)
@@ -65,6 +69,114 @@ test('isolates app pools and leaves supplied agents under caller control', () =>
   assert.equal(a.keepAlive, false)
   assert.equal(b.keepAlive, true)
   closeAgents(second)
+})
+
+test('bounds upstream concurrency and reuses a single connection for queued requests', async () => {
+  const sockets = new Set()
+  const server = http.createServer((req, res) => {
+    sockets.add(req.socket)
+    res.end('ok')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {}, firewall: {}, agent: {maxFreeSockets: 2, http: {maxSockets: 1}, https: {maxTotalSockets: 5}}
+  })
+  try {
+    const ctx = {config: app.config}
+    const pool = agentFor(ctx, true)
+    assert.equal(pool.maxFreeSockets, 2)
+    assert.equal(pool.maxTotalSockets, 5)
+    assert.equal(pool.maxSockets, 1000)
+    const replies = await Promise.all(Array.from({length: 8}, () => sendRequest(ctx, {url: registry})))
+    assert.ok(replies.every(r => r.body === 'ok'))
+    assert.equal(sockets.size, 1)
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
+test('limits queued work per protocol and resumes after saturation', async () => {
+  const release = makeDeferred()
+  const server = http.createServer(async (_, res) => {
+    await release.promise
+    res.end('ok')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'},
+    agent: {http: {maxSockets: 1, maxPending: 1}}, firewall: {'/r': {registry: url}}
+  })
+  await app.start()
+  const get = () => sendRequest({config: app.config}, {url})
+  const pending = [get(), get()]
+  try {
+    const path = 'http://127.0.0.1:' + app.server.address().port + '/r/-/small'
+    await assert.rejects(request({url: path}), {statusCode: 503})
+    const packument = {versions: {'1.0.0': {name: 'pkg', version: '1.0.0'}}}
+    const rules = [{plugin: 'npm-registry-firewall/audit'}]
+    await assert.rejects(getDirectives({config: app.config}, {
+      packument, rules, boundContext: {name: 'pkg', registry: url}
+    }), {statusCode: 503})
+    release.resolve()
+    await Promise.all(pending)
+    assert.equal((await request({url: path})).body, 'ok')
+  } finally {
+    release.resolve()
+    await Promise.allSettled(pending)
+    await app.stop()
+    server.close()
+  }
+})
+
+test('keeps the request deadline while a registry response is pending', async () => {
+  const release = makeDeferred()
+  const server = http.createServer(async (_, res) => {
+    await release.promise
+    res.end('ok')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0, requestTimeout: 50}, log: {level: 'error'},
+    firewall: {'/r': {registry}}
+  })
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/-/small'
+    await assert.rejects(request({url, timeout: 2000}), {statusCode: 408})
+    release.resolve()
+    assert.equal((await request({url})).body, 'ok')
+  } finally {
+    release.resolve()
+    await app.stop()
+    server.close()
+  }
+})
+
+test('releases incoming connection slots after disconnect', async () => {
+  const app = createApp({server: {transport, port: 0, maxConnections: 1}, firewall: {}})
+  await app.start()
+  const {port} = app.server.address()
+  const first = connect(port, '127.0.0.1')
+  try {
+    await once(first, 'connect')
+    first.write('GET /healthcheck HTTP/1.1\r\nHost: localhost\r\n\r\n')
+    await once(first, 'data')
+    const get = () => request({url: 'http://127.0.0.1:' + port + '/healthcheck'})
+    await assert.rejects(get())
+    first.end()
+    await once(first, 'close')
+    assert.equal((await get()).statusCode, 200)
+  } finally {
+    first.destroy()
+    await app.stop()
+  }
 })
 
 test('rejects broken compression and redirect loops without occupying the pool', async ({send}) => {

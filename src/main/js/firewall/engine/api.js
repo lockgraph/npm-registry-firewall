@@ -11,10 +11,14 @@ export {
   getPipeline,
 }
 
-export const assertPolicy = async ({org, name, version, rules, plugins, registry, token}, _policy) => {
-  const boundContext = await getBoundContext({org, name, version, rules, plugins, registry, token})
-  const {directives} = await getPackument({boundContext, depsLimit: 0})
-  const policy = getPolicy(directives, version)
+export const assertPolicy = (opts, policy) => checkPolicy({}, opts, policy)
+
+export const checkPolicy = async (ctx, {org, name, version, rules, plugins, registry, token}, _policy) => {
+  let boundContext = getBoundContext(ctx, {org, name, version, rules, plugins, registry, token})
+  if (boundContext.then) boundContext = await boundContext
+  let result = getPackument(ctx, {boundContext, depsLimit: 0, check: true})
+  if (result.then) result = await result
+  const policy = result.decisions.get(version)?.policy
 
   if (_policy && _policy !== policy) {
     throw new Error(`assert policy: ${policy} !== ${_policy}`)

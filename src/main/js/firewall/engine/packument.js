@@ -1,96 +1,139 @@
-import {getDirectives, getPolicy} from './common.js'
-import {request} from '../../http/index.js'
-import {logger} from '../../logger.js'
-import {asArray, tryQueue, time} from '../../util.js'
-import {shareInFlight, withCache} from '../../cache.js'
+import {createHash} from 'node:crypto'
+import {stdPlugin} from '../plugins/std.js'
+import {getDirectives, getPolicy, validateVersions, isExtension} from './common.js'
+import {sendRequest} from '../../http/client.js'
+import {BAD_GATEWAY, httpError} from '../../http/error.js'
+import {log} from '../../logger.js'
+import {asArray, tryQueue, time, jsonBuffer, dropNullEntries} from '../../util.js'
+import {shareInFlight, cached} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {gunzip} from '../../zip.js'
 
-// Share the text, then parse separately because each route rewrites its own metadata.
-const readPackument = async (buffer, name, encoding) => {
+// Each extension gets its own parsed object, even when decompression is shared.
+const readPackument = async (ctx, buffer, name, encoding) => {
   if (!encoding || encoding === 'identity') return JSON.parse(buffer.toString('utf8'))
-  const text = await shareInFlight(buffer, async () => {
-    const data = await time(gunzip, `unzip packument ${name}`)(buffer)
+  const text = await shareInFlight(ctx, buffer, async () => {
+    const data = await time(ctx, gunzip, `unzip packument ${name}`, buffer)
     return data.toString('utf8')
   })
   return JSON.parse(text)
 }
 
-export const loadPackument = ({registry, authorization, packumentPrefix, name}, validate = false) =>
-  withCache(packumentPrefix + name, async () => {
-    const args = asArray(registry).map(r => [{
+export const loadPackument = (ctx, {registry, authorization, packumentPrefix, name}, validate = false) =>
+  cached(ctx, packumentPrefix + name, async () => {
+    const args = asArray(registry).map(r => [ctx, {
       url: `${r}/${name}`,
       authorization,
       gzip: true,
       skipUnzip: true
     }])
-    const {buffer, headers} = await tryQueue(request, ...args)
+    const {buffer, headers} = await tryQueue(sendRequest, ...args)
     if (validate) {
-      const pkg = await readPackument(buffer, name, headers['content-encoding'])
+      const pkg = await readPackument(ctx, buffer, name, headers['content-encoding'])
       if (pkg.name !== name || !pkg.versions || !pkg.time || !pkg['dist-tags']) throw Error('Invalid packument')
     }
     return {buffer, headers}
   })
 
-export const getPackument = async ({boundContext, rules = boundContext.rules, depsLimit}) => {
-  const {registry, entrypoint, name} = boundContext
-  const {buffer, headers} = await loadPackument(boundContext)
-  const packument = await readPackument(buffer, name, headers['content-encoding'])
-  const directives = await getDirectives({ packument, rules, boundContext})
-  const _packument = patchPackument({ packument, directives, entrypoint, registry })
-
-  logDenied(packument.name, directives)
-
-  if (!Object.keys(_packument.versions).length) {
-    return {directives}
+// Only standard, time-independent rules can share a response or decisions.
+const pattern = v => v instanceof RegExp ? [v.source, v.flags] : v
+const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
+  const policies = []
+  for (const [plugin, opts] of pipeline) {
+    if (plugin !== stdPlugin || opts.filter || opts.age) return
+    const {policy, cond, name, org, version, license, username, dateRange} = opts
+    policies.push([policy, cond, name?.map(pattern), org?.map(pattern), version, license, username, dateRange])
   }
-  return {deps: getDeps(_packument, depsLimit), directives, headers, packument: _packument}
+  // Version checks never render URLs. The source key already scopes credentials and registries.
+  return JSON.stringify(base === undefined ? policies : [base, entrypoint, depsLimit, policies])
 }
 
-export const patchVersions = ({packument, directives, entrypoint, registry}) => Object.values(packument.versions).reduce((m, v) => {
-  if (getPolicy(directives, v.version) === 'deny') {
-    return m
+export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}) => {
+  const {name, packumentPrefix} = boundContext
+  const key = packumentPrefix + name
+  const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
+  const id = slot && viewKey(boundContext, base, depsLimit)
+  const views = ctx.cacheScope?.views
+  const report = result => {
+    for (const message of result.denied) log(ctx, 'info', message)
+    return result
   }
-  asArray(registry).forEach(r => {
-    v.dist.tarball = v.dist.tarball.replace(r, entrypoint)
+  const hit = id && views?.get(key, id, slot)
+  if (hit) return report(hit)
+  const load = async () => {
+    const raw = await loadPackument(ctx, boundContext)
+    const result = await prepare(ctx, boundContext, raw, depsLimit, slot)
+    if (id && (check || result.body)) views?.set(key, raw, id, result, slot)
+    return result
+  }
+  return (id ? shareInFlight(ctx, id + key, load) : load()).then(report)
+}
+
+const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
+  const {buffer, headers} = raw
+  const {registry, entrypoint, name} = boundContext
+  const read = async () => {
+    const source = await readPackument(ctx, buffer, name, headers['content-encoding'])
+    if (!source?.versions || !source.time || !source['dist-tags']) throw httpError(BAD_GATEWAY)
+    return {source, keys: validateVersions(source)}
+  }
+  // Built-ins only read the source. Never share decisions that depend on the request.
+  const {source, keys} = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
+  const directives = await getDirectives(ctx, {packument: source, boundContext, keys})
+  const denied = deniedMessages(source.name, directives, keys)
+  if (slot === 'policy') {
+    // Missing, allowed by default and explicitly denied are distinct outcomes.
+    const decisions = new Map()
+    for (const version of keys) {
+      const rule = directives[version]
+      if (rule?.policy !== 'deny' && typeof source.versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
+      decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
+    }
+    return {decisions, denied}
+  }
+  const packument = patchPackument({packument: source, directives, entrypoint, registry, keys})
+  if (!Object.keys(packument.versions).length) return {directives, denied}
+  const deps = getDeps(packument, depsLimit)
+  if (!slot) return {packument, directives, denied, deps}
+  const body = jsonBuffer(packument)
+  const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
+  const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
+  const plain = dropNullEntries({
+    ...headers, 'content-length': body.length, 'transfer-encoding': null, 'content-encoding': null, etag, vary
   })
-
-  m[v.version] = v
-  return m
-}, {})
-
-export const patchTime = (time, versions) => Object.entries(time).reduce((m, [k, v]) => {
-  if (versions[k]) {
-    m[k] = v
-  }
-  return m
-}, {
-  created: time.created,
-  modified: time.modified,
-})
+  return {body, headers: plain, deps, denied}
+}
 
 const isStable = version => !/^[^+]*-/.test(version)
 
 export const guessDistTags = (distTags, versions, time) => {
-  const _versions = Object.keys(versions).sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))
-
-  return Object.entries(distTags)
-    .reduce((m, [tag, v]) => {
-      if (_versions.includes(v)) {
-        m[tag] = v
-      } else if (tag === 'latest') {
-        m[tag] = _versions.find(isStable) || _versions[0]
-      } else {
-        m[tag] = _versions.find(v => v.includes(`-${tag}.`))
-      }
-
-      return m
-    }, {})
+  let sorted
+  const tags = {}
+  for (const [tag, version] of Object.entries(distTags)) {
+    if (typeof version === 'string' && Object.prototype.hasOwnProperty.call(versions, version)) {
+      tags[tag] = version
+      continue
+    }
+    if (!sorted) sorted = Object.keys(versions).sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))
+    tags[tag] = tag === 'latest' ? sorted.find(isStable) || sorted[0] : sorted.find(v => v.includes(`-${tag}.`))
+  }
+  return tags
 }
 
-export const patchPackument = ({packument, directives, entrypoint, registry}) => {
-  const versions = patchVersions({packument, directives, entrypoint, registry})
-  const time = patchTime(packument.time, versions)
+export const patchPackument = ({packument, directives, entrypoint, registry, keys = Object.keys(packument.versions)}) => {
+  const versions = {}
+  const registries = asArray(registry)
+  for (const key of keys) {
+    if (getPolicy(directives, key) === 'deny') continue
+    const v = packument.versions[key]
+    let tarball = v.dist.tarball
+    for (const r of registries) tarball = tarball.replace(r, entrypoint)
+    versions[v.version] = {...v, dist: {...v.dist, tarball}}
+  }
+  const time = {created: packument.time.created, modified: packument.time.modified}
+  for (const key of Object.keys(packument.time)) {
+    if (Object.prototype.hasOwnProperty.call(versions, key)) time[key] = packument.time[key]
+  }
   const distTags = guessDistTags(packument['dist-tags'], versions, time)
   const latestEntry = versions[distTags.latest]
 
@@ -107,17 +150,17 @@ export const patchPackument = ({packument, directives, entrypoint, registry}) =>
 
 export const getDeps = (packument, limit = Infinity) => {
   if (!limit) return []
-  const stable = Object.values(packument.versions)
-    .filter(p => isStable(p.version))
-    .sort((a, b) => semver.compare(b.version, a.version))
-
-  // Prefer the latest two majors, falling back to two releases of one major.
-  const [latest, previous] = stable
-  if (!latest) return []
+  // Find the latest stable release, then prefer a second major over a second patch.
+  const stable = Object.values(packument.versions).filter(p => isStable(p.version))
+  if (!stable.length) return []
+  const newer = (a, b) => semver.compare(b.version, a.version) > 0 ? b : a
+  const latest = stable.reduce(newer)
   const major = latest.version.slice(0, latest.version.indexOf('.') + 1)
-  const other = stable.find(p => !p.version.startsWith(major))
+  const others = stable.filter(p => !p.version.startsWith(major))
+  const candidates = others.length ? others : stable.filter(p => p !== latest)
+  const previous = candidates.length ? candidates.reduce(newer) : undefined
   const names = new Set()
-  for (const release of [latest, other || previous]) {
+  for (const release of [latest, previous]) {
     const deps = release?.dependencies
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
     for (const name in deps) {
@@ -129,15 +172,14 @@ export const getDeps = (packument, limit = Infinity) => {
   return [...names]
 }
 
-const logDenied = (name, directives) => {
+const deniedMessages = (name, directives, keys) => {
   const denied = new Map()
-  for (const [version, directive] of Object.entries(directives)) {
-    if (directive.policy !== 'deny') continue
+  for (const version of keys) {
+    const directive = directives[version]
+    if (directive?.policy !== 'deny') continue
     const key = directive.pluginName || 'anonymous'
     if (!denied.has(key)) denied.set(key, [])
     denied.get(key).push(version)
   }
-  for (const [plugin, versions] of denied) {
-    logger.info(`denied ${name} versions: ${versions.join(',')} by ${plugin}`)
-  }
+  return Array.from(denied, ([plugin, versions]) => `denied ${name} versions: ${versions.join(',')} by ${plugin}`)
 }

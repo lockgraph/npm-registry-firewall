@@ -2,17 +2,16 @@ import {getCache} from './cache.js'
 
 export const reservoirs = new Map()
 
-// https://javadoc.io/doc/io.dropwizard.metrics/metrics-core/4.0.5/com/codahale/metrics/ExponentiallyDecayingReservoir.html
+// Percentiles only need the latest samples, in any order.
 class MetricReservoir {
   constructor(limit = 1024) {
     this.limit = limit
+    this.data = []
+    this.index = 0
   }
-  data = []
-  push(value = null, date = Date.now()) {
-    if (this.data.length >= this.limit) {
-      this.data.shift()
-    }
-    this.data.push({ value, date })
+  push(value) {
+    this.data[this.index] = value
+    this.index = (this.index + 1) % this.limit
   }
 }
 
@@ -24,11 +23,10 @@ export const getReservoir = (name, limit) => {
   return reservoirs.get(name)
 }
 
-export const pushMetric = (name, value, date) =>
-  getReservoir(name).push(value, date)
+export const pushMetric = (name, value) => getReservoir(name).push(value)
 
 export const getPercentiles = (name, percentiles = [0.5, 0.75, 0.95, 0.99]) => {
-  const data = getReservoir(name).data.map((d) => d.value).sort((a, b) => a - b)
+  const data = getReservoir(name).data.slice().sort((a, b) => a - b)
   const length = data.length
 
   return percentiles.map((p) => data[Math.floor(length * p)])
@@ -36,7 +34,7 @@ export const getPercentiles = (name, percentiles = [0.5, 0.75, 0.95, 0.99]) => {
 
 export const getPercentile = (name, percentile = 0.5) => getPercentiles(name, [percentile])[0]
 
-export const getMetricsDigest = () => {
+export const getMetricsDigest = (ctx = {}) => {
   const formatUptime = (uptime) => {
     const pad = s => (s < 10 ? '0' : '') + s
     const hours = Math.floor(uptime / (60 * 60))
@@ -57,7 +55,7 @@ export const getMetricsDigest = () => {
     })
   }, {})
 
-  const cache = getCache()
+  const cache = ctx?.cacheScope?.cache || getCache()
   if (typeof cache.memorySize === 'function' && typeof cache.memoryByteLength === 'function') {
     metrics['cache-memory-size'] = cache.memorySize()
     metrics['cache-memory-byte-length'] = cache.memoryByteLength()

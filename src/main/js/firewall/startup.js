@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert'
-import {runInCtx} from '../als.js'
-import {logger} from '../logger.js'
+import {genId} from '../util.js'
+import {log} from '../logger.js'
 import {getBoundContext} from './engine/common.js'
 import {loadPackument} from './engine/packument.js'
 import {warmupPipeline} from './warmup.js'
@@ -34,49 +34,53 @@ export const createStartup = ({firewall, warmup, refresh}, ranking) => {
   let timer, cancel
   let stopped = false
 
-  async function* targets(source, round) {
+  async function* targets(ctx, source) {
     for (const route of firewall) {
       for (const name of source.get(route.base) || []) yield {route, name}
     }
     if (!popular) return
     for (const route of firewall) {
-      if (round.cancelled) return
+      if (ctx.round.cancelled) return
       try {
-        for (const {name} of await ranking.top(route.base, popular)) {
+        for (const {name} of await ranking.top(ctx, route.base, popular)) {
           if (!source.get(route.base)?.has(name)) yield {route, name}
         }
       } catch {
-        logger.warn('Cannot read package popularity', route.base)
+        log(ctx, 'warn', 'Cannot read package popularity', route.base)
       }
     }
   }
 
-  const run = (ctx, periodicRun) => {
+  const run = (app, periodicRun) => {
     // Separate in-flight work keeps a slow refresh off the client request path.
     const round = {refresh: periodicRun, hits: new Map()}
-    const pending = targets(periodicRun ? periodic : initial, round)
+    const scope = periodicRun ? 'refresh' : 'warmup'
+    const ctx = {...app, round, logExtra: {...app.logExtra, scope, traceId: genId()}}
+    log(ctx, 'debug', scope, 'started')
+    const pending = targets(ctx, periodicRun ? periodic : initial)
     const worker = async () => {
       while (!round.cancelled) {
         const {value: job} = await pending.next()
         if (!job || round.cancelled) return
         const {route, name} = job
         try {
-          const bound = await getBoundContext({...route, name})
+          const bound = await getBoundContext(ctx, {...route, name})
           if (round.cancelled) return
-          const hooks = warmupPipeline(bound.pipeline, bound)
+          const hooks = warmupPipeline(ctx, bound.pipeline, bound)
           try {
-            if (ctx.cacheScope.caches.packument) await loadPackument(bound, true)
+            if (ctx.cacheScope.caches.packument) await loadPackument(ctx, bound, true)
           } finally {
             await hooks
           }
         } catch (error) {
-          logger.warn('warmup failed', name, error?.message || String(error))
+          log(ctx, 'warn', scope, 'failed', name, error?.message || String(error))
         }
       }
     }
-    return runInCtx({...ctx, round}, () => new Promise(resolve => {
-      const finish = () => {
+    return new Promise(resolve => {
+      const finish = (status = 'finished') => {
         if (round.cancelled) return
+        log(ctx, 'debug', scope, status)
         round.cancelled = true
         cancel = undefined
         clearTimeout(timer)
@@ -84,15 +88,15 @@ export const createStartup = ({firewall, warmup, refresh}, ranking) => {
       }
       cancel = finish
       timer = setTimeout(() => {
-        logger.warn('warmup timed out')
-        finish()
+        log(ctx, 'warn', scope, 'timed out')
+        finish('cancelled')
       }, timeout)
       // Schedule the next pass only after all active work settles, even on timeout.
       Promise.allSettled(Array.from({length: 4}, worker)).then(() => {
         finish()
-        if (!stopped && refresh) schedule(ctx)
+        if (!stopped && refresh) schedule(app)
       })
-    }))
+    })
   }
   const schedule = ctx => {
     timer = setTimeout(() => run(ctx, true), refresh.interval)
@@ -110,7 +114,7 @@ export const createStartup = ({firewall, warmup, refresh}, ranking) => {
       if (stopped) return
       stopped = true
       clearTimeout(timer)
-      cancel?.()
+      cancel?.('cancelled')
     }
   }
 }
