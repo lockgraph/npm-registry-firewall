@@ -1,3 +1,15 @@
+## [2.13.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.13.2...v2.13.3) (2026-12-13)
+
+### Fixes & improvements
+* fix(firewall): bound semver complexity and prevent regex abuse ([c72703f](https://github.com/lockgraph/npm-registry-firewall/commit/c72703f3a90057021d21b18f60ac094e26ddb23c))
+* fix(semver): implement native range matching and remove runtime dependency on npm ([a422fdc](https://github.com/lockgraph/npm-registry-firewall/commit/a422fdc0c83e48df09b3dfc61d039bcc391e4ea3))
+* fix(http): preserve filtered metadata across encodings and coalesce gzip requests ([d628ae7](https://github.com/lockgraph/npm-registry-firewall/commit/d628ae79b3d1ca436332b6e712ea4548d687d6a9))
+* fix(cache): isolate registry metadata by credentials and prevent audit queue stalls ([c3d4a53](https://github.com/lockgraph/npm-registry-firewall/commit/c3d4a5399157f256a24210a9372c63426b960950))
+* fix(cache): isolate app instances and release cache state on shutdown ([98b200f](https://github.com/lockgraph/npm-registry-firewall/commit/98b200f3971d1af574c9461bfdd255a06a2c51dc))
+* perf(http): compile routes, stream proxy responses and coalesce decompression ([3d81ca2](https://github.com/lockgraph/npm-registry-firewall/commit/3d81ca2d9f21416ee5d5010e477371b38d1a837d))
+* fix(warmup): bound concurrent prefetches and correct dependency depth ([c5051dc](https://github.com/lockgraph/npm-registry-firewall/commit/c5051dc663ae5b8a9fbf86dc9e182b4f88a5abea))
+* fix(cache): enforce byte limits and stop warmup on cache overflow ([8cbcf49](https://github.com/lockgraph/npm-registry-firewall/commit/8cbcf4906b54004c8640805dc86d6bcba3fc437f))
+
 ## [2.13.2](https://github.com/antongolub/npm-registry-firewall/compare/v2.13.1...v2.13.2) (2023-11-02)
 
 ### Fixes & improvements
