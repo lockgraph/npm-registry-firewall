@@ -58,10 +58,33 @@ Warmup reads dependency names from selected stable releases. It leaves version s
 Each app can run four dependency prefetches with up to 128 waiting. Duplicate keys share a slot.
 A full queue skips additional work. Client requests bypass the queue.
 
+### File storage
+
+Set `cache.dir` to keep registry metadata and audit responses across restarts. Leave it out for
+in-memory storage. Use a dedicated private directory outside version control for each running
+instance. Filenames are hashed, but file contents can include private package data in plain text.
+
+```json
+{
+  "cache": {"dir": "./.cache/npm-firewall", "ttl": 5, "limit": 67108864},
+  "warmup": 1
+}
+```
+
+The app scans the directory at startup and keeps only an index in memory. Reads and writes during
+requests are asynchronous. Each entry keeps its original expiry. Rules run again on every request.
+Tarballs and policy decisions are never stored. Prefer memory for the lowest read latency.
+
+The required `limit` counts stored file bytes. Allow extra space for a temporary file during writes
+and filesystem overhead. At most 16 writes can be pending. Additional responses skip storage.
+Invalid configuration or a failed directory scan stops startup. Missing or corrupt files count
+as misses. A failed write logs a warning and the proxy still serves the response.
+
 ## Cache ownership
 
-Each app owns its built-in cache. Inspect it with `app.cache`. Stopping the app clears stored values,
-the sweep timer and queued prefetches. Active fetches can finish. Restarting creates a fresh cache.
+Each app owns its built-in cache. Inspect it with `app.cache`. Stopping the app releases in-memory
+values, the sweep timer and queued prefetches. Active fetches can finish. With file storage,
+`await app.stop()` drains pending writes and leaves completed files on disk.
 
 For external storage pass `createApp(config, {cache})`. You own its lifetime. Reuse an instance to
 share stored values across apps. Preserve the original value shapes, including binary buffers.
@@ -75,7 +98,7 @@ share stored values across apps. Preserve the original value shapes, including b
 
 These methods can be asynchronous. Optional synchronous `size()` and `byteLength()` supply metrics.
 Inside a request, `getCache()` returns the app's cache. Outside an app, `getCache({ttl, evictionTimeout})`
-uses a standalone cache with **millisecond** settings. Call `stopCache()` to release it.
+uses a standalone cache with **millisecond** settings. Call `await stopCache()` to release it.
 
 ## Health, metrics and logs
 

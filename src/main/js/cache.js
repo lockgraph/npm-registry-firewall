@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {asArray, getByteLength} from './util.js'
 import {getCtx} from './als.js'
+import {createFileCache} from './file-cache.js'
 
 // Registry order determines fallback priority. Keep credentials out of storage keys.
 export const cachePrefix = (kind, registry, authorization) => {
@@ -24,17 +25,19 @@ const voidCache = {
 
 export const createCacheScope = opts => {
   const custom = typeof opts?.get === 'function'
-  const cache = custom ? opts : opts?.ttl ? createCache(opts) : voidCache
+  const cache = custom ? opts
+    : opts?.dir !== undefined ? createFileCache(opts)
+    : opts?.ttl ? createCache(opts) : voidCache
   return {
     cache,
     custom,
     hits: new Map(),
     prefixes: new Map(),
     stop() {
-      if (!custom && cache !== voidCache) cache.close()
       this.hits.clear()
       this.prefixes.clear()
       this.cache = voidCache
+      if (!custom && cache !== voidCache) return cache.close()
     }
   }
 }
@@ -54,8 +57,8 @@ export const getCache = opts => {
 
 export const stopCache = () => {
   const scope = current()
-  scope.stop()
   if (scope === standalone) standalone = createCacheScope()
+  return scope.stop()
 }
 
 export const hasHit = name => current().hits.has(name)

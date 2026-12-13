@@ -55,6 +55,7 @@ type TPluginSpec = TPluginRef | [TPluginRef, any]
 type TPluginConfig = TPluginSpec | TPluginSpec[]
 
 type TCacheConfig = {
+  dir?: string
   ttl: number
   evictionTimeout?: number
   limit?: number // in bytes
@@ -118,7 +119,7 @@ type TAppOpts = {
 
 export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
 export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
-export function stopCache(): void
+export function stopCache(): LetAsync<void>
 
 type TLoggerOptions = {
   extra?: Record<string, any>,
