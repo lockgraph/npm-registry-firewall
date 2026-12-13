@@ -1,3 +1,6 @@
+import { dirname } from 'node:path'
+import { resolveFile } from './util.js'
+import { getPipeline } from './firewall/engine/plugins.js'
 import { closeAgents } from './http/agent.js'
 import { createServer } from './http/server.js'
 import { createRouter } from './http/router.js'
@@ -22,16 +25,20 @@ export { getCache, stopCache } from './cache.js'
 
 export const _createApp = (cfg, {
   cache,
-  logger
+  logger,
+  plugins
 } = {}) => {
-  const config = loadConfig(cfg)
+  const file = typeof cfg === 'string' && resolveFile(cfg)
+  const config = loadConfig(file || cfg)
+  const dir = file ? dirname(file) : process.cwd()
   mixCtx({logger, config})
 
   const init = () => {
+    const pipelines = new Map()
     const queue = createWarmupQueue()
     const cacheScope = createCacheScope(cache || config.cache)
     const router = createRouter([
-      ctx({config, logger, cacheScope}),
+      ctx({config, logger, cacheScope, pipelines}),
       timeout,
       trace,
       ['GET', config.server.healthcheck, healthcheck],
@@ -41,7 +48,7 @@ export const _createApp = (cfg, {
       errorBoundary,
     ], config.server.base)
 
-    return {router, queue, cacheScope}
+    return {router, queue, cacheScope, pipelines}
   }
 
   let state = init()
@@ -51,16 +58,27 @@ export const _createApp = (cfg, {
     server,
     config,
     get cache() { return state.cacheScope.cache },
-    start() {
+    async start() {
       if (!state.router) state = init()
-      return server.start()
+      const current = state
+      try {
+        await Promise.all(config.firewall.map(async ({rules}) => {
+          current.pipelines.set(rules, await getPipeline(rules, plugins, dir))
+        }))
+      } catch (error) {
+        current.cacheScope.stop()
+        current.router = null
+        throw error
+      }
+      // stop() can run while a module is being imported.
+      if (current.router) return server.start()
     },
-    stop() {
+    async stop() {
       state.queue.stop()
       closeAgents(config)
       state.cacheScope.stop()
       state.router = null
-      return server.stop()
+      if (server.listening) return server.stop()
     },
   }
 }

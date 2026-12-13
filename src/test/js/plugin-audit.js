@@ -9,6 +9,9 @@ const test = testFactory('audit', import.meta, createRegistry)
 
 for (const [title, name, version, options, expected] of [
   ['maps critical to deny', 'minimist', '0.2.1', {critical: 'deny'}, 'deny'],
+  ['maps policy to severity', 'minimist', '0.2.1', Object.freeze({deny: 'critical', warn: 'moderate'}), 'deny'],
+  ['uses the reversed severity threshold', 'minimist', '0.2.1', {warn: 'moderate'}, 'warn'],
+  ['preserves explicit severity mappings', 'minimist', '0.2.1', {critical: 'warn', deny: 'critical'}, 'warn'],
   ['maps low to warn', 'clean-css', '4.1.10', {low: 'warn'}, 'warn'],
   ['uses * as default mapping', 'clean-css', '4.1.10', {'*': 'deny'}, 'deny'],
   ['accepts frozen options', 'minimist', '0.2.1', Object.freeze({'*': 'deny'}), 'deny'],

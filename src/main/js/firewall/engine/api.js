@@ -11,8 +11,8 @@ export {
   getPipeline,
 }
 
-export const assertPolicy = async ({org, name, version, rules, registry, token}, _policy) => {
-  const boundContext = await getBoundContext({org, name, version, rules, registry, token})
+export const assertPolicy = async ({org, name, version, rules, plugins, registry, token}, _policy) => {
+  const boundContext = await getBoundContext({org, name, version, rules, plugins, registry, token})
   const {directives} = await getPackument({boundContext})
   const policy = getPolicy(directives, version)
 

@@ -1,0 +1,42 @@
+import {isAbsolute} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {asArray, require} from '../../util.js'
+import {normalizeFilters, pluginList} from './rules.js'
+import std from '../plugins/std.js'
+import audit from '../plugins/audit.js'
+
+const builtins = new Map([
+  ['npm-registry-firewall/std', std],
+  ['npm-registry-firewall/audit', audit]
+])
+
+const moduleUrl = (name, dir) => {
+  if (name.startsWith('file:') || name.startsWith('node:')) return name
+  try {
+    const file = require.resolve(name, {paths: [dir]})
+    return isAbsolute(file) ? pathToFileURL(file).href : name
+  } catch (e) {
+    // Keep the original module-relative lookup, including import-only packages.
+    if (e.code === 'MODULE_NOT_FOUND' || e.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return name
+    throw e
+  }
+}
+
+export const normalizePipeline = rules => asArray(rules).flatMap(rule =>
+  rule.plugin
+    ? pluginList(rule.plugin).map(([plugin, options = rule]) => [plugin, options, rule])
+    : [['npm-registry-firewall/std', rule, rule]]
+)
+
+export const getPipeline = async (rules, plugins, dir = process.cwd()) =>
+  Promise.all(normalizePipeline(rules).map(async ([name, options, rule]) => {
+    let plugin = name
+    if (typeof name === 'string') {
+      if (builtins.has(name)) plugin = builtins.get(name)
+      else if (plugins && Object.prototype.hasOwnProperty.call(plugins, name)) plugin = plugins[name]
+      else plugin = (await import(moduleUrl(name, dir))).default
+    }
+    if (typeof plugin !== 'function') throw new TypeError(`Plugin ${name} must export a function`)
+    if (plugin === std && (options !== rule || !rule._raw)) options = normalizeFilters(options)
+    return [plugin, options, rule]
+  }))

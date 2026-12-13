@@ -182,141 +182,8 @@ await assertPolicy({
 
 ### TS libdefs
 
-<details>
-  <summary>Included</summary>
-
-```ts
-type LetAsync<T> = T | Promise<T>
-
-type TApp = {
-  readonly cache: TCacheImpl
-  start: () => Promise<void>
-  stop: () => Promise<void>
-}
-
-type TLogger = typeof console
-
-type TLogeLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
-
-type TAgentConfig = {
-  keepAliveMsecs?: number
-  keepAlive?: number
-  maxSockets?: number
-  timeout?: number
-}
-
-type TServerConfig = {
-  host?: string
-  port?: string | number
-  base?: string
-  entrypoint?: string
-  healthcheck?: string | null
-  metrics?: string | null
-  secure?: {
-    key: string,
-    cert: string
-  }
-  requestTimeout?: number
-  headersTimeout?: number
-  keepAliveTimeout?: number
-  extend?: string
-}
-
-type TPolicy = 'allow' | 'deny' | 'warn'
-
-type TRule = {
-  policy?: TPolicy
-  name?: string | RegExp | Array<string | RegExp>
-  org?: string | RegExp | Array<string | RegExp>
-  dateRange?: [string, string]
-  age?: number | [number] | [number, number]
-  version?: string,
-  license?: string | RegExp | Array<string | RegExp>
-  username?: string | RegExp | Array<string | RegExp>
-  filter?: (entry: Record<string, any>) => LetAsync<boolean | undefined | null>
-  extend?: string
-  plugin?: TPluginConfig
-}
-
-type TPluginConfig = string | [string, any] | TPlugin | [TPlugin, any]
-
-type TCacheConfig = {
-  ttl: number
-  evictionTimeout?: number
-  limit?: number // in bytes
-}
-
-type TCacheImpl = {
-  add(key: string, value: any, ttl?: number): LetAsync<any>
-  has(key: string): LetAsync<boolean>
-  get(key: string): LetAsync<any>
-  del(key: string): LetAsync<void>
-  size?(): number
-  byteLength?(): number
-}
-
-type TFirewallConfigEntry = {
-  registry: string | string[]
-  entrypoint?: string
-  token?: string
-  rules?: TRule | TRule[]
-  extend?: string
-}
-
-type TFirewallConfig = Record<string, TFirewallConfigEntry>
-
-type TConfig = {
-  server: TServerConfig
-  firewall: TFirewallConfig
-  zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
-  extend?: string
-  agent?: TAgentConfig
-  log?: { level?: TLogeLevel }
-  cache?: TCacheConfig | TCacheImpl | null
-  warmup?: boolean | number
-}
-
-type TValidationContext = {
-  options: any,
-  rule: TRule,
-  entry: Record<string, any>
-  boundContext: {
-    logger: TLogger
-    registry: string
-    authorization?: string
-    entrypoint: string
-    name: string
-    org?: string
-    version?: string
-  }
-}
-
-type TPlugin = {
-  (context: TValidationContext): LetAsync<TPolicy>
-}
-
-type TAppOpts = {
-  logger?: TLogger
-  cache?: TCacheImpl
-}
-
-export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
-export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
-export function stopCache(): void
-
-type TLoggerOptions = {
-  extra?: Record<string, any>,
-  formatter?: (logCtx: {level: string, msgChunks: string[], extra: Record<string, any>}) => string
-}
-
-export function createLogger(options: TLoggerOptions): TLogger
-
-export function getPercentiles(name: string, percentiles: number[]): number[]
-
-export function getMetricsDigest(): Record<string, any>
-```
-
-</details>
+The package includes [TypeScript declarations](src/main/js/index.d.ts). Plugin authors can import
+`TPlugin<Options>`, `TValidationContext<Options>` and `TPolicy` with `import type`.
 
 ### Config
 ```json5
@@ -583,33 +450,46 @@ module.exports = {
 }
 ```
 #### Plugins
-The plugin API is slightly different from presets:
-* Async. It's loaded dynamically as a part of rule processing pipeline, so it may be an ESM.
-* Configurable. Opts may be passed as the 2nd tuple arg.
-* Composable. There may be more than one per `rule`.
+
+A plugin is a trusted JavaScript function. It runs in the proxy process and can access registry credentials.
+Only load code you trust. A plugin receives the current package version in `entry`, its `options`, the
+containing `rule` and the request's `boundContext`. It can return a policy or a promise for one.
+The first `allow`, `warn` or `deny` ends evaluation. Return `false` to continue.
 
 ```js
-const rule1 = {
-  plugin: ['@qiwi/nrf-plugin']
-}
+import {createApp} from 'npm-registry-firewall'
+import installScripts from './install-scripts.mjs'
 
-const rule2 = {
-  plugin: [
-    ['@qiwi/nrf-plugin', {foo: 'bar'}],
-    '@qiwi/nrf-another-one'
-  ]
-}
+const app = createApp({
+  server: {port: 8080},
+  firewall: {
+    '/npm': {
+      registry: 'https://registry.npmjs.org',
+      rules: [{policy: 'deny', plugin: ['scripts', {hooks: ['preinstall']}]}]
+    }
+  }
+}, {plugins: {scripts: installScripts}})
+
+await app.start()
 ```
 
-The plugin interface is an (async) function that accepts `TValidationContext` and returns policy type value or `false` as a result:
+Registration is local to the app. The standalone `assertPolicy` accepts the same `plugins` map in its options.
+Built-in names take precedence. You can also pass a function directly, a module name, a file URL or a
+local path. Use an ESM default export or assign the function to CommonJS `module.exports`.
+Relative paths start at the configuration file's directory, or the working directory for object configs.
+The [CLI example](examples/plugins.json) loads [install-scripts.mjs](examples/install-scripts.mjs) without a registration step.
+
 ```js
-const plugin = ({
-  rule,
-  entry,
-  options,
-  boundContext
-}) => entry.name === options.name ? 'deny' : 'allow'
+const single = {plugin: ['@team/policy', {mode: 'strict'}]}
+const chain = {plugin: [['@team/policy', {mode: 'strict'}], './fallback.mjs']}
 ```
+
+Two names or functions form a list. Use a nested pair for string or array options.
+Startup resolves plugins once per route before listening. A missing module or invalid export rejects
+`app.start()`. If a custom plugin throws during evaluation, the proxy logs the error and continues
+to the next rule. Return `'deny'` explicitly when a failed check should block the version.
+An optional `plugin.warmup({name, registry, ...options})` hook can prefetch data when caching and warmup
+are enabled. Requests may run concurrently with warmup.
 
 ### `npm-registry-firewall/audit`
 The plugin checks `vulnerable_versions` before caching the result and allows at most 256 terms across all
@@ -628,6 +508,10 @@ To activate, add a rule:
   }]]
 }
 ```
+
+The same thresholds can be written as `{deny: 'critical', warn: 'moderate'}`. At each severity,
+an explicit severity key takes precedence. If multiple policies target the same severity, the order
+is `deny`, `warn`, then `allow`. Use `any` or `*` for a fallback.
 
 You can also specify the `registry` option to override the inherited value.
 ```js

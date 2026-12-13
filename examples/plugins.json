@@ -1,0 +1,17 @@
+{
+  "server": {"host": "127.0.0.1", "port": 8080},
+  "firewall": {
+    "/npm": {
+      "registry": "https://registry.npmjs.org",
+      "rules": [
+        {
+          "policy": "deny",
+          "plugin": ["./install-scripts.mjs", {"hooks": ["preinstall", "postinstall"]}]
+        },
+        {
+          "plugin": ["npm-registry-firewall/audit", {"deny": "critical", "warn": "moderate"}]
+        }
+      ]
+    }
+  }
+}
