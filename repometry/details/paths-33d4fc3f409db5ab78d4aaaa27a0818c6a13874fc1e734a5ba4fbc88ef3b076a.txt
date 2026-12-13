@@ -1,0 +1,110 @@
+urn:repometry:schema:viewer-inspection-paths:1
+./.github
+	ISSUE_TEMPLATE.md
+	PULL_REQUEST_TEMPLATE.md
+./.github/workflows
+	ci.yaml
+	codeql-analysis.yml
+.gitignore
+.releaserc.cjs
+./
+CHANGELOG.md
+LICENSE
+README.md
+SECURITY.md
+cc-reporter
+cc-reporter.sha256
+cc-reporter.sha256.sig
+config.cjs
+config.json
+./examples
+	README.md
+	multi-port-proxy.js
+	osi-compliant-licenses.js
+	qiwi-std-firewall-rules.js
+package-lock.json
+package.json
+public-key.asc
+./src
+./src/main
+./src/main/js
+	als.js
+	app.js
+	cache.js
+	cli.js
+	client.js
+	config.js
+	index.d.ts
+	index.js
+	logger.js
+	metric.js
+	pkg-digest.js
+	router.js
+	semver.js
+	server.js
+	util.js
+	zip.js
+./src/main/js/firewall
+	engine.js
+	index.js
+	middleware.js
+	packument.js
+	tarball.js
+	warmup.js
+./src/main/js/firewall/engine
+	api.js
+	common.js
+	packument.js
+	tarball.js
+./src/main/js/firewall/plugins
+	audit.js
+	std.js
+./src/main/js/http
+	agent.js
+	client.js
+	error.js
+	index.js
+	router.js
+	server.js
+./src/main/js/mwares
+	ctx.js
+	error-boundary.js
+	firewall.js
+	healthcheck.js
+	index.js
+	metrics.js
+	not-found.js
+	packument.js
+	proxy.js
+	timeout.js
+	trace.js
+./src/main/js/plugins
+src/main/js/plugins/audit.cjs
+./src/main/js/worker
+	index.js
+	worker-zip.js
+./src/test
+./src/test/js
+	all.js
+	app.js
+	bench-local.js
+	bench.js
+	cache.js
+	config.js
+	firewall.js
+	http.js
+	index.js
+	lifecycle.js
+	metric.js
+	packument.js
+	plugin-audit.js
+	router.js
+	semver.js
+	util.js
+	warmup.js
+src/test/test-utils.js
+./ssl
+	cert.pem
+	csr.pem
+	key.pem
+yarn.lock

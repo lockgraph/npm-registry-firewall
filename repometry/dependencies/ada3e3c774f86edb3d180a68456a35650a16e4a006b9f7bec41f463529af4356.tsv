@@ -1,0 +1,227 @@
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+package-lock.json	npm			0	0	63
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+sources	1
+registry
+groups	1
+dev
+licenses	0
+losses	0
+group-counts	1
+dev	63
+packages	63
+@bcoe/v8-coverage	0.2.3	0	0		5	22	6
+@istanbuljs/schema	0.1.3	0	0		5	28	9
+@jridgewell/resolve-uri	3.1.0	0	0		5	37	9
+@jridgewell/sourcemap-codec	1.4.14	0	0		5	46	6
+@jridgewell/trace-mapping	0.3.17	0	0		5	52	10
+@types/istanbul-lib-coverage	2.0.4	0	0		5	62	6
+ansi-regex	5.0.1	0	0		5	68	9
+ansi-styles	4.3.0	0	0		5	77	15
+balanced-match	1.0.2	0	0		5	92	6
+brace-expansion	1.1.11	0	0		5	98	10
+c8	8.0.1	0	0		7	108	26
+cliui	8.0.1	0	0		5	134	14
+color-convert	2.0.1	0	0		5	148	12
+color-name	1.1.4	0	0		5	160	6
+concat-map	0.0.1	0	0		5	166	6
+convert-source-map	1.9.0	0	0		5	172	6
+cross-spawn	7.0.3	0	0		5	178	14
+emoji-regex	8.0.0	0	0		5	192	6
+escalade	3.1.1	0	0		5	198	9
+fflate	0.8.1	0	0		7	207	6
+find-up	5.0.0	0	0		5	213	16
+foreground-child	2.0.0	0	0		5	229	13
+fs.realpath	1.0.0	0	0		5	242	6
+get-caller-file	2.0.5	0	0		5	248	9
+glob	7.2.3	0	0		5	257	20
+has-flag	4.0.0	0	0		5	277	9
+html-escaper	2.0.2	0	0		5	286	6
+inflight	1.0.6	0	0		5	292	10
+inherits	2.0.4	0	0		5	302	6
+is-fullwidth-code-point	3.0.0	0	0		5	308	9
+isexe	2.0.0	0	0		5	317	6
+istanbul-lib-coverage	3.2.0	0	0		5	323	9
+istanbul-lib-report	3.0.1	0	0		5	332	14
+istanbul-reports	3.1.6	0	0		5	346	13
+locate-path	6.0.0	0	0		5	359	15
+lru-cache	6.0.0	0	0		5	374	12
+make-dir	4.0.0	0	0		5	386	15
+minimatch	3.1.2	0	0		5	401	12
+once	1.4.0	0	0		5	413	9
+p-limit	3.1.0	0	0		5	422	15
+p-locate	5.0.0	0	0		5	437	15
+path-exists	4.0.0	0	0		5	452	9
+path-is-absolute	1.0.1	0	0		5	461	9
+path-key	3.1.1	0	0		5	470	9
+require-directory	2.1.1	0	0		5	479	9
+rimraf	3.0.2	0	0		5	488	15
+semver	7.5.4	0	0		5	503	15
+shebang-command	2.0.0	0	0		5	518	12
+shebang-regex	3.0.0	0	0		5	530	9
+signal-exit	3.0.7	0	0		5	539	6
+string-width	4.2.3	0	0		5	545	14
+strip-ansi	6.0.1	0	0		5	559	12
+supports-color	7.2.0	0	0		5	571	12
+test-exclude	6.0.0	0	0		5	583	14
+v8-to-istanbul	9.0.1	0	0		5	597	14
+which	2.0.2	0	0		5	611	15
+wrap-ansi	7.0.0	0	0		5	626	17
+wrappy	1.0.2	0	0		5	643	6
+y18n	5.0.8	0	0		5	649	9
+yallist	4.0.0	0	0		5	658	6
+yargs	17.7.2	0	0		5	664	18
+yargs-parser	21.1.1	0	0		5	682	9
+yocto-queue	0.1.0	0	0		5	691	12
+extras	63
+0	1	
+1	2	
+2	3	
+3	4	
+4	5	
+5	6	
+6	7	
+7	8	
+8	9	
+9	a	
+10	b	
+11	c	
+12	d	
+13	e	
+14	f	
+15	g	
+16	h	
+17	i	
+18	j	
+19	k	
+20	l	
+21	m	
+22	n	
+23	o	
+24	p	
+25	q	
+26	r	
+27	s	
+28	t	
+29	u	
+30	v	
+31	w	
+32	x	
+33	y	
+34	z	
+35	10	
+36	11	
+37	12	
+38	13	
+39	14	
+40	15	
+41	16	
+42	17	
+43	18	
+44	19	
+45	1a	
+46	1b	
+47	1c	
+48	1d	
+49	1e	
+50	1f	
+51	1g	
+52	1h	
+53	1i	
+54	1j	
+55	1k	
+56	1l	
+57	1m	
+58	1n	
+59	1o	
+60	1p	
+61	1q	
+62	1r	
+graph	1
+npm-3	npm
+roots	1
+0
+edges	75
+-1	10
+-1	19
+4	2
+4	3
+7	12
+9	8
+9	14
+10	0
+10	1
+10	20
+10	21
+10	31
+10	32
+10	33
+10	45
+10	53
+10	54
+10	60
+10	61
+11	50
+11	51
+11	56
+12	13
+16	43
+16	47
+16	55
+20	34
+20	41
+21	16
+21	49
+24	22
+24	27
+24	28
+24	37
+24	38
+24	42
+27	38
+27	57
+32	31
+32	36
+32	52
+33	26
+33	32
+34	40
+35	59
+36	46
+37	9
+38	57
+39	62
+40	39
+45	24
+46	35
+47	48
+50	17
+50	29
+50	51
+51	6
+52	25
+53	1
+53	24
+53	37
+54	4
+54	5
+54	15
+55	30
+56	7
+56	50
+56	51
+60	11
+60	18
+60	23
+60	44
+60	50
+60	58
+60	61

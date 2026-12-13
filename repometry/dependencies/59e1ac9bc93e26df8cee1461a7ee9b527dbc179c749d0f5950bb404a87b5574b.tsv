@@ -1,0 +1,30 @@
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+package-lock.json	npm			1	0	0
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+sources	1
+registry
+groups	1
+dev
+licenses	1
+MIT	osi
+losses	0
+group-counts	1
+dev	1
+packages	1
+fflate	0.8.4	0	0	0	7	21	7
+extras	1
+0	1	
+graph	1
+npm-3	npm
+roots	1
+0
+edges	1
+-1	0

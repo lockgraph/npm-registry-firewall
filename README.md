@@ -1,9 +1,9 @@
 # npm-registry-firewall   📦📦🔥
 npm registry proxy with on-the-fly filtering 
 
-[![CI](https://github.com/antongolub/npm-registry-firewall/workflows/CI/badge.svg)](https://github.com/antongolub/npm-registry-firewall/actions)
-[![Maintainability](https://api.codeclimate.com/v1/badges/ed66fb48706b02e64f8e/maintainability)](https://codeclimate.com/github/antongolub/npm-registry-firewall/maintainability)
-[![Test Coverage](https://api.codeclimate.com/v1/badges/ed66fb48706b02e64f8e/test_coverage)](https://codeclimate.com/github/antongolub/npm-registry-firewall/test_coverage)
+[![CI](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml)
+[![Maintainability](https://lockgraph.github.io/npm-registry-firewall/repometry/maintainability.svg)](https://lockgraph.github.io/npm-registry-firewall/repometry/#overview?area=maintainability)
+[![Test coverage](https://lockgraph.github.io/npm-registry-firewall/repometry/coverage.svg)](https://lockgraph.github.io/npm-registry-firewall/repometry/#overview?area=coverage)
 [![npm (tag)](https://img.shields.io/npm/v/npm-registry-firewall)](https://www.npmjs.com/package/npm-registry-firewall)
 
 ## Key Features
@@ -21,8 +21,8 @@ npm registry proxy with on-the-fly filtering
 * Extendable. [expressjs](https://expressjs.com/en/guide/using-middleware.html)-inspired server implementation is under the hood.
 * Standalone. No clouds, no subscriptions.
 * Linux / Windows / macOS compatible.
-* ~~Supports [Bun](https://github.com/Jarred-Sumner/bun) Runtime.~~ Not yet.
-* Has no deps. Literally zero.
+* Works with [Bun](https://github.com/Jarred-Sumner/bun). But `config.zlib:` [fflate](https://github.com/101arrowz/fflate) does not work because: `worker_threads.Worker option "eval" is not implemented.`
+* Runs without npm or installed runtime dependencies. Version comparison and range matching are implemented in [semver.js](src/main/js/semver.js).
 
 ## Motivation
 
@@ -101,13 +101,18 @@ Uncontrolled use of new versions may have legal and financial consequences. Ther
 
 ## Implementation notes
 The proxy intercepts packuments and tarball requests and applies the specified filters to them:
-* [Removes all](https://github.com/antongolub/npm-registry-firewall/blob/137cf6f1f5a3bd979099c912a3357b2ea6ece402/src/main/js/firewall/packument.js#L57) forbidden entries from packuments.
-* [Returns 404](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L27) if the filtered packument `versions` are empty.
-* [Returns 404](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L23) if `registy/pkg-tarball@version.tgz` does not satisfy the policies.
-* [Passes any other](https://github.com/antongolub/npm-registry-firewall/blob/master/src/main/js/app.js#L49) requests to the remote registry as is.
+* [Removes all](https://github.com/lockgraph/npm-registry-firewall/blob/137cf6f1f5a3bd979099c912a3357b2ea6ece402/src/main/js/firewall/packument.js#L57) forbidden entries from packuments.
+* Returns 404 for package metadata when filtering removes every version. The `_check` endpoint still reports the policy for each denied version.
+* For tarball GET and HEAD requests, returns 403 for a denied version and 404 for a version missing from the registry metadata.
+* [Passes any other](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/app.js#L49) requests to the remote registry as is.
+
+### Presentation
+[npm vulnerabilities: challenge accepted](https://holyjs.ru/talks/703ae2781cbc46d49a007f16834d7c0b/?referer=/persons/15a4605d3664430ba116f38fc7d0613d/) at [HolyJS](https://holyjs.ru/) 2022 Spring 🦆  
+[slides](https://squidex.jugru.team/api/assets/srm/5f08d7c7-00d4-4387-bd22-370b7660d9d7/holyjs-2020-spring-slides-reforged.pptx)
 
 ## Requirements
-Node.js >= 14
+Node.js >= 14  
+Bun >= 1.0.6
 
 ## Install
 ```shell
@@ -126,7 +131,7 @@ npm-registry-firewall /path/to/config.json
 
 ### JS API
 ```js
-import {createApp} from 'npm-registry-firewall'
+import {createApp, assertPolicy} from 'npm-registry-firewall'
 
 const app = createApp({
   server: {
@@ -161,6 +166,18 @@ const app = createApp({
 })
 
 await app.start()
+
+// Checks the specified pkg version against the rules preset
+await assertPolicy({
+  name: 'eventsource',
+  version: '1.1.0',
+  registry: 'https://registry.npmjs.org',
+  rules: [{
+    plugin: [['npm-registry-firewall/audit', {
+      critical: 'deny'
+    }]]
+  }]
+}, 'allow') // Error: assert policy: deny !== allow
 ```
 
 ### TS libdefs
@@ -172,6 +189,7 @@ await app.start()
 type LetAsync<T> = T | Promise<T>
 
 type TApp = {
+  readonly cache: TCacheImpl
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -233,6 +251,8 @@ type TCacheImpl = {
   has(key: string): LetAsync<boolean>
   get(key: string): LetAsync<any>
   del(key: string): LetAsync<void>
+  size?(): number
+  byteLength?(): number
 }
 
 type TFirewallConfigEntry = {
@@ -248,10 +268,11 @@ type TFirewallConfig = Record<string, TFirewallConfigEntry>
 type TConfig = {
   server: TServerConfig
   firewall: TFirewallConfig
+  zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
   extend?: string
   agent?: TAgentConfig
   log?: { level?: TLogeLevel }
-  cache?: TCacheConfig | TCacheImpl
+  cache?: TCacheConfig | TCacheImpl | null
   warmup?: boolean | number
 }
 
@@ -279,7 +300,9 @@ type TAppOpts = {
   cache?: TCacheImpl
 }
 
-export function createApp(config: string | TConfig, opts?: TAppOpts): Promise<TApp>
+export function createApp(config: string | TConfig, opts?: TAppOpts): TApp
+export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
+export function stopCache(): void
 
 type TLoggerOptions = {
   extra?: Record<string, any>,
@@ -343,7 +366,7 @@ export function getMetricsDigest(): Record<string, any>
         },
         {
           "policy": "allow",
-          "name": ["@babel/*", "@jest/*", "lodash"] // string[] or "comma,separated,list". * works as .+ in regexp
+          "name": ["@babel/*", "@jest/*", "lodash"] // string[] or "comma,separated,list"
         },
         {
           "policy": "warn",       // `warn` directive works like `allow`, but also logs if someone has requested a tarball matching the rule
@@ -359,7 +382,7 @@ export function getMetricsDigest(): Record<string, any>
         {
           "policy": "deny",
           "name": "colors",
-          "version": ">= v1.4.0"  // Any semver range: https://github.com/npm/node-semver#ranges
+          "version": ">= v1.4.0"  // Semver range
         },
         {
           "policy": "deny",
@@ -389,6 +412,15 @@ export function getMetricsDigest(): Record<string, any>
   }
 }
 ```
+
+In string rules for `name` and `org`, each `*` matches one or more characters. Other characters are literal.
+JavaScript configuration can also supply explicit `RegExp` objects. Use trusted patterns with bounded matching time.
+
+Versions are limited to 256 characters and [ranges](https://github.com/npm/node-semver#ranges) to 4096 characters
+and 64 terms across all alternatives. Both ends of a hyphen range count separately. A wildcard counts as one term.
+Use ASCII spaces or tabs between comparators. In `version` and `name@range` rules, each side of `||`
+must contain a range. Use `*` to match all stable versions.
+The proxy returns HTTP 502 if a registry version key is invalid or differs from the entry's version.
 
 ### Multi-config
 You can declare as many separate firewall profiles as you need.
@@ -432,7 +464,7 @@ You can declare as many separate firewall profiles as you need.
 [️More config examples](./examples)
 
 ### Cache
-By default, _nrf_ uses a simple in-memory cache to store patched packuments.
+When enabled, the built-in cache stores package metadata as received from the registry (usually gzip) and audit results in memory.
 ```js
 cache: {              // Optional. Defaults to no-cache (null)
   ttl: 5,             // Time to live in minutes. Specifies how long resolved pkg directives will live.
@@ -440,43 +472,28 @@ cache: {              // Optional. Defaults to no-cache (null)
   limit: 1000000      // Optional. Max cache size in bytes. Defaults to Infinity
 }
 ```
-You can also provide your own implementation instead, for example, to create [cassandra](https://cassandra.apache.org/_/index.html)-based distributed cache:
+`limit` caps the estimated size of cached values. Keys, JS object overhead and in-flight requests consume additional memory. If a package does not fit, the proxy still serves it and skips prefetching its dependencies.
+
+With caching enabled, `warmup: 1` prefetches direct dependencies, `2` includes their dependencies, and `true` (the default) removes the depth limit. Set `warmup: false` to disable prefetching.
+Warmup reads dependency names only. Version specifications in `dependencies` pass through unchanged.
+
+Metadata requests share cached values and in-flight loads only when the package name, ordered registry list and upstream authorization match. A configured route token takes precedence over client credentials. Audit results are keyed by package and audit endpoint. Cache keys use a SHA-256 digest of the source settings to keep credentials out of keys.
+
+Routes in an app share up to four active dependency prefetches and 128 waiting entries. Duplicate cache keys share a slot. When the queue fills, the proxy skips excess prefetches. Client requests bypass the queue. Stopping the app discards waiting entries and lets active fetches finish.
+
+Each app owns its in-memory cache and tracks in-flight loads separately. Inspect it with `app.cache`. Stopping an app releases its cached values and eviction timer. Starting it again creates a fresh cache and warmup queue. Set the top-level `cache` to `null` to disable storage.
+
+Inside request handlers, `getCache()` returns the current app's cache. Outside an app, `getCache()` and `stopCache()` operate on a separate standalone cache. The standalone `getCache({ttl, evictionTimeout})` helper accepts milliseconds.
+
+To use custom storage, supply an object with `add`, `get`, `has` and `del` methods. They may be asynchronous. The caller manages its lifetime. Passing the same instance to multiple apps shares its stored values.
 
 ```js
-import {createApp} from 'npm-registry-firewall'
-
-const cache = {
-  add() {}, // each method may be async
-  has() {return false},
-  get() {},
-  del() {}
-}
-
-const app = createApp({
-  server: {port: 5000},
-  firewall: {
-    '/registry': {
-      registry: 'https://registry.npmjs.org',
-      cache,
-      rules: []
-    }
-  }
-})
+const app = createApp(config, {cache})
 ```
-Or even a cache factory:
-```js
-const cache = () => {
-  // ... init
-  return {
-    get() {},
-    ...
-  }
-}
-```
-
-Pass `null` as `config.firewall.cache` to disable.
 
 ### Agent
+Each app owns its HTTP and HTTPS pools. `app.stop()` closes idle sockets and lets active requests finish. If you supply an agent instance, you manage its lifetime.
+
 Pass a custom implementation of `http(s).Agent` to control the number of concurrent requests to the remote registry.
 This feature is useful if your service is working behind a proxy.
 ```js
@@ -595,6 +612,12 @@ const plugin = ({
 ```
 
 ### `npm-registry-firewall/audit`
+The plugin checks `vulnerable_versions` before caching the result and allows at most 256 terms across all
+advisories for one package. With a single registry, invalid or excessive ranges result in HTTP 502.
+Malformed audit JSON also results in HTTP 502 when there is no fallback registry.
+An unknown severity uses the `any` or `*` fallback and cannot override a known severity.
+Parsed ranges are reused for the lifetime of the response object and consume memory outside the cache byte estimate.
+
 Some registries do not provide audit API, that's why the plugin is disabled by default.
 To activate, add a rule:
 ```js
@@ -645,6 +668,19 @@ Default plugin to filter packages by their fields. May be used directly or via s
     cond: 'or' // Optional. Defaults to `and`
   }]]
 }
+```
+
+### Checks
+To check the specified package version against the applied registry rules trigger its `_check` entrypoint.
+For one package:
+```bash
+curl -X GET -k https://localhost:3000/registry/_check/eventsource/1.1.0
+# {"eventsource@1.1.0":"deny"}
+```
+To inspect a bulk on entries at once:
+```bash
+curl -X POST -k https://localhost:3000/registry/_check/bulk -d '["eventsource@1.1.0"]'
+# {"eventsource@1.1.0":"deny"}
 ```
 
 ### Monitoring
@@ -803,6 +839,49 @@ comes to:
   }
 }
 ```
+
+## Roadmap
+It seems possible to avoid using package managers to patch lockfiles in the future. The algorithm will be greatly simplified:
+* Invoke [the registry audit API directly](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/plugins/audit.js#L84).
+* Read, modify and write lockfiles. [@antongolub/lockfile](https://github.com/antongolub/lockfile) is aimed to solve this issue.
+
+## Development
+
+Keep the runtime dependency-free and the JavaScript small enough to audit. Bound memory and background work. Measure throughput, p95/p99 latency, CPU and memory under sustained load and after traffic stops.
+
+Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip support and `semver` to check the built-in version matcher against npm.
+
+* `npm test` runs the suite against a local registry fixture. No external registry is needed.
+* `npm run test:smoke` runs the tests marked `test.smoke` with built-in compression and no install. For Bun, run `bun src/test/js/all.js --smoke`.
+* For an experimental smoke check with Deno 2.9.9, run `deno run --no-config --no-lock --no-npm --allow-net=127.0.0.1 --allow-read=. src/test/js/all.js --smoke`.
+* `npm test -- '^cache$'` filters by group, test name or file path.
+* `npm run test:bun` runs the same suite with Bun.
+* `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
+* `npm run bench:local` measures the server against a fixture on loopback. Pass another checkout with `npm run bench:local -- /path/to/checkout` to run the same workload against that code.
+* `npm run bench` compares the proxy with the public npm registry. It requires network access.
+
+CI runs the full suite with coverage on Linux with Node.js 26. Pull requests and manual runs also check the proxy, filtering, tarball access and cache lifecycle on Linux (Node.js 14, 20, 22, 24 and Bun) and Windows (Node.js 26).
+
+### Repometry
+
+On pushes to `master`, CI saves missing inspections to the `repometry` branch and imports `lcov.info` for the tested commit. It updates the README at the root of `gh-pages`, exports the [report and badges](https://lockgraph.github.io/npm-registry-firewall/repometry/) to `repometry/` on that branch, and requests a GitHub Pages build.
+
+To browse the published history locally, run
+
+```sh
+git fetch origin repometry
+npx --yes repometry@0.17.5 view --store git:origin/repometry
+```
+
+### Local HTTP benchmark
+
+The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds 16 KiB. Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
+
+Concurrent requests for the same compressed package metadata share decompression until it finishes. Each request parses its own copy, evaluates its own rules and rewrites its own tarball URLs. The proxy computes a weak ETag from the final JSON. Concurrent requests for identical JSON share gzip compression until it finishes.
+
+The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
+
+Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
 
 ## Contributing
 Feel free to open any issues: bug reports, feature requests or questions.
