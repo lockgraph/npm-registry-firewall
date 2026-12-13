@@ -31,13 +31,17 @@ const warmupPipeline = (pipeline, opts) => {
   if (tasks.length) return Promise.all(tasks)
 }
 
-const warmupDepPackuments = async (queue, parent, deps, depth) => {
-  if (depth <= 0 || !deps?.length || isNoCache()) return
+const warmupDepPackuments = async (queue, parent, deps, depth, limit, seen) => {
   const {registry, authorization, packumentPrefix, entrypoint, pipeline, rules} = parent
-  // A rejected cache entry cannot break a dependency cycle.
+  // Skip prefetching if the parent didn't fit in cache.
   if (!await hasKey(packumentPrefix + parent.name)) return
 
+  // All branches share one set, even if a cached parent expires.
+  if (!seen) seen = new Set([parent.name])
   for (const name of deps) {
+    if (seen.size >= limit) break
+    if (seen.has(name)) continue
+    seen.add(name)
     const key = packumentPrefix + name
     if (hasHit(key) || hasLocalKey(key)) continue
     const accepted = queue.add(key, async () => {
@@ -46,8 +50,9 @@ const warmupDepPackuments = async (queue, parent, deps, depth) => {
       const boundContext = {registry, authorization, packumentPrefix, entrypoint, name, org, pipeline, rules, logger}
       const hooks = warmupPipeline(pipeline, {name, registry, org})
       try {
-        const result = await getPackument({boundContext})
-        await warmupDepPackuments(queue, boundContext, result.deps, depth - 1)
+        const depsLimit = depth > 1 && seen.size < limit ? limit : 0
+        const result = await getPackument({boundContext, depsLimit})
+        if (result.deps?.length) await warmupDepPackuments(queue, boundContext, result.deps, depth - 1, limit, seen)
       } finally {
         if (hooks) await hooks
       }
@@ -90,9 +95,12 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
   }
 
   const boundContext = await getBoundContext({org, name, version, rules, registry, token, entrypoint, req})
-  const {warmup} = getConfig()
-  if (warmup > 0 && !isNoCache()) warmupPipeline(boundContext.pipeline, boundContext)
-  const {packument, headers, deps, directives} = await getPackument({boundContext})
+  const {warmup, warmupLimit} = getConfig()
+  const prefetch = warmup > 0 && !isNoCache()
+  if (prefetch) warmupPipeline(boundContext.pipeline, boundContext)
+  // Count the root once so a cycle back to it consumes no dependency slot.
+  const depsLimit = prefetch && !version && warmupLimit ? warmupLimit + 1 : 0
+  const {packument, headers, deps, directives} = await getPackument({boundContext, depsLimit})
 
   if (version) {
     const policy = getPolicy(directives, version)
@@ -117,7 +125,7 @@ export const firewall = ({registry, rules, entrypoint, token, queue = createWarm
     res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
-  warmupDepPackuments(queue, boundContext, deps, warmup)
+  if (deps.length) warmupDepPackuments(queue, boundContext, deps, warmup, depsLimit)
     .catch(e => logger.warn('warmup error', e.message, e.stack))
 
   // Packument request

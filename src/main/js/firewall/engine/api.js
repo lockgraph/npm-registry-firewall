@@ -13,7 +13,7 @@ export {
 
 export const assertPolicy = async ({org, name, version, rules, plugins, registry, token}, _policy) => {
   const boundContext = await getBoundContext({org, name, version, rules, plugins, registry, token})
-  const {directives} = await getPackument({boundContext})
+  const {directives} = await getPackument({boundContext, depsLimit: 0})
   const policy = getPolicy(directives, version)
 
   if (_policy && _policy !== policy) {

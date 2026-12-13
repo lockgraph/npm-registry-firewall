@@ -147,5 +147,9 @@ test('processes `warmup` opt', () => {
     firewall: {},
   }), {
     warmup: Number.POSITIVE_INFINITY,
+    warmupLimit: 128,
   })
+  for (const warmupLimit of [-1, 0.1, '5', Infinity, null]) {
+    assert.throws(() => loadConfig({server: {}, firewall: {}, warmupLimit}), /warmupLimit/)
+  }
 })

@@ -2,8 +2,67 @@ import {assert, testFactory} from '../test-utils.js'
 import {createWarmupQueue} from '../../main/js/firewall/warmup.js'
 import {getCtx, runInCtx} from '../../main/js/als.js'
 import {makeDeferred} from '../../main/js/util.js'
+import {createRegistry} from '../fixtures/registry.js'
+import {createCacheScope} from '../../main/js/cache.js'
+import {loadConfig} from '../../main/js/config.js'
+import {firewall} from '../../main/js/firewall/middleware.js'
 
 const test = testFactory('warmup', import.meta)
+
+// Drain each generation explicitly so the tests need no timers or network timing assumptions.
+const walk = async (graph, options, evict = false) => {
+  const {registry, close} = await createRegistry({graph})
+  const config = loadConfig({server: {}, firewall: {}, ...options})
+  const cacheScope = createCacheScope({ttl: 60000})
+  const pending = []
+  const names = []
+  const queue = {add(key, task) {
+    names.push(key.split(':').pop())
+    return pending.push(task)
+  }}
+  const handler = firewall({registry, rules: [], queue})
+  try {
+    await runInCtx({config, cacheScope}, async () => {
+      const req = {method: 'GET', routeParams: {name: 'root'}, headers: {}, base: '/r'}
+      await handler(req, {writeHead() {}, end(body) {
+        assert.deepEqual(Object.keys(JSON.parse(body).versions['1.0.0'].dependencies), graph.root)
+      }})
+      while (pending.length) {
+        assert.ok(names.length <= Object.keys(graph).length, 'dependency cycle')
+        if (evict) for (const key of cacheScope.cache.store.keys()) cacheScope.cache.del(key)
+        await Promise.all(pending.splice(0).map(task => task()))
+      }
+    })
+    return names
+  } finally {
+    cacheScope.stop()
+    await close()
+  }
+}
+
+test('shares the warmup budget across a chain and parallel branches', async () => {
+  const chain = {root: ['a'], a: ['b'], b: ['c'], c: []}
+  assert.deepEqual(await walk(chain, {warmupLimit: 2}), ['a', 'b'])
+  assert.deepEqual(await walk(chain, {warmupLimit: 0}), [])
+  assert.deepEqual(await walk(chain, {warmup: 1}), ['a'])
+  const graph = {root: ['a', 'b'], a: ['c'], b: ['d'], c: [], d: []}
+  const names = await walk(graph, {warmupLimit: 3})
+  assert.deepEqual(names.slice(0, 2), ['a', 'b'])
+  assert.equal(names.length, 3)
+})
+
+test('never revisits a dependency or the root after eviction', async () => {
+  const graph = {root: ['a', 'b'], a: ['c'], b: ['c'], c: ['root', 'a', 'd'], d: []}
+  assert.deepEqual(await walk(graph, {warmupLimit: 4}, true), ['a', 'b', 'c', 'd'])
+})
+
+test('bounds an unlimited-depth walk by default', async () => {
+  const graph = {root: ['p0']}
+  for (let i = 0; i < 150; i++) graph['p' + i] = i === 149 ? [] : ['p' + (i + 1)]
+  const names = await walk(graph, {warmup: true})
+  assert.equal(names.length, 128)
+  assert.equal(names[127], 'p127')
+})
 
 test('bounds queued work, skips duplicates and releases slots on failure', async () => {
   const queue = createWarmupQueue(1, 2)

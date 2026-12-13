@@ -35,7 +35,8 @@ top-level fields to the configuration.
 ```json
 {
   "cache": {"ttl": 5, "evictionTimeout": 1, "limit": 67108864},
-  "warmup": 1
+  "warmup": 1,
+  "warmupLimit": 128
 }
 ```
 
@@ -45,6 +46,7 @@ top-level fields to the configuration.
 | `cache.evictionTimeout` | minutes | How often to sweep unused expired entries. Defaults to `ttl`. Reads also discard expired entries. |
 | `cache.limit` | bytes | Estimated total size of stored values, unlimited by default. The example uses 64 MiB. |
 | `warmup` | dependency levels | `false` or `0` disables prefetching. `1` fetches direct dependencies, `2` goes one level deeper. The default `true` has no depth limit. |
+| `warmupLimit` | dependency names | Maximum distinct names considered per original request across all branches and levels, including cache hits. Defaults to `128` and must be a nonnegative safe integer. The root package is excluded. Zero disables dependency prefetch. |
 
 The proxy stores upstream metadata, usually compressed, and audit responses. It evaluates rules on each
 request. Routes can share metadata when the package, ordered registries and authorization match.
@@ -54,7 +56,11 @@ The byte limit excludes keys, object overhead, parsed ranges and in-flight work.
 when sizing the process. A value that does not fit is served without caching it or prefetching its
 dependencies. Entries that expire without a read count towards the limit until the next sweep.
 
-Warmup reads dependency names from selected stable releases. It leaves version specifications intact.
+Each walk remembers visited packages even if the cache evicts them. With `warmup: true` and
+`warmupLimit: 10`, a chain can reach ten dependencies, or two branches can share those ten slots.
+This only bounds the proxy's background work. It leaves package metadata and npm's dependency
+resolution unchanged.
+
 Each app can run four dependency prefetches with up to 128 waiting. Duplicate keys share a slot.
 A full queue skips additional work. Client requests bypass the queue.
 
