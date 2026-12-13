@@ -71,14 +71,31 @@ instance. Filenames are hashed, but file contents can include private package da
 }
 ```
 
-The app scans the directory at startup and keeps only an index in memory. Reads and writes during
+The app scans the directory at startup and keeps an index in memory. Reads and writes during
 requests are asynchronous. Each entry keeps its original expiry. Rules run again on every request.
-Tarballs and policy decisions are never stored. Prefer memory for the lowest read latency.
+Tarballs and policy decisions are never stored.
 
 The required `limit` counts stored file bytes. Allow extra space for a temporary file during writes
 and filesystem overhead. At most 16 writes can be pending. Additional responses skip storage.
 Invalid configuration or a failed directory scan stops startup. Missing or corrupt files count
 as misses. A failed write logs a warning and the proxy still serves the response.
+
+### Keeping popular packages in memory
+
+Set `cache.memoryLimit` alongside `cache.dir` to serve repeated reads from memory. This example
+allows 64 MiB on disk and 8 MiB of frequently read values in memory.
+
+```json
+{"cache": {"dir": "./.cache/npm-firewall", "ttl": 5, "limit": 67108864, "memoryLimit": 8388608}}
+```
+
+The proxy keeps a value in memory after two successful disk reads. Writes and `has()` checks
+do not count. To make room it drops the least recently read values from memory, keeping their
+files intact. Values larger than the budget stay on disk. A restart clears the in-memory copies.
+
+The budget uses encoded file sizes. Allow extra memory for decoded objects and the index.
+Reads from memory skip disk checks and preserve the original expiry. Use `await app.cache.del(key)`
+to invalidate both copies. Setting `memoryLimit` to `0` (the default) disables this layer.
 
 ## Cache ownership
 
@@ -114,6 +131,7 @@ endpoints when sharing the proxy.
 | Metric | Meaning |
 | --- | --- |
 | `cache-size`, `cache-byte-length` | Stored entries and estimated bytes for this app |
+| `cache-memory-size`, `cache-memory-byte-length` | File cache entries retained in memory and their encoded bytes |
 | `http-time-p95` | Milliseconds to receive upstream response headers |
 | `response-time-p95` | Milliseconds to finish handling timed requests such as package metadata |
 | `memory-usage-rss`, `memory-usage-heap-used` | Process memory in bytes |

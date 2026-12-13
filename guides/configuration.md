@@ -76,6 +76,7 @@ The server appends the mount path unless a profile supplies its own `entrypoint`
 
 For [file storage](operations.md#file-storage), specify `dir`, a positive `ttl` in minutes and a
 positive integer `limit` in bytes. Relative paths start at the process working directory.
+Set `memoryLimit` to keep frequently read files in memory. It defaults to zero bytes.
 
 See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 [Plugins](plugins.md) for plugin registration.

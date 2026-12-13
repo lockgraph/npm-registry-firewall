@@ -56,6 +56,7 @@ type TPluginConfig = TPluginSpec | TPluginSpec[]
 
 type TCacheConfig = {
   dir?: string
+  memoryLimit?: number // bytes of frequently read file entries
   ttl: number
   evictionTimeout?: number
   limit?: number // in bytes
@@ -68,6 +69,8 @@ type TCacheImpl = {
   del(key: string): LetAsync<void>
   size?(): number
   byteLength?(): number
+  memorySize?(): number
+  memoryByteLength?(): number
 }
 
 type TFirewallConfigEntry = {
