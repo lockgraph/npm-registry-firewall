@@ -1,5 +1,6 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
-import { createCache, hasHit, shareInFlight, withCache } from '../../main/js/cache.js'
+import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, withCache } from '../../main/js/cache.js'
+import {runInCtx} from '../../main/js/als.js'
 import { loadConfig } from '../../main/js/config.js'
 
 const test = testFactory('cache', import.meta, () => {
@@ -15,11 +16,37 @@ test('add, get and remove entry', ({cache}) => {
   assert.equal(cache.get('foo'), null)
 })
 
-test('invalidate by ttl', async ({cache}) => {
+test('sweeps expired entries even without reads', async ({cache}) => {
   cache.add('baz', 'quz', 100)
   assert.equal(cache.get('baz'), 'quz')
   await sleep(400)
-  assert.equal(cache.get('baz'), null)
+  assert.equal(cache.size(), 0)
+})
+
+test('expires reads and warmup hits before the next sweep', () => {
+  const cacheScope = createCacheScope({ttl: 60000})
+  const {cache} = cacheScope
+  try {
+    for (const key of ['get', 'has', 'warmup']) {
+      cache.add(key, 'old')
+      cache.store.get(key).validTill = Date.now()
+    }
+    assert.equal(cache.get('get'), null)
+    assert.equal(cache.has('has'), false)
+    assert.equal(runInCtx({cacheScope}, () => hasLocalKey('warmup')), false)
+    assert.equal(cache.size(), 0)
+    assert.equal(cache.byteLength(), 0)
+  } finally {
+    cacheScope.stop()
+  }
+})
+
+test('shares a reload if an async entry expires between has and get', async () => {
+  const cacheScope = createCacheScope({has: async () => true, get: async () => null, add() {}})
+  let loads = 0
+  const read = () => withCache('pkg', () => ++loads)
+  const values = await runInCtx({cacheScope}, () => Promise.all([read(), read()]))
+  assert.deepEqual(values, [1, 1])
 })
 
 test('marks a key in flight only until the request settles', async () => {
