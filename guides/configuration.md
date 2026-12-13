@@ -72,7 +72,10 @@ The server appends the mount path unless a profile supplies its own `entrypoint`
 | `log.level` | `info` | Minimum log level |
 | `zlib` | `node:zlib` | Module reference for compression support |
 | `warmup` | `true` | Enable dependency warmup, optionally with a depth number |
-| `cache` | `null` | Cache options or a cache implementation |
+| `cache` | `null` | Cache options or a cache implementation. Set `dir` to persist cache values on disk. |
+
+For [file storage](operations.md#file-storage), specify `dir`, a positive `ttl` in minutes and a
+positive integer `limit` in bytes. Relative paths start at the process working directory.
 
 See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 [Plugins](plugins.md) for plugin registration.

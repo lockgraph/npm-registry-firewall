@@ -90,7 +90,7 @@ Treat configuration files and plugins as trusted code.
 | Bound memory, tune warmup or debug a decision | [Operations][operations] |
 | Run tests, measure performance or contribute | [Development][development] |
 
-[Issues](https://github.com/lockgraph/npm-registry-firewall/issues) · [Security policy][security] · [MIT license][license]
+[Issues](https://github.com/lockgraph/npm-registry-firewall/issues) · [Security policy][security]
 
 [configuration]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/configuration.md
 [profiles]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/configuration.md#multiple-profiles
@@ -106,4 +106,7 @@ Treat configuration files and plugins as trusted code.
 [development]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/development.md
 [examples]: https://github.com/lockgraph/npm-registry-firewall/tree/master/examples
 [security]: https://github.com/lockgraph/npm-registry-firewall/blob/master/SECURITY.md
-[license]: https://github.com/lockgraph/npm-registry-firewall/blob/master/LICENSE
+
+## License
+
+[MIT](https://github.com/lockgraph/npm-registry-firewall/blob/master/LICENSE)

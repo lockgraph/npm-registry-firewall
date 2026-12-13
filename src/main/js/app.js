@@ -66,7 +66,7 @@ export const _createApp = (cfg, {
           current.pipelines.set(rules, await getPipeline(rules, plugins, dir))
         }))
       } catch (error) {
-        current.cacheScope.stop()
+        await current.cacheScope.stop()
         current.router = null
         throw error
       }
@@ -76,9 +76,10 @@ export const _createApp = (cfg, {
     async stop() {
       state.queue.stop()
       closeAgents(config)
-      state.cacheScope.stop()
+      const closing = state.cacheScope.stop()
       state.router = null
-      if (server.listening) return server.stop()
+      if (server.listening) await server.stop()
+      await closing
     },
   }
 }

@@ -1,7 +1,9 @@
 import http from 'node:http'
 import {fork} from 'node:child_process'
 import {once} from 'node:events'
-import {resolve} from 'node:path'
+import {mkdtempSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join, resolve} from 'node:path'
 import {performance} from 'node:perf_hooks'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {gzipSync, gunzipSync} from 'node:zlib'
@@ -12,10 +14,10 @@ const concurrency = 32
 const mib = bytes => +(bytes / 1048576).toFixed(1)
 
 // Fork a fresh proxy per case. Only the proxy contributes to CPU and memory figures.
-async function serve(root, registry) {
+async function serve(root, registry, dir) {
   const {createApp} = await import(pathToFileURL(resolve(root, 'src/main/js/index.js')))
   const app = createApp({
-    server: {host, port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    server: {host, port: 0}, log: {level: 'error'}, cache: {ttl: 1, dir, limit: 64 * 1024 * 1024}, warmup: false,
     firewall: {'/r': {registry, rules: [{policy: 'deny', name: /^pkg/, version: '2.0.0'}]}}
   })
   await app.start()
@@ -36,7 +38,8 @@ async function serve(root, registry) {
 
 async function measure(root, registry, path, count, check, gzip = false) {
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
-  const child = fork(fileURLToPath(import.meta.url), [root, registry], {execArgv: ['--expose-gc']})
+  const dir = process.argv.includes('--file-cache') && mkdtempSync(join(tmpdir(), 'nrf-bench-'))
+  const child = fork(fileURLToPath(import.meta.url), [root, registry, dir].filter(Boolean), {execArgv: ['--expose-gc']})
   const exited = once(child, 'exit').then(([code]) => { throw Error(`Proxy exited early (${code})`) })
   const receive = () => Promise.race([once(child, 'message'), exited])
   const agent = new http.Agent({keepAlive: true, maxSockets: concurrency})
@@ -82,11 +85,12 @@ async function measure(root, registry, path, count, check, gzip = false) {
     const [{cpu, ...memory}] = await receive()
     times.sort((a, b) => a - b)
     const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-    console.log(JSON.stringify({path, gzip, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+    console.log(JSON.stringify({path, gzip, cache: dir ? 'file' : 'memory', count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
       cpuUs: +(cpu / count).toFixed(1), ...memory}))
   } finally {
     agent.destroy()
     if (child.connected) child.kill()
+    if (dir) rmSync(dir, {recursive: true, force: true})
   }
 }
 
@@ -123,4 +127,4 @@ async function benchmark(root = '.') {
 }
 
 if (process.send) await serve(...process.argv.slice(2))
-else await benchmark(process.argv[2])
+else await benchmark(process.argv.slice(2).find(arg => arg !== '--file-cache'))
