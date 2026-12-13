@@ -19,6 +19,8 @@ const populate = (config) => {
 
   const zlib = config.zlib || 'node:zlib'
   const warmup = config.warmup === true || config.warmup === undefined ? Number.POSITIVE_INFINITY : config.warmup | 0
+  const {warmupLimit = 128} = config
+  assert.ok(Number.isSafeInteger(warmupLimit) && warmupLimit >= 0, 'cfg: warmupLimit must be a nonnegative integer')
   const agent = config.agent
   const cache = config.cache && typeof config.cache.get !== 'function'
     ? {
@@ -93,6 +95,7 @@ const populate = (config) => {
     log,
     server,
     warmup,
+    warmupLimit,
     zlib
   }
 }

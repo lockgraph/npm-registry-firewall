@@ -72,6 +72,7 @@ The server appends the mount path unless a profile supplies its own `entrypoint`
 | `log.level` | `info` | Minimum log level |
 | `zlib` | `node:zlib` | Module reference for compression support |
 | `warmup` | `true` | Enable dependency warmup, optionally with a depth number |
+| `warmupLimit` | `128` | Maximum distinct dependency names considered per original request across all branches and levels. Must be a nonnegative safe integer. The root package is excluded. Zero disables dependency prefetch. |
 | `cache` | `null` | Cache options or a cache implementation. Set `dir` to persist cache values on disk. |
 
 For [file storage](operations.md#file-storage), specify `dir`, a positive `ttl` in minutes and a

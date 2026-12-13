@@ -92,6 +92,7 @@ type TConfig = {
   log?: { level?: TLogeLevel }
   cache?: TCacheConfig | TCacheImpl | null
   warmup?: boolean | number
+  warmupLimit?: number
 }
 
 export type TValidationContext<Options = any> = {

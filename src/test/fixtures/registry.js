@@ -19,7 +19,7 @@ const defaultAdvisories = {
   eventsource: [{severity: 'critical', vulnerable_versions: '<1.1.1'}]
 }
 
-export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
+export const createRegistry = async ({advisories = defaultAdvisories, graph = {}} = {}) => {
   const server = http.createServer(async (req, res) => {
     res.setHeader('connection', 'close')
     if (req.url === '/-/npm/v1/security/advisories/bulk' && req.method === 'POST') {
@@ -33,7 +33,7 @@ export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
     if (req.method === 'HEAD' && req.url.startsWith('/d/-/')) return res.end()
     const name = req.url.slice(1)
     const root = /^root[12]$/.test(name)
-    const versions = root || /^root[12]-[abc]$/.test(name) ? ['1.0.0'] : packages[name]
+    const versions = root || /^root[12]-[abc]$/.test(name) || Array.isArray(graph[name]) ? ['1.0.0'] : packages[name]
     if (!versions) return res.writeHead(404).end()
     const packument = {
       name,
@@ -48,7 +48,9 @@ export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
       packument.time[version] = '2023-01-01'
       packument.versions[version] = {name, version, dist: {tarball}}
     }
-    if (name === 'ranges') {
+    if (Array.isArray(graph[name])) {
+      packument.versions['1.0.0'].dependencies = Object.fromEntries(graph[name].map(dep => [dep, '*']))
+    } else if (name === 'ranges') {
       packument.versions['1.0.0'].dependencies = {d: '1 || '.repeat(10000) + '2'}
     } else if (root) {
       packument.versions['1.0.0'].dependencies = Object.fromEntries(['a', 'b', 'c'].map(s => [name + '-' + s, '*']))

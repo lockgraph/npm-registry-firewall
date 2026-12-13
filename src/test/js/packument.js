@@ -5,6 +5,23 @@ import { getDeps } from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
 
+test('bounds dependency selection and preserves the two preferred releases', () => {
+  const release = (version, dependencies) => ({version, dependencies})
+  const versions = {
+    '2.0.0': release('2.0.0', {older: '*'}),
+    '2.1.0': release('2.1.0', {a: '*', b: '*'}),
+    '1.0.0': release('1.0.0', {b: '*', c: '*', d: '*'}),
+    '3.0.0-rc.1': release('3.0.0-rc.1', {rc: '*'})
+  }
+  assert.deepEqual(getDeps({versions}, 3), ['a', 'b', 'c'])
+  assert.deepEqual(getDeps({versions}), ['a', 'b', 'c', 'd'])
+  delete versions['1.0.0']
+  assert.deepEqual(getDeps({versions}), ['a', 'b', 'older'])
+  versions['2.1.0'].dependencies = 'invalid'
+  assert.deepEqual(getDeps({versions}), ['older'])
+  assert.deepEqual(getDeps({get versions() { throw Error('unused') }}, 0), [])
+})
+
 test('a hyphen inside build metadata does not mark a stable release as a prerelease', () => {
   const version = '1.0.0+build-name'
   const versions = {'2.0.0-rc.1': {version: '2.0.0-rc.1'}, [version]: {version, dependencies: {d: '*'}}}

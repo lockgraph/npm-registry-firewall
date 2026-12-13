@@ -16,7 +16,7 @@ const readPackument = async (buffer, name, encoding) => {
   return JSON.parse(text)
 }
 
-export const getPackument = async ({boundContext, rules = boundContext.rules}) => {
+export const getPackument = async ({boundContext, rules = boundContext.rules, depsLimit}) => {
   const { registry, authorization, packumentPrefix, entrypoint, name } = boundContext
   const {buffer, headers} = await withCache(packumentPrefix + name, async () => {
     const args = asArray(registry).map(r => [{
@@ -38,7 +38,7 @@ export const getPackument = async ({boundContext, rules = boundContext.rules}) =
   if (!Object.keys(_packument.versions).length) {
     return {directives}
   }
-  return {deps: getDeps(_packument), directives, headers, packument: _packument}
+  return {deps: getDeps(_packument, depsLimit), directives, headers, packument: _packument}
 }
 
 export const patchVersions = ({packument, directives, entrypoint, registry}) => Object.values(packument.versions).reduce((m, v) => {
@@ -99,25 +99,28 @@ export const patchPackument = ({packument, directives, entrypoint, registry}) =>
   }
 }
 
-export const getDeps = (packument) => {
+export const getDeps = (packument, limit = Infinity) => {
+  if (!limit) return []
   const stable = Object.values(packument.versions)
     .filter(p => isStable(p.version))
     .sort((a, b) => semver.compare(b.version, a.version))
 
-  const majors = stable.reduce((m, p) => {
-    const major = p.version.slice(0, p.version.indexOf('.') + 1)
-    if (m.every((_p) => !_p.version.startsWith(major))) {
-      m.push(p)
+  // Prefer the latest two majors, falling back to two releases of one major.
+  const [latest, previous] = stable
+  if (!latest) return []
+  const major = latest.version.slice(0, latest.version.indexOf('.') + 1)
+  const other = stable.find(p => !p.version.startsWith(major))
+  const names = new Set()
+  for (const release of [latest, other || previous]) {
+    const deps = release?.dependencies
+    if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
+    for (const name in deps) {
+      if (!Object.prototype.hasOwnProperty.call(deps, name)) continue
+      names.add(name)
+      if (names.size >= limit) return [...names]
     }
-    return m
-  }, [])
-
-  return [...(majors.length > 1 ? majors : stable)
-    .slice(0, 2)
-    .reduce((m, p) => {
-      Object.keys(p.dependencies || {}).forEach(d => m.add(d))
-      return m
-    }, new Set())]
+  }
+  return [...names]
 }
 
 const logDenied = (name, directives) => {
