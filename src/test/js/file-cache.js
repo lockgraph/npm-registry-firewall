@@ -161,7 +161,92 @@ test('sweeps expired files and enforces a lower limit on restart', () => tempora
 }))
 
 test('requires a directory, TTL and explicit disk budget', () => temporary(async opts => {
-  for (const invalid of [{dir: ''}, {ttl: 0}, {limit: undefined}, {limit: -1}, {limit: Infinity}]) {
+  for (const invalid of [
+    {dir: ''}, {ttl: 0}, {limit: undefined}, {limit: -1}, {limit: Infinity},
+    {memoryLimit: -1}, {memoryLimit: 1.5}, {memoryLimit: Infinity}, {dir: undefined, memoryLimit: 1}
+  ]) {
     assert.throws(() => createCacheScope({...opts, ...invalid}), /cache/)
   }
+}))
+
+test('reports hot metadata separately and restarts with a cold memory cache', () => temporary(async opts => {
+  const {registry, close} = await createRegistry()
+  const app = createApp({
+    server: {port: 0}, cache: {...opts, ttl: 5, memoryLimit: 4096}, warmup: false,
+    log: {level: 'error'}, firewall: {'/npm': {registry}}
+  })
+  const get = async path => JSON.parse((await request({
+    url: 'http://127.0.0.1:' + app.server.address().port + path
+  })).body)
+  try {
+    await app.start()
+    const cache = app.cache
+    for (let i = 0; i < 3; i++) await get('/npm/d')
+    const metrics = await get('/metrics')
+    assert.equal(metrics['cache-memory-size'], 1)
+    assert.equal(metrics['cache-memory-byte-length'], metrics['cache-byte-length'])
+    await app.stop()
+    assert.equal(cache.memoryByteLength(), 0)
+    await app.start()
+    assert.equal(app.cache.size(), 1)
+    assert.equal(app.cache.memorySize(), 0)
+  } finally {
+    await app.stop()
+    await close()
+  }
+}))
+
+test('keeps repeated reads in memory through a scan of one-off keys', () => temporary(async opts => {
+  await usingCache({...opts, memoryLimit: 4}, async cache => {
+    await cache.add('hot', 'ok')
+    assert.ok(cache.has('hot'))
+    assert.equal(await cache.get('hot'), 'ok')
+    assert.equal(cache.memorySize(), 0)
+    assert.equal(await cache.get('hot'), 'ok')
+    const [file] = readdirSync(opts.dir)
+    rmSync(join(opts.dir, file))
+    for (let i = 0; i < 10; i++) {
+      await cache.add(String(i), 'ok')
+      await cache.get(String(i))
+    }
+    assert.equal(cache.memoryByteLength(), 4)
+    assert.equal(await cache.get('hot'), 'ok')
+    await cache.del('hot')
+    assert.equal(cache.memorySize(), 0)
+    assert.equal(await cache.get('hot'), null)
+  })
+}))
+
+test('evicts the least recently read value only from memory', () => temporary(async opts => {
+  await usingCache({...opts, memoryLimit: 6}, async cache => {
+    for (const key of ['a', 'b', 'c', 'large']) await cache.add(key, key)
+    const readTwice = async key => {
+      assert.equal(await cache.get(key), key)
+      assert.equal(await cache.get(key), key)
+    }
+    await readTwice('a')
+    await readTwice('b')
+    await cache.get('a')
+    await readTwice('c')
+    await readTwice('large')
+    assert.equal(cache.size(), 4)
+    assert.equal(cache.memorySize(), 2)
+    assert.equal(cache.memoryByteLength(), 6)
+    await cache.del('b')
+    assert.equal(cache.memorySize(), 2)
+    await cache.add('a', 'new')
+    assert.equal(cache.memorySize(), 1)
+    assert.equal(await cache.get('a'), 'new')
+  })
+}))
+
+test('preserves expiry and counts concurrent promotions once', () => temporary(async opts => {
+  await usingCache({...opts, memoryLimit: 1024}, async cache => {
+    await cache.add('pkg', [], 100)
+    await Promise.all(Array.from({length: 8}, () => cache.get('pkg')))
+    assert.equal(cache.memoryByteLength(), 2)
+    await sleep(110)
+    assert.equal(await cache.get('pkg'), null)
+    assert.equal(cache.memoryByteLength(), 0)
+  })
 }))

@@ -58,6 +58,10 @@ export const getMetricsDigest = () => {
   }, {})
 
   const cache = getCache()
+  if (typeof cache.memorySize === 'function' && typeof cache.memoryByteLength === 'function') {
+    metrics['cache-memory-size'] = cache.memorySize()
+    metrics['cache-memory-byte-length'] = cache.memoryByteLength()
+  }
   const memUsage = process.memoryUsage()
   const cpuUsage = process.cpuUsage()
 

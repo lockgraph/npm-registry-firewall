@@ -14,6 +14,7 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run test:cov` writes `lcov.info` with Node.js built-in coverage (tested on Node.js 22 and 26).
 * `npm run bench:local` measures the server against a fixture on loopback. Pass another checkout with `npm run bench:local -- /path/to/checkout` to run the same workload against that code.
 * `npm run bench:local -- --file-cache` repeats the workload with a temporary file cache for each scenario.
+* `npm run bench:local -- --hybrid-cache` repeats the workload with a temporary file cache and a 1 MiB memory cache for each scenario.
 * `npm run bench` compares the proxy with the public npm registry. It requires network access.
 
 CI runs the full suite with coverage on Linux with Node.js 26. Pull requests and manual runs also check the proxy, filtering, tarball access and cache lifecycle on Linux (Node.js 14, 20, 22, 24 and Bun) and Windows (Node.js 26).

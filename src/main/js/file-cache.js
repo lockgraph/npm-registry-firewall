@@ -36,7 +36,10 @@ const read = async (id, entry) => {
   }
 }
 
-export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
+export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryLimit = 0}) => {
+  if (!Number.isSafeInteger(memoryLimit) || memoryLimit < 0) {
+    throw new TypeError('cache.memoryLimit must be a non-negative integer byte count')
+  }
   if (typeof dir !== 'string' || !dir.trim() || !Number.isFinite(ttl) || ttl <= 0 ||
       !Number.isSafeInteger(limit) || limit <= 0 || !Number.isFinite(evictionTimeout) || evictionTimeout <= 0) {
     throw new TypeError('cache.dir requires a directory, positive ttl, evictionTimeout and integer byte limit')
@@ -46,11 +49,30 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
   if (!lstatSync(dir).isDirectory()) throw new Error('cache.dir must be a private directory')
 
   const index = new Map()
+  const hot = memoryLimit ? new Map() : null
+  let memoryBytes = 0
   let bytes = 0
   let closed = false
   let pending = 0
   let sweeping = false
   let tail
+
+  const forget = entry => {
+    if (hot?.delete(entry)) memoryBytes -= entry.size
+  }
+
+  // Keep values after two disk reads. Map insertion order tracks recency.
+  const remember = (entry, value) => {
+    if (!hot || entry.size > memoryLimit || hot.has(entry)) return
+    if (!entry.seen) {
+      entry.seen = true
+      return
+    }
+    entry.seen = false
+    while (memoryBytes + entry.size > memoryLimit) forget(hot.keys().next().value)
+    hot.set(entry, value)
+    memoryBytes += entry.size
+  }
 
   // Only scan our own regular files at startup. No values are loaded into memory.
   for (const file of readdirSync(dir, {withFileTypes: true})) {
@@ -82,6 +104,7 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
       if (error.code !== 'ENOENT') throw error
     })
     index.delete(id)
+    forget(entry)
     bytes -= entry.size
   }
 
@@ -107,10 +130,19 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
       const entry = index.get(id)
       if (closed || !entry) return null
       if (entry.expires > Date.now()) {
+        const cached = hot?.get(entry)
+        if (cached !== undefined) {
+          hot.delete(entry)
+          hot.set(entry, cached)
+          return cached
+        }
         try {
           const value = await read(id, entry)
           if (closed || index.get(id) !== entry) return null
-          if (entry.expires > Date.now()) return value
+          if (entry.expires > Date.now()) {
+            remember(entry, value)
+            return value
+          }
         } catch (error) {
           warn(error)
           if (error.code && error.code !== 'ENOENT') return null
@@ -142,7 +174,10 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
           if (error.code !== 'EEXIST') await fs.unlink(tmp).catch(() => {})
           throw error
         }
-        if (old?.path === path) bytes -= old.size
+        if (old?.path === path) {
+          forget(old)
+          bytes -= old.size
+        }
         index.set(id, {path, expires, checksum, size})
         bytes += size
       })
@@ -154,11 +189,14 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit}) => {
     },
     size: () => index.size,
     byteLength: () => bytes,
+    ...(hot && {memorySize: () => hot.size, memoryByteLength: () => memoryBytes}),
     async close() {
       closed = true
       clearInterval(timer)
       await tail
       index.clear()
+      hot?.clear()
+      memoryBytes = 0
       bytes = 0
     }
   }

@@ -25,6 +25,9 @@ const voidCache = {
 
 export const createCacheScope = opts => {
   const custom = typeof opts?.get === 'function'
+  if (!custom && opts?.memoryLimit !== undefined && opts.dir === undefined) {
+    throw new TypeError('cache.memoryLimit requires cache.dir')
+  }
   const cache = custom ? opts
     : opts?.dir !== undefined ? createFileCache(opts)
     : opts?.ttl ? createCache(opts) : voidCache
