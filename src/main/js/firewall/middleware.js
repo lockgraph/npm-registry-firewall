@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto'
 import {httpError, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NOT_MODIFIED, OK, FOUND} from '../http/index.js'
-import {getPolicy, getPackument, getAssets, assertPolicy} from './engine/api.js'
+import {getPolicy, getPackument, checkTarball, assertPolicy} from './engine/api.js'
 import {dropNullEntries, time, jsonBuffer} from '../util.js'
 import {gzip} from '../zip.js'
 import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
 import {logger} from '../logger.js'
 import {getConfig} from '../config.js'
+import {isVersion} from '../semver.js'
 import {getBoundContext} from './engine/common.js'
 import {createWarmupQueue} from './warmup.js'
 
@@ -74,48 +75,50 @@ export const advisory =  ({registry, rules, token}) => async (req, res, next) =>
 }
 
 export const firewall = ({registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (req, res, next) => {
-  const {routeParams: {name, version, org}, method} = req
+  const {routeParams: {name, org, archive}, method} = req
   req.timed = true
 
   if (method !== 'GET' && method !== 'HEAD') {
     return next(httpError(METHOD_NOT_ALLOWED))
   }
 
+  let {version} = req.routeParams
+  if (archive) {
+    const prefix = name.slice(name.lastIndexOf('/') + 1) + '-'
+    version = archive.slice(prefix.length)
+    if (!archive.startsWith(prefix) || !isVersion(version)) return next(httpError(NOT_FOUND))
+  }
+
   const boundContext = await getBoundContext({org, name, version, rules, registry, token, entrypoint, req})
   const {warmup} = getConfig()
   if (warmup > 0 && !isNoCache()) warmupPipeline(boundContext.pipeline, boundContext)
-  const {packument, headers, deps, directives, tarball} = await getAssets(boundContext)
+  const {packument, headers, deps, directives} = await getPackument({boundContext})
+
+  if (version) {
+    const policy = getPolicy(directives, version)
+    if (policy === 'deny') return next(httpError(ACCESS_DENIED))
+    if (!packument?.versions[version]) return next(httpError(NOT_FOUND))
+    if (policy === 'warn') logger.warn(`${name}@${version}`, 'directive=', directives[version].rule._raw)
+
+    const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
+    const tarball = await checkTarball({registry, url})
+    return res.writeHead(FOUND, {Location: tarball}).end()
+  }
 
   if (!packument) {
     return next(httpError(NOT_FOUND))
   }
 
   // The weak validator describes the rewritten JSON across both encodings.
-  const body = tarball ? null : jsonBuffer(packument)
-  const etag = body && `W/"${createHash('sha256').update(body).digest('hex')}"`
+  const body = jsonBuffer(packument)
+  const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
   const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
-  if (body && req.headers['if-none-match'] === etag) {
+  if (req.headers['if-none-match'] === etag) {
     res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
   warmupDepPackuments(queue, boundContext, deps, warmup)
     .catch(e => logger.warn('warmup error', e.message, e.stack))
-
-  // Tarball request
-  if (tarball) {
-    const policy = getPolicy(directives, version)
-    if (policy === 'warn') {
-      logger.warn(`${name}@${version}`, 'directive=', directives[version]._raw)
-    }
-
-    if (policy === 'deny') {
-      return next(httpError(ACCESS_DENIED))
-    }
-
-    return res
-      .writeHead(FOUND, {Location: tarball})
-      .end()
-  }
 
   // Packument request
   const isGzip = acceptsGzip(req.headers['accept-encoding'])

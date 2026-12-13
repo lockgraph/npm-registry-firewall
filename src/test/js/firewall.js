@@ -5,6 +5,28 @@ import {createRegistry} from '../fixtures/registry.js'
 const test = testFactory('firewall', import.meta)
 const api = testFactory('policy', import.meta, createRegistry)
 
+test('reuses global and sticky patterns consistently across versions', async () => {
+  for (const rule of [{name: [/^pkg$/g]}, {org: [/^team$/y]}]) {
+    const rules = [{policy: 'deny', ...rule}]
+    for (const version of ['1.0.0', '1.0.1']) {
+      const directive = await getDirective({rules, entry: {name: 'pkg', version}, boundContext: {org: '@team'}})
+      assert.equal(directive.policy, 'deny')
+    }
+  }
+})
+
+test('treats package names and scopes as data, and only rule stars as wildcards', async () => {
+  const matches = async (rule, name, org) => !!await getDirective({
+    rules: [{policy: 'allow', ...rule}], entry: {name, version: '1.2.3'}, boundContext: {org}
+  })
+  assert.equal(await matches({org: ['team']}, '@t*/pkg', '@t*'), false)
+  assert.equal(await matches({org: ['@t*']}, '@team/pkg', '@team'), true)
+  assert.equal(await matches({name: ['@team/a.*@^1']}, '@team/abc'), false)
+  assert.equal(await matches({name: ['@team/a.*@^1']}, '@team/a.bc'), true)
+  assert.equal(await matches({name: ['a**b*c']}, 'axxbxc'), true)
+  assert.equal(await matches({name: ['a**b*c']}, 'axbxc'), false)
+})
+
 api('assertPolicy', async ({registry}) => {
   const options = {
     name: 'eventsource',

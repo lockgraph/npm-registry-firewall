@@ -52,10 +52,37 @@ test('rejects control characters, non-strings and unrelated syntax without coerc
 })
 
 test('bounds input before expanding ranges', () => {
-  const version = '1.2.3+' + 'a'.repeat(250)
+  const version = '1.2.3+'.padEnd(256, 'a')
   assert.equal(semver.satisfies(version, '1.2.3'), true)
   assert.equal(semver.satisfies(version + 'a', '*'), false)
+  for (const op of ['', '=', '^', '>=', '<=', '~>']) {
+    assert.equal(semver.satisfies('1.2.3', op + version), true)
+    assert.equal(semver.validRange(op + version + 'a'), null)
+  }
   assert.equal(semver.validRange('*'.padEnd(4096)), '*')
   assert.equal(semver.validRange('*'.padEnd(4097)), null)
   assert.equal(semver.satisfies('1.2.3', '1 || '.repeat(10000) + '2'), false)
+})
+
+test('bounds total terms across alternatives before wildcard expansion', () => {
+  for (const sep of [' ', ' || ']) {
+    const limit = Array(64).fill('1.x').join(sep)
+    assert.equal(semver.satisfies('1.2.3', limit), true)
+    assert.equal(semver.validRange(limit + sep + '*'), null)
+  }
+  const mixed = Array(32).fill('>=1 <2').join(' || ')
+  assert.equal(semver.satisfies('1.2.3', mixed), true)
+  assert.equal(semver.satisfies('1.2.3', mixed + ' || 2'), false)
+  assert.equal(semver.validRange('||'.repeat(2048)), null)
+  assert.equal(semver.validRange('* '.repeat(2048)), null)
+})
+
+test('handles long prerelease and build identifiers at the version limit', () => {
+  for (const separator of ['-', '+']) {
+    const prefix = '1.2.3' + separator + 'a.'.repeat(124)
+    assert.equal(semver.satisfies(prefix + 'aa', prefix + 'aa'), true)
+    for (const tail of ['', '.a', 'a.', 'a!']) {
+      assert.equal(semver.validRange(prefix + tail), null)
+    }
+  }
 })

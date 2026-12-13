@@ -1,8 +1,16 @@
 import { assert, testFactory, objectContaining } from '../test-utils.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
 import { getDirectives } from '../../main/js/firewall/engine/common.js'
+import { getDeps } from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
+
+test('a hyphen inside build metadata does not mark a stable release as a prerelease', () => {
+  const version = '1.0.0+build-name'
+  const versions = {'2.0.0-rc.1': {version: '2.0.0-rc.1'}, [version]: {version, dependencies: {d: '*'}}}
+  assert.deepEqual(guessDistTags({latest: '2.0.0'}, versions, {}), {latest: version})
+  assert.deepEqual(getDeps({versions}), ['d'])
+})
 
 test('rejects invalid or inconsistent registry version keys before applying rules', async () => {
   for (const key of ['1.2.3', '1.x', '1.2.3\n', '__proto__']) {

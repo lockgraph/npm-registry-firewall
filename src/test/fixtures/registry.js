@@ -6,6 +6,8 @@ import {gzipSync, gunzipSync} from 'node:zlib'
 const packages = {
   d: ['0.1.0'],
   plain: ['1.0.0'],
+  ranges: ['1.0.0'],
+  releases: ['1.0.0-RC.1', '1.0.0-rc.1', '1.0.0+build-name', '2.0.0-beta-1.0.0'],
   oversized: ['1.0.0'],
   eventsource: ['1.1.0', '1.1.1'],
   '@antongolub/git-root': ['1.5.6']
@@ -24,9 +26,11 @@ export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
+      if (advisories === null) return res.end('invalid json')
       return res.end(JSON.stringify(Object.fromEntries(names.map(name => [name, advisories[name]]))))
     }
 
+    if (req.method === 'HEAD' && req.url.startsWith('/d/-/')) return res.end()
     const name = req.url.slice(1)
     const root = /^root[12]$/.test(name)
     const versions = root || /^root[12]-[abc]$/.test(name) ? ['1.0.0'] : packages[name]
@@ -44,7 +48,9 @@ export const createRegistry = async ({advisories = defaultAdvisories} = {}) => {
       packument.time[version] = '2023-01-01'
       packument.versions[version] = {name, version, dist: {tarball}}
     }
-    if (root) {
+    if (name === 'ranges') {
+      packument.versions['1.0.0'].dependencies = {d: '1 || '.repeat(10000) + '2'}
+    } else if (root) {
       packument.versions['1.0.0'].dependencies = Object.fromEntries(['a', 'b', 'c'].map(s => [name + '-' + s, '*']))
     } else if (name.startsWith('root')) {
       packument.versions['1.0.0'].dependencies = {grandchild: '*'}

@@ -102,8 +102,8 @@ Uncontrolled use of new versions may have legal and financial consequences. Ther
 ## Implementation notes
 The proxy intercepts packuments and tarball requests and applies the specified filters to them:
 * [Removes all](https://github.com/lockgraph/npm-registry-firewall/blob/137cf6f1f5a3bd979099c912a3357b2ea6ece402/src/main/js/firewall/packument.js#L57) forbidden entries from packuments.
-* [Returns 404](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L27) if the filtered packument `versions` are empty.
-* [Returns 404](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/firewall/middleware.js#L23) if `registy/pkg-tarball@version.tgz` does not satisfy the policies.
+* Returns 404 for package metadata when filtering removes every version. The `_check` endpoint still reports the policy for each denied version.
+* For tarball GET and HEAD requests, returns 403 for a denied version and 404 for a version missing from the registry metadata.
 * [Passes any other](https://github.com/lockgraph/npm-registry-firewall/blob/master/src/main/js/app.js#L49) requests to the remote registry as is.
 
 ### Presentation
@@ -366,7 +366,7 @@ export function getMetricsDigest(): Record<string, any>
         },
         {
           "policy": "allow",
-          "name": ["@babel/*", "@jest/*", "lodash"] // string[] or "comma,separated,list". * works as .+ in regexp
+          "name": ["@babel/*", "@jest/*", "lodash"] // string[] or "comma,separated,list"
         },
         {
           "policy": "warn",       // `warn` directive works like `allow`, but also logs if someone has requested a tarball matching the rule
@@ -413,7 +413,11 @@ export function getMetricsDigest(): Record<string, any>
 }
 ```
 
-Versions are limited to 256 characters and [ranges](https://github.com/npm/node-semver#ranges) to 4096.
+In string rules for `name` and `org`, each `*` matches one or more characters. Other characters are literal.
+JavaScript configuration can also supply explicit `RegExp` objects. Use trusted patterns with bounded matching time.
+
+Versions are limited to 256 characters and [ranges](https://github.com/npm/node-semver#ranges) to 4096 characters
+and 64 terms across all alternatives. Both ends of a hyphen range count separately. A wildcard counts as one term.
 Use ASCII spaces or tabs between comparators. In `version` and `name@range` rules, each side of `||`
 must contain a range. Use `*` to match all stable versions.
 The proxy returns HTTP 502 if a registry version key is invalid or differs from the entry's version.
@@ -471,6 +475,7 @@ cache: {              // Optional. Defaults to no-cache (null)
 `limit` caps the estimated size of cached values. Keys, JS object overhead and in-flight requests consume additional memory. If a package does not fit, the proxy still serves it and skips prefetching its dependencies.
 
 With caching enabled, `warmup: 1` prefetches direct dependencies, `2` includes their dependencies, and `true` (the default) removes the depth limit. Set `warmup: false` to disable prefetching.
+Warmup reads dependency names only. Version specifications in `dependencies` pass through unchanged.
 
 Metadata requests share cached values and in-flight loads only when the package name, ordered registry list and upstream authorization match. A configured route token takes precedence over client credentials. Audit results are keyed by package and audit endpoint. Cache keys use a SHA-256 digest of the source settings to keep credentials out of keys.
 
@@ -607,8 +612,11 @@ const plugin = ({
 ```
 
 ### `npm-registry-firewall/audit`
-The plugin rejects invalid `vulnerable_versions` ranges before caching the result.
-With a single registry, an invalid range results in HTTP 502.
+The plugin checks `vulnerable_versions` before caching the result and allows at most 256 terms across all
+advisories for one package. With a single registry, invalid or excessive ranges result in HTTP 502.
+Malformed audit JSON also results in HTTP 502 when there is no fallback registry.
+An unknown severity uses the `any` or `*` fallback and cannot override a known severity.
+Parsed ranges are reused for the lifetime of the response object and consume memory outside the cache byte estimate.
 
 Some registries do not provide audit API, that's why the plugin is disabled by default.
 To activate, add a rule:

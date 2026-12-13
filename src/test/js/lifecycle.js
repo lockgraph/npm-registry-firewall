@@ -75,7 +75,7 @@ test('isolates metadata by registry order and audit results by endpoint', async 
   }
 })
 
-test('rejects invalid advisory ranges without caching a clean result', async () => {
+test('rejects invalid or excessive advisory ranges without caching a clean result', async () => {
   const advisories = {eventsource: [{severity: 'critical', vulnerable_versions: 'invalid'}]}
   const {registry, close} = await createRegistry({advisories})
   const rules = [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
@@ -85,12 +85,45 @@ test('rejects invalid advisory ranges without caching a clean result', async () 
   })
   await app.start()
   try {
-    await assert.rejects(get(app, '/r/eventsource'), {statusCode: 502})
-    advisories.eventsource[0].vulnerable_versions = '<1.1.1'
-    assert.deepEqual(Object.keys((await get(app, '/r/eventsource')).versions), ['1.1.1'])
+    const range = Array(64).fill('<1.1.1').join(' || ')
+    const record = vulnerable_versions => ({severity: 'critical', vulnerable_versions})
+    for (const entries of [advisories.eventsource, [record(range + ' || 2')], Array(5).fill(record(range))]) {
+      advisories.eventsource = entries
+      await assert.rejects(get(app, '/r/eventsource'), {statusCode: 502})
+      assert.equal(await size(app), 1) // Only the package metadata.
+    }
+    advisories.eventsource = Array(4).fill(record(range))
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(Object.keys((await get(app, '/r/eventsource')).versions), ['1.1.1'])
+      assert.equal(await size(app), 2)
+    }
   } finally {
     await app.stop()
     await close()
+  }
+})
+
+test('warms and serves cached dependency specs without interpreting them as rules', async ({registry}) => {
+  const warmed = makeDeferred()
+  const filter = ({entry}) => {
+    if (entry.name === 'd') warmed.resolve()
+    return false
+  }
+  const app = createApp({
+    server: {port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: 1,
+    firewall: {'/r': {registry, rules: [{policy: 'deny', filter}]}}
+  })
+  await app.start()
+  try {
+    const read = async () => (await get(app, '/r/ranges')).versions['1.0.0'].dependencies.d
+    const spec = await read()
+    assert.ok(spec.length > 4096)
+    await warmed.promise
+    assert.equal(await read(), spec)
+    assert.equal(await size(app), 2)
+    assert.equal((await get(app, '/healthcheck')).status, 'OK')
+  } finally {
+    await app.stop()
   }
 })
 

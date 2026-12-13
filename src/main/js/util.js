@@ -25,28 +25,19 @@ export const isArray = Array.isArray
 
 export const asArray = v => isArray(v) ? v : [v]
 
-export const asRegExp = v => v instanceof RegExp
-  ? v
-  : new RegExp(`^${v.replace(/\*/g, '.+')}$`, 'i')
-
 export const normalizePath = (url) =>
   (url + '/')
     .replace(/\/+/g, '/')
     .replace(':/', '://')
     .slice(0, -1)
 
-export const asStrOrRegexpArray = (v) => v
-  ? asArray(v)
-    .map(_v => typeof _v === 'string'
-      ? splitStr(_v)
-      : _v instanceof RegExp ? _v : null
-    )
-    .filter(_ => _)
-    .flat()
+export const asStrOrRegexpArray = (v, normalize = s => s.toLowerCase()) => v
+  ? asArray(v).flatMap(item => {
+    if (item instanceof RegExp) return item
+    if (typeof item !== 'string') return []
+    return item.split(',').map(s => normalize(s.trim()))
+  })
   : null
-
-export const splitStr = v =>
-  v.split(',').map(s => s.toLowerCase().trim()) // split(/\s*,\s*/) seems unsafe
 
 export const mapValuesAsync = async (obj, cb) =>
   (await Promise.all(Object.entries(obj).map(async ([k, v]) => ({
