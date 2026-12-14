@@ -1,11 +1,29 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
 import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
-import {getDirectives} from '../../main/js/firewall/engine/common.js'
+import {getBoundContext, getDirectives} from '../../main/js/firewall/engine/common.js'
 
 const test = testFactory('cache', import.meta, () => {
   const cache = createCache({ttl: 1000, evictionTimeout: 200})
   return {cache, close: () => clearInterval(cache.timer)}
+})
+
+test('reuses only configured credentials and respects token and registry changes', () => {
+  const cacheScope = createCacheScope()
+  const registry = ['https://a', 'https://b']
+  const key = (token, authorization) => getBoundContext({cacheScope}, {
+    name: 'd', registry, token, req: {headers: {authorization}, base: '/r'}
+  }, []).packumentPrefix
+  const fixed = key('fixed')
+  assert.equal(key('fixed', 'Bearer ignored'), fixed)
+  assert.equal(key(undefined, 'Bearer fixed'), fixed)
+  assert.notEqual(key(undefined, 'Bearer client'), fixed)
+  assert.ok(!JSON.stringify([...cacheScope.prefixes]).includes('client'))
+  assert.notEqual(key('rotated'), fixed)
+  registry.reverse()
+  assert.notEqual(key('fixed'), fixed)
+  cacheScope.stop()
+  assert.equal(cacheScope.prefixes.size, 0)
 })
 
 test('bounds semver caches independently and clears them on stop', async () => {

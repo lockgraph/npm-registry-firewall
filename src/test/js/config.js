@@ -21,13 +21,20 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   assert.equal(options().packumentMaxBytes, 0)
   assert.equal(options().packumentMaxDecodedBytes, 0)
   assert.equal(options().inflateConcurrency, 0)
+  assert.equal(options().backgroundConcurrency, 0)
   for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {prefetchConcurrency: -1},
-    {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1},
+    {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1}, {backgroundConcurrency: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
     {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5},
     {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},
     {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}, {bulkMaxBytes: -1}, {bulkMaxBytes: 1.5}]) {
     assert.throws(() => options(invalid), /performance/)
+  }
+})
+
+test('requires a valid snapshot timer interval', () => {
+  for (const metricsInterval of [0, -1, 0.1, 2 ** 31, '1000']) {
+    assert.throws(() => loadConfig({server: {metricsInterval}, firewall: {}}), /metricsInterval/)
   }
 })
 

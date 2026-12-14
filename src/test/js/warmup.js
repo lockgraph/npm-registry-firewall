@@ -8,6 +8,30 @@ import {firewall} from '../../main/js/firewall/middleware.js'
 
 const test = testFactory('warmup', import.meta)
 
+test('shares background slots, skips cancelled waiters and releases slots on failure and stop', async () => {
+  const queue = createWarmupQueue(2, 4, 1)
+  const round = {pending: new Set()}
+  const gate = makeDeferred(), entered = makeDeferred()
+  const first = queue.run({}, () => gate.promise)
+  const skipped = queue.run({round}, () => assert.fail('cancelled job'))
+  queue.add({}, 'next', () => entered.resolve())
+  assert.deepEqual(queue.stats().background, {active: 1, waiting: 2, limit: 1})
+  for (const cancel of round.pending) cancel()
+  await skipped
+  assert.equal(queue.stats().background.waiting, 1)
+  gate.reject(Error('failed'))
+  await assert.rejects(first, /failed/)
+  await entered.promise
+  const last = makeDeferred()
+  const running = queue.run({}, () => last.promise)
+  const stopped = queue.run({}, () => assert.fail('stopped job'))
+  queue.stop()
+  await stopped
+  last.resolve()
+  await running
+  assert.deepEqual(queue.stats().background, {active: 0, waiting: 0, limit: 1})
+})
+
 // Drain each generation explicitly so the tests need no timers or network timing assumptions.
 const walk = async (graph, options, evict = false) => {
   const {registry, close} = await createRegistry({graph})

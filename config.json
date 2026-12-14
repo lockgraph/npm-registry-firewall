@@ -3,6 +3,7 @@
     "host": "localhost",
     "port": 3000,
     "maxConnections": 2048,
+    "metricsInterval": 1000,
     "secure": {
       "cert": "ssl/cert.pem",
       "key": "ssl/key.pem"
@@ -29,6 +30,7 @@
     "auditBatchSize": 128,
     "auditBatchDelay": 5,
     "auditQueueSize": 1024,
+    "backgroundConcurrency": 0,
     "warmupConcurrency": 4,
     "prefetchConcurrency": 4,
     "prefetchQueueSize": 128

@@ -168,6 +168,12 @@ Each app defaults to four active dependency prefetches and 128 waiting. Tune
 independently. Duplicate keys share a slot.
 A full queue skips additional work. Client requests bypass the queue.
 
+If registry requests queue up during warmup, try `"performance": {"backgroundConcurrency": 2}`
+with a four-socket pool. This limits startup, refresh and dependency prefetch to two packages
+in total across all routes. A package can trigger several upstream requests, so the limit cannot
+guarantee a free socket. Compare client p99 and warmup duration before changing the limit.
+Lower limits can cause a pass to reach its timeout.
+
 ### File storage
 
 Set `cache.dir` to keep registry metadata and audit responses across restarts. Leave it out for
@@ -253,12 +259,28 @@ external storage and its credentials accordingly.
 
 ```sh
 curl -sS http://127.0.0.1:8080/healthcheck
+curl -sS http://127.0.0.1:8080/metrics/snapshot
 curl -sS http://127.0.0.1:8080/metrics
 ```
 
 The health endpoint returns `{"status":"OK"}` while the server is responding. Use a package check to
-verify upstream connectivity. Both paths are relative to `server.base`. Restrict access to operational
-endpoints when sharing the proxy.
+verify upstream connectivity. All paths are relative to `server.base`. Restrict access to operational
+endpoints, including the entire metrics subtree, when sharing the proxy.
+
+Poll `GET /metrics/snapshot` for dashboards. The app builds one JSON buffer at startup and every
+`server.metricsInterval` milliseconds (default 1000). Reads skip collection, request logging and
+response counters. Check `timestamp` (Unix milliseconds) against `intervalMs` for freshness.
+A failed collection leaves the last good snapshot available. Until the first successful collection
+the endpoint returns HTTP 503.
+
+| Snapshot field | Meaning |
+| --- | --- |
+| `ready` | Startup readiness at collection time. Use the live readiness endpoint for routing. |
+| `responses`, `errors` | Responses and HTTP 5xx responses since this app started. Divide changes by elapsed seconds to get rates. |
+| `cache` | Cumulative source lookups (`hits`, `misses`) and reused responses or decision tables (`viewHits`). `inFlight` counts current shared work keys outside startup and refresh. |
+| `pools.http`, `pools.https` | Active and idle sockets and queued requests across origins. `maxSockets` is per origin. `maxTotalSockets` and `maxPending` apply per pool. Unbounded or unknown limits are `null`. A supplied agent appears under `pools.external`. |
+| `queues` | Background packages running and waiting, prefetch workers and backlog, audit batches running and names queued, and decompression jobs and queued bytes (`inflate` is `null` when disabled). |
+| `metrics` | The fields below, with timing samples local to this app. CPU and memory are process-wide. |
 
 | Metric | Meaning |
 | --- | --- |
@@ -269,7 +291,8 @@ endpoints when sharing the proxy.
 | `memory-usage-rss`, `memory-usage-heap-used` | Process memory in bytes |
 | `cpu-usage-user`, `cpu-usage-system` | Cumulative process CPU time in microseconds |
 
-Timing series keep up to 1,024 recent observations per process and report p50, p75, p95 and p99.
+Timing series appear after the first sample and report p50, p75, p95 and p99 over the last
+1,024 observations. The live `GET /metrics` endpoint keeps its flat format and process-wide timings.
 In JavaScript use `getPercentiles('response-time', [0.5, 0.95, 0.99])` or `getMetricsDigest()`.
 
 ### Log context

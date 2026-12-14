@@ -23,7 +23,7 @@ const lists = (packages, firewall) => {
   return result
 }
 
-export const createStartup = ({firewall, warmup, refresh, performance}, ranking) => {
+export const createStartup = ({firewall, warmup, refresh, performance}, ranking, queue) => {
   const startup = typeof warmup === 'object'
   if (!startup && !refresh) return
   const {packages = {}, blocking = false, timeout = 30_000, popular = 0} = startup ? warmup : {}
@@ -59,23 +59,25 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking)
     log(ctx, 'debug', scope, 'started')
     const source = periodicRun ? periodic : initial
     const pending = targets(ctx, source)
+    const warm = async (ctx, {route, name}) => {
+      try {
+        const bound = await getBoundContext(ctx, {...route, name})
+        if (round.cancelled) return
+        const hooks = warmupPipeline(ctx, bound.pipeline, bound)
+        try {
+          if (ctx.cacheScope.caches.packument) await loadPackument(ctx, bound, true)
+        } finally {
+          await hooks
+        }
+      } catch (error) {
+        if (!round.cancelled) log(ctx, 'warn', scope, 'failed', name, error?.message || String(error))
+      }
+    }
     const worker = async () => {
       while (!round.cancelled) {
         const {value: job} = await pending.next()
         if (!job || round.cancelled) return
-        const {route, name} = job
-        try {
-          const bound = await getBoundContext(ctx, {...route, name})
-          if (round.cancelled) return
-          const hooks = warmupPipeline(ctx, bound.pipeline, bound)
-          try {
-            if (ctx.cacheScope.caches.packument) await loadPackument(ctx, bound, true)
-          } finally {
-            await hooks
-          }
-        } catch (error) {
-          if (!round.cancelled) log(ctx, 'warn', scope, 'failed', name, error?.message || String(error))
-        }
+        await queue.run(ctx, warm, job)
       }
     }
     return new Promise(resolve => {

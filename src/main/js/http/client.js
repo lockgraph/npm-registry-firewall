@@ -1,5 +1,6 @@
 import http from 'node:http'
 import https from 'node:https'
+import {performance} from 'node:perf_hooks'
 import { pipeline } from 'node:stream'
 import { Buffer } from 'node:buffer'
 
@@ -46,7 +47,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   }
   log(ctx, 'debug', 'HTTP >', method, url)
 
-  const s = Date.now()
+  const s = performance.now()
   const abort = () => req.destroy()
   checkCapacity(agent)
   const {promise, resolve, reject} = makeDeferred()
@@ -54,8 +55,8 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     if (streamTo) streamTo.removeListener('close', abort)
     res.req = req
     req.res = res
-    res._latency = Date.now() - s
-    pushMetric('http-time', res._latency)
+    res._latency = Math.round((performance.now() - s) * 1000) / 1000
+    pushMetric('http-time', res._latency, ctx)
     log(ctx, 'debug', 'HTTP < latency', `${res._latency}ms`, method, url)
 
     const statusCode = res.statusCode

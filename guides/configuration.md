@@ -45,7 +45,8 @@ route URL used in rewritten tarball links, including the path, e.g. `https://pac
 | `secure` | — | TLS key and certificate file paths |
 | `healthcheck` | `/healthcheck` | Health endpoint path |
 | `ready` | `/ready` with a warmup object, otherwise disabled | Startup readiness endpoint |
-| `metrics` | `/metrics` | Metrics endpoint path |
+| `metrics` | `/metrics` | Live metrics path. Append `/snapshot` for the [cached digest](operations.md#health-metrics-and-logs). |
+| `metricsInterval` | `1000` ms | Snapshot refresh period in whole milliseconds, from 1 to 2147483647. Setting `metrics` to `null` disables both endpoints and the timer. |
 | `keepAliveTimeout` | `61000` ms | Node HTTP keep-alive timeout |
 | `headersTimeout` | `62000` ms | Node HTTP headers timeout |
 | `requestTimeout` | `30000` ms | Request deadline. Set to `0` to disable the timer. |
@@ -130,6 +131,7 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 | `auditBatchSize` | 128 | Package names per advisory request. A full batch is ready immediately. |
 | `auditBatchDelay` | 5 | Milliseconds to collect names for one registry. Zero sends each lookup separately. |
 | `auditQueueSize` | 1024 | Names waiting for a batch or a slot. New lookups at capacity fail with HTTP 503. |
+| `backgroundConcurrency` | 0 | Maximum packages being processed across warmup, refresh and dependency prefetch combined. Zero keeps their independent limits. |
 | `warmupConcurrency` | 4 | Concurrent packages per startup or refresh pass. |
 | `prefetchConcurrency` | 4 | Active dependency prefetches across all routes. |
 | `prefetchQueueSize` | 128 | Additional dependency prefetches waiting for a slot. |

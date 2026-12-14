@@ -41,6 +41,8 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
   const waiting = new Set()
   let active = 0, bytes = 0, stopped = false
   return {
+    stats: () => ({active, queued: waiting.size, queuedBytes: bytes, concurrency: inflateConcurrency,
+      capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
     async run(ctx, buffer) {
       if (stopped) throw httpError(SERVICE_UNAVAILABLE)
       if (active < inflateConcurrency) active++

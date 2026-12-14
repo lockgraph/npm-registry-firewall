@@ -8,15 +8,16 @@ import {createSemverCache} from './semver.js'
 // Registry order determines fallback priority. Keep credentials out of storage keys.
 export const cachePrefix = (kind, registry, authorization) => prefixFor({}, kind, registry, authorization)
 
-export const prefixFor = (ctx, kind, registry, authorization) => {
+export const prefixFor = (ctx, kind, registry, authorization, fixedToken = false) => {
   // Only memoize configured sources. Never retain client credentials here.
   const sources = asArray(registry)
-  const prefixes = authorization == null && ctx.cacheScope?.prefixes
+  const prefixes = (authorization == null || fixedToken) && ctx.cacheScope?.prefixes
   const key = prefixes && (sources.length === 1 ? kind + ':' + sources[0] : JSON.stringify([kind, sources]))
-  if (key && prefixes.has(key)) return prefixes.get(key)
+  const saved = key && prefixes.get(key)
+  if (saved && saved.authorization === authorization) return saved.prefix
   const source = JSON.stringify([kind, sources, authorization])
   const prefix = `${kind}:${createHash('sha256').update(source).digest('hex')}:`
-  if (key) prefixes.set(key, prefix)
+  if (key) prefixes.set(key, {authorization, prefix})
   return prefix
 }
 
@@ -150,6 +151,10 @@ export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async sco
   if (!round?.refresh) {
     const hit = custom ? await invoke(ctx, readCustom, cache, name)
       : file ? await cache.read(ctx, name) : cache.get(name)
+    if (ctx.telemetry && cache !== voidCache) {
+      if (hit != null) ctx.telemetry.hits++
+      else ctx.telemetry.misses++
+    }
     if (hit != null) return hit
   }
 

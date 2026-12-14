@@ -16,6 +16,38 @@ const create = (registry, opts) => createApp({
 const get = (app, path, authorization) => request({url: `http://127.0.0.1:${app.server.address().port}${path}`, authorization})
 const names = cache => [...cache.store.keys()].map(key => key.split(':').pop()).sort()
 
+test('shares the background limit across startup and prefetch without blocking clients', async ({registry}) => {
+  const entered = makeDeferred(), gate = makeDeferred()
+  const observe = () => false
+  observe.warmup = ({name}) => {
+    if (name === 'd') {
+      entered.resolve()
+      return gate.promise
+    }
+  }
+  const app = create(registry, {
+    server: {port: 0, metricsInterval: 10}, performance: {backgroundConcurrency: 1},
+    firewall: {'/r': {registry, rules: [{plugin: [[observe, {}]]}]}},
+    warmup: {packages: ['d']}, prefetch: {depth: 1, limit: 2}
+  })
+  try {
+    await app.start()
+    await entered.promise
+    assert.equal((await get(app, '/r/root1')).statusCode, 200)
+    await sleep(30)
+    const {ready, queues} = JSON.parse((await get(app, '/metrics/snapshot')).body)
+    assert.equal(ready, false)
+    assert.deepEqual(queues.background, {active: 1, waiting: 2, limit: 1})
+    assert.equal(queues.prefetch.workers, 2)
+    gate.resolve()
+    for (let i = 0; i < 100 && app.cache.size() < 4; i++) await sleep(5)
+    assert.deepEqual(names(app.cache), ['d', 'root1', 'root1-a', 'root1-b'])
+  } finally {
+    gate.resolve()
+    await app.stop()
+  }
+})
+
 test('warms only the specified route and rechecks policy on a hit', async ({registry}) => {
   const rules = [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
   const app = create(registry, {
