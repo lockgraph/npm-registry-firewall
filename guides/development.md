@@ -81,13 +81,20 @@ The semver parser reuses up to 256 valid versions and 64 rule ranges per app by 
 
 The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
 
-Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
+Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
+
+Use `--rounds=6` to repeat the measured load in one proxy process after a single warmup.
+Each round runs `--requests` requests and emits one JSON line. The proxy stops only before
+the last memory reading (`stopped: true`). `peakMB` is the high-water mark since process start.
+The benchmark runs GC before and after each idle interval. Set `--idle` in milliseconds.
+It defaults to 1000 with multiple rounds or `--memory`, otherwise zero.
 
 Use `--config=path.json` to read only the [performance settings](configuration.md#performance)
 from a JSON config. The driver always uses its own loopback registry and ports.
 
 ```sh
 npm run bench:local -- --core --mixed --packages=64 --versions=512 --bytes=256 --requests=2048 --concurrency=16 --config=config.json
+npm run bench:local -- --core --memory --mixed --packages=64 --bytes=256 --requests=1024 --rounds=6 --idle=350 --config=config.json
 npm run bench:local -- --core --prefetch --packages=50 --dependencies=20
 npm run bench:local -- --core --audit --cold --memory --requests=4096 --config=config.json
 npm run bench:local -- --core --memory --payload=8192 --requests=8192

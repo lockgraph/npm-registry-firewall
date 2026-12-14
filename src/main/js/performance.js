@@ -3,6 +3,9 @@ export const defaults = Object.freeze({
   rangeCacheSize: 64,
   inflateMaxChunkBytes: 256 * 1024,
   inflateRatio: 16,
+  inflateConcurrency: 0,
+  inflateQueueSize: 128,
+  inflateQueueBytes: 16 * 1024 * 1024,
   proxyBufferBytes: 16 * 1024,
   bulkConcurrency: 32,
   auditConcurrency: 10,
@@ -14,7 +17,8 @@ export const defaults = Object.freeze({
   prefetchQueueSize: 128
 })
 
-const allowZero = ['versionCacheSize', 'rangeCacheSize', 'inflateMaxChunkBytes', 'proxyBufferBytes', 'auditBatchDelay']
+const allowZero = ['versionCacheSize', 'rangeCacheSize', 'inflateMaxChunkBytes', 'proxyBufferBytes',
+  'inflateConcurrency', 'inflateQueueSize', 'inflateQueueBytes', 'auditBatchDelay']
 
 export const performanceOptions = options => {
   if (options === undefined) return defaults

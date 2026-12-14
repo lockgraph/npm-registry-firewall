@@ -13,7 +13,7 @@ import {gunzip} from '../../zip.js'
 const readPackument = async (ctx, buffer, name, encoding) => {
   if (!encoding || encoding === 'identity') return JSON.parse(buffer.toString('utf8'))
   const text = await shareInFlight(ctx, buffer, async () => {
-    const data = await time(ctx, gunzip, `unzip packument ${name}`, buffer)
+    const data = await time(ctx, ctx.inflater?.run || gunzip, `unzip packument ${name}`, buffer)
     return data.toString('utf8')
   })
   return JSON.parse(text)

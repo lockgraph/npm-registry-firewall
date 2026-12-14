@@ -32,6 +32,7 @@ Each request processes up to 32 package evaluations at a time by default (`perfo
 | Tarball links point to the wrong host | Check `server.entrypoint` and the route's `entrypoint`. The latter must include the public route path. |
 | Audit checks return `502` | Check the registry's bulk advisory response and [range limits](policies.md#npm-audit-rules). |
 | Audit checks return `503` | Check registry latency, the [audit queue](configuration.md#performance) and [connection pool limits](configuration.md#connection-pools). |
+| Compressed metadata returns `503` | If `performance.inflateConcurrency` is enabled, check the [waiting job and byte limits](configuration.md#performance). |
 
 ## Cache and warmup
 
