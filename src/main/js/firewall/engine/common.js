@@ -24,11 +24,13 @@ const publicUrl = (ctx, base) => {
   return url
 }
 
-export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.rules)) => {
-  const {name, version, rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}} = opts
+export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.rules), shared) => {
+  const {name, version} = opts
+  const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
+  if (shared) return {...shared, name, version, org}
+  const {rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}} = opts
   if (!pipeline) return getPipeline(rules, plugins).then(steps => getBoundContext(ctx, opts, steps))
   const {logExtra} = ctx
-  const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
   const authorization = getAuth(token, req.headers['authorization'])
   const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization)
   const entrypoint = _entrypoint || publicUrl(ctx, req.base)

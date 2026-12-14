@@ -35,17 +35,51 @@ export const loadPackument = (ctx, {registry, authorization, packumentPrefix, na
     return {buffer, headers}
   })
 
-// Only standard, time-independent rules can share a response or decisions.
-const pattern = v => v instanceof RegExp ? [v.source, v.flags] : v
+// Rules can change in place. Keep one value snapshot per pipeline, never client credentials.
+const snapshots = new WeakMap()
+const copy = items => Array.isArray(items)
+  ? items.map(v => v instanceof RegExp ? [v.source, v.flags] : v)
+  : items
+const snapshot = ([, opts]) => ({
+  policy: opts.policy, cond: opts.cond, version: opts.version,
+  name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
+  username: copy(opts.username), dateRange: copy(opts.dateRange)
+})
+
+const same = (value, saved) => {
+  if (value === saved) return true
+  if (!Array.isArray(value) || !Array.isArray(saved) || value.length !== saved.length) return false
+  for (let i = 0; i < value.length; i++) {
+    const v = value[i], s = saved[i]
+    if (v instanceof RegExp) {
+      if (!Array.isArray(s) || v.source !== s[0] || v.flags !== s[1]) return false
+    } else if (v !== s) return false
+  }
+  return true
+}
+
+const matches = (a, b) => a.policy === b.policy && a.cond === b.cond && a.version === b.version &&
+  same(a.name, b.name) && same(a.org, b.org) && same(a.license, b.license) &&
+  same(a.username, b.username) && same(a.dateRange, b.dateRange)
+
 const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
-  const policies = []
-  for (const [plugin, opts] of pipeline) {
+  let saved = snapshots.get(pipeline)
+  if (saved?.rules.length !== pipeline.length) saved = undefined
+  for (let i = 0; i < pipeline.length; i++) {
+    const [plugin, opts] = pipeline[i]
     if (plugin !== stdPlugin || opts.filter || opts.age) return
-    const {policy, cond, name, org, version, license, username, dateRange} = opts
-    policies.push([policy, cond, name?.map(pattern), org?.map(pattern), version, license, username, dateRange])
+    if (saved && !matches(opts, saved.rules[i])) saved = undefined
+  }
+  if (!saved) {
+    const rules = pipeline.map(snapshot)
+    // JSON would collapse invalid dates and infinite bounds to null.
+    if (rules.some(r => r.dateRange && !r.dateRange.every(Number.isFinite))) return
+    const id = createHash('sha256').update(JSON.stringify(rules)).digest('hex')
+    saved = {rules, id}
+    snapshots.set(pipeline, saved)
   }
   // Version checks never render URLs. The source key already scopes credentials and registries.
-  return JSON.stringify(base === undefined ? policies : [base, entrypoint, depsLimit, policies])
+  return base === undefined ? saved.id : JSON.stringify([base, entrypoint, depsLimit, saved.id])
 }
 
 // A synchronous batch shares the policy key. Source keys still include the registry and credentials.

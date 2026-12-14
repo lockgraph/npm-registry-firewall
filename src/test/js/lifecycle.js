@@ -377,6 +377,64 @@ test('shares static checks across versions until policy, credentials or source c
   }
 })
 
+test('tracks in-place rule edits for cached metadata and version checks', async ({registry}) => {
+  const rules = [{policy: 'deny', name: ['ei', /EVENTSOURCE/], version: '1.1.0', dateRange: ['2022-01-01', '2024-01-01']}]
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {'/r': {registry, rules}}
+  })
+  await app.start()
+  try {
+    const rule = app.config.firewall[0].rules[0]
+    const verify = async denied => {
+      const {versions} = await get(app, '/r/eventsource')
+      assert.deepEqual(Object.keys(versions), denied ? ['1.1.1'] : ['1.1.0', '1.1.1'])
+      assert.deepEqual(await get(app, '/r/_check/eventsource/1.1.0'), denied ? {'eventsource@1.1.0': 'deny'} : {})
+    }
+    await verify(false)
+    const [entry] = app.cache.store.values()
+    assert.ok(entry.view && entry.policy)
+    rule.name[0] = /e/i
+    await verify(true)
+    rule.name[0] = 'ei'
+    await verify(false)
+    rule.name[1] = /EVENTSOURCE/i
+    await verify(true)
+    rule.dateRange[1] = Date.parse('2022-12-31')
+    await verify(false)
+    app.cache.del(entry.key)
+    rule.dateRange[1] = Infinity
+    await verify(true)
+    rule.dateRange[1] = NaN
+    await verify(false)
+  } finally {
+    await app.stop()
+  }
+})
+
+test('isolates bulk credentials and resolves the scope of each package', async ({registry}) => {
+  const rules = [{policy: 'deny', org: 'antongolub'}]
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {'/private': {registry, rules, token: 'private-token'}, '/public': {registry, rules}}
+  })
+  await app.start()
+  try {
+    const body = JSON.stringify(['d@0.1.0', '@antongolub/git-root@1.5.6', 'root1-a@1.0.0'])
+    for (const route of ['/private', '/public']) {
+      const url = 'http://127.0.0.1:' + app.server.address().port + route + '/_check/bulk'
+      const res = await request({url, method: 'POST', body, authorization: 'Bearer private-token'})
+      assert.deepEqual(JSON.parse(res.body), {'@antongolub/git-root@1.5.6': 'deny'})
+    }
+    assert.equal(app.cache.size(), 6)
+    assert.equal((await get(app, '/private/root1-a')).description, 'Private')
+    assert.equal((await get(app, '/public/root1-a')).description, 'root1-a')
+    assert.equal(app.cache.size(), 6)
+  } finally {
+    await app.stop()
+  }
+})
+
 test('never reuses decisions for filters, plugins, audit or age rules', async ({registry}) => {
   let checks = 0
   const filter = () => ++checks === 2
