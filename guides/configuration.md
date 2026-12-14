@@ -116,6 +116,8 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 | --- | ---: | --- |
 | `versionCacheSize` | 256 | Parsed versions. Clears at capacity on the next miss. Zero disables reuse. |
 | `rangeCacheSize` | 64 | Parsed rule ranges. Evicts the oldest entry first. Zero disables reuse. |
+| `packumentMaxBytes` | 0 | Maximum registry response body in bytes before decoding package metadata. Zero disables the limit. |
+| `packumentMaxDecodedBytes` | 0 | Maximum package metadata JSON in bytes after decompression. Zero disables the limit. |
 | `inflateMaxChunkBytes` | 262144 | Maximum requested output chunk for native gunzip. Zero uses the native default. |
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this many bytes. Zero streams all nonempty bodies. |
 | `inflateRatio` | 16 | Multiply compressed bytes by this value to estimate the output chunk size. |
@@ -142,12 +144,20 @@ at the cost of throughput. Both queue limits apply only when concurrency is posi
 Concurrent reads sharing one compressed buffer use one slot. Requests, warmup and refresh
 share the app's slots. If neither a slot nor queue space is available, the proxy returns
 HTTP 503. On stop, waiting jobs are cancelled and active calls can finish.
-These limits do not cap a single decompressed body or total process memory.
 
-Audit batches share the queue across client requests, warmup and refresh. Each batch holds
+Set both packument limits to bound individual metadata responses. For example, use
+`{"performance":{"packumentMaxBytes":8388608,"packumentMaxDecodedBytes":67108864}}`
+for 8 MiB on the wire and 64 MiB after decompression. Plain JSON must fit both limits.
+An oversized response returns HTTP 502 and is not added to the cache. Existing cache entries
+are checked when read. Tarball downloads and pass-through routes are unaffected.
+
+Native gunzip enforces the decoded limit during decompression. A custom codec allocates its
+own output before the proxy can check its size. These limits do not cap total process memory.
+
+Client and background audit batches share the queue limits but use separate registry requests. Each batch holds
 at most the smaller of `auditBatchSize` and `auditQueueSize`. Once dispatched, it occupies
-one concurrency slot and leaves the queue. Stopping an app cancels waiting batches and
-lets dispatched requests finish. A restart gets a fresh queue.
+one concurrency slot and leaves the queue. Stopping an app cancels waiting batches and active
+startup or refresh requests. Dispatched client batches can finish. A restart gets a fresh queue.
 
 Shorter delays reduce the wait on cache misses and can increase requests to the registry.
 Compare both with the [cold audit benchmark](development.md#local-http-benchmark).

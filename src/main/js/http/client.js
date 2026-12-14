@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer'
 
 import { gzip, gunzip } from '../zip.js'
 import { makeDeferred, normalizePath, dropNullEntries, time } from '../util.js'
-import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT } from './error.js'
+import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, BAD_GATEWAY } from './error.js'
 import { agentFor, checkCapacity } from './agent.js'
 import { log } from '../logger.js'
 import { pushMetric } from '../metric.js'
@@ -17,8 +17,10 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
   const isSecure = protocol === 'https:'
   const lib = isSecure ? https : http
-  const agent = agentFor(ctx, isSecure)
   const _body = body && (_gzip ? await gzip(ctx, Buffer.from(body)) : Buffer.from(body))
+  const {round} = ctx
+  if (round?.cancelled) throw httpError(REQUEST_TIMEOUT)
+  const agent = agentFor(ctx, isSecure)
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
   const acceptEncoding = _gzip ? 'gzip' : '*'
   const contentLength = !contentEncoding && body ? '' + Buffer.byteLength(_body) + '' : undefined
@@ -75,7 +77,9 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     }
 
     if (statusCode < OK || statusCode >= MULTIPLE_CHOICES) {
-      if (!pipe) res.resume()
+      // An unfinished error body would outlive the warmup operation and hold its socket.
+      if (round && !pipe && !res.complete) res.destroy()
+      else if (!pipe) res.resume()
       return reject(httpError(statusCode, {url, method}))
     }
 
@@ -93,9 +97,25 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     }
 
     const data = []
-
+    const {maxBytes, maxDecodedBytes} = opts
+    const encoding = res.headers['content-encoding']
+    const limit = maxDecodedBytes && (!encoding || encoding === 'identity')
+      ? Math.min(maxBytes || Infinity, maxDecodedBytes) : maxBytes
     res.on('error', () => reject(httpError(statusCode, {url, method})))
-    res.on('data', chunk => data.push(chunk))
+    if (limit) {
+      let size = 0
+      const overflow = () => {
+        data.length = 0
+        reject(httpError(BAD_GATEWAY))
+        res.destroy()
+      }
+      if (Number(res.headers['content-length']) > limit) return overflow()
+      res.on('data', chunk => {
+        size += chunk.length
+        if (size > limit) return overflow()
+        data.push(chunk)
+      })
+    } else res.on('data', chunk => data.push(chunk))
     res.on('end', async () => {
       try {
         res._buffer = data.length === 1 ? data[0] : Buffer.concat(data)
@@ -126,9 +146,18 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   })
 
   if (streamTo) streamTo.once('close', abort)
-
   if (pipe) pipe.req.on('error', reject).pipe(req)
   else req.end(_body || undefined)
 
+  if (round) {
+    // A queued request may not emit an error until the agent assigns a socket.
+    const cancel = () => {
+      reject(httpError(REQUEST_TIMEOUT))
+      if (!req.res?.complete) req.destroy()
+    }
+    round.pending.add(cancel)
+    // Bun can emit request 'close' before the response body has finished.
+    return promise.finally(() => round.pending.delete(cancel))
+  }
   return promise
 }

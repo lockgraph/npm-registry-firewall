@@ -44,7 +44,7 @@ const warmupPlugin = async (ctx, plugin, opts, options) => {
     if (plugin === auditPlugin) await warmAudit(ctx, args)
     else await invoke(ctx, () => plugin.warmup(args))
   } catch (e) {
-    log(ctx, 'error', `Error in plugin ${plugin.name} warmup`, e?.message || String(e))
+    if (!ctx.round?.cancelled) log(ctx, 'error', `Error in plugin ${plugin.name} warmup`, e?.message || String(e))
   }
 }
 

@@ -7,33 +7,54 @@ import {log} from '../../logger.js'
 import {asArray, tryQueue, time, jsonBuffer, dropNullEntries} from '../../util.js'
 import {shareInFlight, cached} from '../../cache.js'
 import {semver} from '../../semver.js'
-import {gunzip} from '../../zip.js'
+import {inflatePackument} from '../../zip.js'
 
 // Each extension gets its own parsed object, even when decompression is shared.
 const readPackument = async (ctx, buffer, name, encoding) => {
-  if (!encoding || encoding === 'identity') return JSON.parse(buffer.toString('utf8'))
+  // Cached entries may have been written under different limits.
+  const limits = ctx.config?.performance
+  if (limits?.packumentMaxBytes && buffer.length > limits.packumentMaxBytes) throw httpError(BAD_GATEWAY)
+  const max = limits?.packumentMaxDecodedBytes
+  if (!encoding || encoding === 'identity') {
+    if (max && buffer.length > max) throw httpError(BAD_GATEWAY)
+    return JSON.parse(buffer.toString('utf8'))
+  }
   const text = await shareInFlight(ctx, buffer, async () => {
-    const data = await time(ctx, ctx.inflater?.run || gunzip, `unzip packument ${name}`, buffer)
+    let data
+    try {
+      data = await time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer)
+    } catch (error) {
+      if (error.code === 'ERR_BUFFER_TOO_LARGE') throw httpError(BAD_GATEWAY)
+      throw error
+    }
+    if (max && data.length > max) throw httpError(BAD_GATEWAY)
     return data.toString('utf8')
   })
   return JSON.parse(text)
 }
 
-export const loadPackument = (ctx, {registry, authorization, packumentPrefix, name}, validate = false) =>
-  cached(ctx, packumentPrefix + name, async () => {
+export const loadPackument = async (ctx, {registry, authorization, packumentPrefix, name}, validate = false) => {
+  let source
+  const raw = await cached(ctx, packumentPrefix + name, async () => {
+    const limits = ctx.config?.performance
     const args = asArray(registry).map(r => [ctx, {
       url: `${r}/${name}`,
       authorization,
+      maxBytes: limits?.packumentMaxBytes,
+      maxDecodedBytes: limits?.packumentMaxDecodedBytes,
       gzip: true,
       skipUnzip: true
     }])
     const {buffer, headers} = await tryQueue(sendRequest, ...args)
-    if (validate) {
-      const pkg = await readPackument(ctx, buffer, name, headers['content-encoding'])
-      if (pkg.name !== name || !pkg.versions || !pkg.time || !pkg['dist-tags']) throw Error('Invalid packument')
+    // Check decoded size before admission. Only the loader reuses this parsed object.
+    if (validate || limits?.packumentMaxDecodedBytes) {
+      source = await readPackument(ctx, buffer, name, headers['content-encoding'])
+      if (validate && (source.name !== name || !source.versions || !source.time || !source['dist-tags'])) throw Error('Invalid packument')
     }
     return {buffer, headers}
   })
+  return {raw, source}
+}
 
 // Rules can change in place. Keep one value snapshot per pipeline, never client credentials.
 const snapshots = new WeakMap()
@@ -101,19 +122,19 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}
   const hit = id && views?.get(key, id, slot)
   if (hit) return report(hit)
   const load = async () => {
-    const raw = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, raw, depsLimit, slot)
+    const {raw, source} = await loadPackument(ctx, boundContext)
+    const result = await prepare(ctx, boundContext, raw, depsLimit, slot, source)
     if (id && (check || result.body)) views?.set(key, raw, id, result, slot)
     return result
   }
   return (id ? shareInFlight(ctx, id + key, load) : load()).then(report)
 }
 
-const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
+const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh) => {
   const {buffer, headers} = raw
   const {registry, entrypoint, name} = boundContext
   const read = async () => {
-    const source = await readPackument(ctx, buffer, name, headers['content-encoding'])
+    const source = fresh ?? await readPackument(ctx, buffer, name, headers['content-encoding'])
     if (!source?.versions || !source.time || !source['dist-tags']) throw httpError(BAD_GATEWAY)
     return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
   }

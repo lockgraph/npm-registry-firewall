@@ -74,9 +74,10 @@ and refresh the selected packages every four minutes.
 By default the server accepts requests during startup. With a warmup object, `GET /ready` returns
 503 until the first pass ends, then 200. `/healthcheck` stays available. Set `blocking: true`
 to delay listening instead. Both modes are best effort. A failed package is logged and skipped.
-The timeout defaults to 30,000 ms per pass. It stops new work and releases startup.
-`performance.warmupConcurrency` defaults to four packages per pass. Active operations can
-finish, and refresh passes never overlap.
+The timeout defaults to 30,000 ms per pass. On timeout or shutdown, the proxy cancels
+the pass's registry requests and removes its queued audit checks. Client audit requests
+use separate batches. Custom hooks and cache providers may still finish after the deadline.
+Refresh passes never overlap. `performance.warmupConcurrency` defaults to four packages per pass.
 
 To derive a list locally in a CommonJS config, read the root dependencies of an npm v2/v3
 lockfile. Only send names to a registry authorized to receive them.
