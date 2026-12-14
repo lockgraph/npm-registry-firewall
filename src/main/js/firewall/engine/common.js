@@ -71,37 +71,54 @@ export const getDirectives = async (ctx, args) => {
 
 const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   let pipeline = boundContext?.pipeline || await getPipeline(rules)
-  if (!pipeline.length) return []
+  if (!pipeline.length || !keys.length) return []
+  const extensions = pipeline.some(isExtension)
+  const {versions} = packument
+  const name = boundContext?.name || packument.name
   // Extensions may change entries or rules. Registry metadata can contain mixed names.
-  if (pipeline.length > 1 && keys.length > 1 && typeof packument.name === 'string' &&
-      pipeline.every(([plugin, opts]) => plugin === stdPlugin && !opts.filter) &&
-      keys.every(key => packument.versions[key].name === packument.name)) {
-    pipeline = pipeline.filter(([, opts]) => mayMatchName(opts, packument.name))
-    if (!pipeline.length) return keys.map(() => false)
+  const uniform = typeof name === 'string' && (pipeline.length > 1 || pipeline[0][0] === auditPlugin) &&
+    keys.every(key => versions[key].name === name)
+  if (uniform && !extensions && pipeline.length > 1) {
+    pipeline = pipeline.filter(([plugin, opts]) => plugin !== stdPlugin || mayMatchName(opts, name))
   }
-  const needsTime = pipeline.some(step => isExtension(step) || step[1]?.age || step[1]?.dateRange)
+  const timed = extensions || pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   const run = {ctx, pipeline, boundContext}
-  const [first, options, rule] = pipeline[0]
-  let checks
-  // Only the first rule is unconditional. Later lookups must respect short-circuiting.
-  if (first === auditPlugin && keys.length && boundContext?.name &&
-      keys.every(key => packument.versions[key].name === boundContext.name)) {
+  const results = new Array(keys.length).fill(false)
+  const apply = (start, end) => {
+    for (let j = 0; j < keys.length; j++) {
+      if (results[j]) continue
+      const key = keys[j], entry = versions[key]
+      results[j] = evaluate(run, timed ? {...entry, time: Date.parse(packument.time[key])} : entry, start, end)
+    }
+  }
+
+  // Pause the built-in pipeline once per audit, never once per release.
+  let start = 0
+  for (let i = 0; i < pipeline.length; i++) {
+    const [plugin, options, rule] = pipeline[i]
+    if (plugin !== auditPlugin) continue
+    if (!uniform || !boundContext?.name || (extensions && i > 0)) break
+    if (i > start) {
+      apply(start, i)
+      if (results.every(Boolean)) return results
+    }
+    start = i + 1
+    let checks
     try {
       checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)
     } catch (error) {
-      failed(ctx, first, error)
-      checks = []
+      failed(ctx, plugin, error)
+      continue
     }
+    if (!checks.length) continue
+    for (let j = 0; j < keys.length; j++) {
+      if (results[j]) continue
+      const policy = auditPolicy(checks, keys[j], options, ctx.cacheScope?.semver)
+      if (policy) results[j] = {rule, options, pluginName: plugin.name, policy}
+    }
+    if (start === pipeline.length || results.every(Boolean)) return results
   }
-  const results = keys.map(key => {
-    if (checks) {
-      const policy = auditPolicy(checks, key, options, ctx.cacheScope?.semver)
-      if (policy) return {rule, options, pluginName: first.name, policy}
-      if (pipeline.length === 1) return false
-    }
-    const entry = packument.versions[key]
-    return evaluate(run, needsTime ? {...entry, time: Date.parse(packument.time[key])} : entry, checks ? 1 : 0)
-  })
+  if (start < pipeline.length) apply(start, pipeline.length)
   return results.some(r => r?.then) ? Promise.all(results) : results
 }
 
@@ -117,9 +134,9 @@ const failed = (ctx, plugin, error) => {
 }
 
 // Synchronous rules stay in the loop. Resume at the next rule only after an async miss.
-const evaluate = (run, entry, start = 0) => {
+const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline, boundContext = {}, now} = run
-  for (let i = start; i < pipeline.length; i++) {
+  for (let i = start; i < end; i++) {
     const [plugin, options, rule] = pipeline[i]
     const pluginName = plugin.name
     const decision = value => {
