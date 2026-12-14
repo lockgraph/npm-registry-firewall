@@ -6,11 +6,17 @@ import {createSlots, defaults} from './performance.js'
 import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE} from './http/error.js'
 import {makeDeferred} from './util.js'
 
-// Size the worker's output chunk from the actual input, independent of the gzip trailer.
+// The last gzip member's size can only shrink the estimate. Round up to the next
+// native chunk so an exact fit doesn't trigger a second allocation.
 const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = defaults, maxOutputLength) => {
-  const chunkSize = Math.min(buffer.length * inflateRatio, inflateMaxChunkBytes)
+  const chunk = zlib.constants.Z_DEFAULT_CHUNK
+  let chunkSize = Math.min(buffer.length * inflateRatio, inflateMaxChunkBytes, maxOutputLength || Infinity)
+  if (chunkSize > chunk && Buffer.isBuffer(buffer) && buffer.length >= 4) {
+    const size = buffer.readUInt32LE(buffer.length - 4)
+    chunkSize = Math.min(chunkSize, (Math.floor(size / chunk) + 1) * chunk)
+  }
   const options = maxOutputLength ? {maxOutputLength} : {}
-  if (chunkSize > zlib.constants.Z_DEFAULT_CHUNK) options.chunkSize = chunkSize
+  if (chunkSize > chunk) options.chunkSize = chunkSize
   return options
 }
 

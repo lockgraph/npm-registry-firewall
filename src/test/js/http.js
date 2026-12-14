@@ -472,13 +472,14 @@ test('bounds packuments before cache admission and releases the registry socket'
 })
 
 test('applies current packument limits to entries from a cache provider', async () => {
-  const json = Buffer.from(JSON.stringify({name: 'd', versions: {}, time: {}, 'dist-tags': {}, padding: 'x'.repeat(1024)}))
+  const json = Buffer.from(JSON.stringify({name: 'd', versions: {}, time: {}, 'dist-tags': {}, padding: randomBytes(16384).toString('hex')}))
   const gzip = gzipSync(json)
+  const joined = Buffer.concat([gzip, gzipSync(' ')])
   let entry
   const cache = {has: () => true, get: () => entry}
   const app = createApp({
     server: {transport, port: 0}, log: {level: 'error'}, cache, warmup: false,
-    performance: {packumentMaxBytes: gzip.length, packumentMaxDecodedBytes: json.length - 1},
+    performance: {packumentMaxBytes: joined.length, packumentMaxDecodedBytes: json.length - 1},
     firewall: {'/r': {registry: 'http://127.0.0.1'}}
   })
   try {
@@ -487,6 +488,8 @@ test('applies current packument limits to entries from a cache provider', async 
     entry = {buffer: json, headers: {}}
     await assert.rejects(request({url}), {statusCode: 502})
     entry = {buffer: gzip, headers: {'content-encoding': 'gzip'}}
+    await assert.rejects(request({url}), {statusCode: 502})
+    entry.buffer = joined
     await assert.rejects(request({url}), {statusCode: 502})
   } finally {
     await app.stop()
@@ -498,9 +501,13 @@ test('keeps gunzip output intact across chunk sizes and rejects truncation', asy
   const input = gzipSync(body)
   for (const inflateMaxChunkBytes of [0, 32768, 262144]) {
     const ctx = {config: {performance: {inflateMaxChunkBytes, inflateRatio: 2}}}
-    assert.deepEqual(await gunzip(ctx, input), body)
+    const output = await gunzip(ctx, input)
+    assert.deepEqual(output, body)
+    assert.ok(output.buffer.byteLength < 2 * body.length)
     await assert.rejects(gunzip(ctx, input.subarray(0, -4)))
   }
+  const joined = Buffer.concat([input, gzipSync('!')])
+  assert.deepEqual(await gunzip({}, joined), Buffer.concat([body, Buffer.from('!')]))
 })
 
 for (const path of ['stream', 'known']) test('streams before upstream finishes /' + path, async ({url, finish}) => {

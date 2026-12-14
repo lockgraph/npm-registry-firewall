@@ -142,9 +142,10 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 | `prefetchConcurrency` | 4 | Active dependency prefetches across all routes. |
 | `prefetchQueueSize` | 128 | Additional dependency prefetches waiting for a slot. |
 
-Native gunzip uses the smaller of the estimate and the cap, falling back to its default chunk
-when that result is smaller. This controls allocation per chunk. The decompressed body can span
-many chunks. Custom codecs keep their own settings.
+Native gunzip caps its chunk estimate at the configured chunk and decoded body limits.
+The size in the gzip trailer can only reduce the estimate. The codec uses its default
+chunk for smaller estimates. The decoded body limit applies across all gzip members.
+Custom codecs keep their own settings.
 
 For large packuments, try `"performance": {"inflateConcurrency": 2}` and compare RSS and p99
 across [repeated runs](development.md#local-http-benchmark). A smaller limit can save memory
