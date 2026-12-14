@@ -22,6 +22,7 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --hot --rules=128` requests one cached package with 127 nonmatching rules before the final deny rule. Compare with `--rules=1` (the default). Use `--bulk --many --route-token --rules=128` to include a synthetic registry token in bulk checks.
 * `npm run bench:local -- --prefetch` repeatedly requests a package with 96 direct dependencies after warmup.
 * `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
+* `npm run bench:local -- --names=128 --versions=256` disables storage and tests one rule with a matching wildcard at the end of a list of 128 package names.
 * `npm run bench:local -- --latest` disables storage and denies only the newest of 512 versions to exercise tag replacement. Use `--mixed` for the same case with interleaved publication dates.
 * `npm run bench:local -- --diverse` runs the cold workload with different minor versions for every package. Combine it with `--latest` or `--mixed` to measure how much the parser benefits from repeated versions.
 * `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--cold` to rotate packages without storage or `--uws` for the optional transport.

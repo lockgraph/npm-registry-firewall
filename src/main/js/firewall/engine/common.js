@@ -1,6 +1,6 @@
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, defaultFilter, testFilter, mayMatchName} from '../plugins/std.js'
+import {stdPlugin, defaultFilter, testFilter, matchPackageName} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {isVersion, versionMatcher} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
@@ -76,16 +76,27 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   const {versions} = packument
   const name = boundContext?.name || packument.name
   // Extensions may change entries or rules. Registry metadata can contain mixed names.
-  const uniform = typeof name === 'string' && (pipeline.length > 1 || pipeline[0][0] === auditPlugin) &&
-    keys.every(key => versions[key].name === name)
-  if (uniform && !extensions && pipeline.length > 1) {
-    pipeline = pipeline.filter(([plugin, opts]) => plugin !== stdPlugin || mayMatchName(opts, name))
+  const audit = pipeline.some(([plugin]) => plugin === auditPlugin)
+  const standard = !extensions && !audit
+  const checkNames = !extensions && (keys.length > 1 || pipeline.length > 1) &&
+    pipeline.some(([plugin, opts]) => plugin === stdPlugin && typeof opts.name?.[0] === 'string')
+  const uniform = (checkNames || audit) && typeof name === 'string' && keys.every(key => versions[key].name === name)
+  let names
+  if (uniform && checkNames) {
+    // Keep matches only for synchronous rules. Options can change while an audit is pending.
+    if (standard) names = []
+    pipeline = pipeline.filter(([plugin, opts]) => {
+      const match = plugin === stdPlugin ? matchPackageName(opts, name) : undefined
+      if (match === false && opts.cond !== 'or') return false
+      names?.push(match)
+      return true
+    })
   }
   const timed = extensions || pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
-  const run = {ctx, pipeline, boundContext}
+  const run = {ctx, pipeline, boundContext, names}
   // Only a failed AND condition can skip a rule. Keep asynchronous pipelines in order.
   const configured = ctx.cacheScope?.semver?.configured
-  if (!extensions && configured?.size && pipeline.length > 1 && pipeline.every(([plugin]) => plugin === stdPlugin)) {
+  if (standard && configured?.size && pipeline.length > 1) {
     const ranges = pipeline.map(([, {cond, version, name}]) => {
       if (cond === 'or') return
       if (version) return configured.get(version)
@@ -162,7 +173,7 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
       if (plugin === stdPlugin) {
         result = options.filter
           ? testFilter({entry, options, boundContext, rule})
-          : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver)
+          : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, run.names?.[i])
       } else if (plugin === auditPlugin) {
         if (!run.audits) run.audits = new Map()
         result = checkAudit(ctx, {entry, options, boundContext}, run.audits)

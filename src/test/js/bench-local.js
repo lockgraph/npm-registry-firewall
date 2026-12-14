@@ -20,6 +20,7 @@ const concurrency = number('concurrency', 32)
 const rounds = number('rounds', 1)
 const packages = number('packages', 128)
 const ruleCount = number('rules', 1)
+const names = number('names', 0, 0)
 const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
 const dependencies = number('dependencies', Math.min(96, packages), 0)
@@ -37,10 +38,11 @@ const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
 const policy = process.argv.includes('--policy')
+assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names with fixed releases and standard rules')
 assert(!ranges || ruleCount > 1, 'Use --ranges with --rules=2 or more')
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
-const cold = ranges || mirrors || latest || diverse || process.argv.includes('--cold')
+const cold = names > 0 || ranges || mirrors || latest || diverse || process.argv.includes('--cold')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
@@ -67,6 +69,7 @@ async function serve(root, registry, mode, dir) {
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
     : {policy: 'deny', name: /^pkg/, version}
+  if (names) rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
   const rules = Array.from({length: ruleCount - 1}, (_, i) => ranges
     ? {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
     : {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'})
@@ -174,7 +177,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       times.sort((a, b) => a - b)
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-        rules: ruleCount, slowEvery, slowMs, routeToken, identity, mirrors, ranges, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
+        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
     }

@@ -13,10 +13,10 @@ export const stdPlugin = async args => !!await testFilter(args) && (args.options
 
 setFnName(stdPlugin, 'std-plugin')
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache) => {
+export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache, nameMatch) => {
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'
-  if (matchByName(opts, name, version, cache) === decisive ||
+  if ((nameMatch ?? matchByName(opts, name, version, cache)) === decisive ||
       matchByOrg(opts, org) === decisive ||
       matchByLicense(opts, license) === decisive ||
       matchByUsername(opts, _npmUser) === decisive ||
@@ -48,14 +48,6 @@ const testPattern = (pattern, value) => {
   return pattern.test(value)
 }
 
-// Only a definite name mismatch can eliminate an AND rule before evaluating versions.
-export const mayMatchName = ({cond, name}, value) => cond === 'or' || !name ||
-  name.some(n => {
-    if (typeof n !== 'string') return true
-    const at = n.indexOf('@', 1)
-    return matchString(at < 0 ? n : n.slice(0, at), value)
-  })
-
 export const matchByOrg = (opts, org) =>
   opts.org?.some(n => {
     if (!org) return false
@@ -64,13 +56,27 @@ export const matchByOrg = (opts, org) =>
     return matchString(n, n[0] === '@' ? org : bare)
   })
 
-export const matchByName = (opts, name, version, cache) =>
-  opts.name?.some(n => {
-    if (n instanceof RegExp) return testPattern(n, name)
+// A package-wide check stops at regexes or matching name@range predicates.
+export const matchPackageName = (opts, name) => checkName(opts, name, true)
+export const mayMatchName = (opts, name) => opts.cond === 'or' || matchPackageName(opts, name) !== false
+export const matchByName = (opts, name, version, cache) => checkName(opts, name, false, version, cache)
+
+const checkName = (opts, name, packageOnly, version, cache) => {
+  if (!opts.name) return
+  for (const n of opts.name) {
+    if (packageOnly && typeof n !== 'string') return
+    if (n instanceof RegExp) {
+      if (testPattern(n, name)) return true
+      continue
+    }
     const at = n.indexOf('@', 1)
-    if (at === -1) return matchString(n, name)
-    return matchString(n.slice(0, at), name) && semver.satisfies(version, n.slice(at + 1), cache)
-  })
+    if (!matchString(at < 0 ? n : n.slice(0, at), name)) continue
+    if (at < 0) return true
+    if (packageOnly) return
+    if (semver.satisfies(version, n.slice(at + 1), cache)) return true
+  }
+  return false
+}
 
 export const matchByAge = (opts, time, now) => {
   if (!opts.age) return

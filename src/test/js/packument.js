@@ -68,6 +68,27 @@ test('prunes only definite name misses and preserves the first match for every r
   assert.deepEqual(await policies([{filter, policy: 'allow'}, miss]), ['deny', 'deny'])
 })
 
+test('shares name checks only within a uniform package and keeps rule order', async () => {
+  const name = '@team/pkg'
+  const keys = ['1.0.0', '2.0.0']
+  const versions = Object.fromEntries(keys.map(version => [version, {name, version}]))
+  const packument = {name, versions, time: {}}
+  const pipeline = await getPipeline([
+    {name: 'other', policy: 'deny'},
+    {name: ['other', '@team/p*'], version: '1', policy: 'allow'},
+    {name: 'other', cond: 'or', version: '2', policy: 'warn'}
+  ])
+  const policies = async () => Object.values(await getDirectives({}, {packument, boundContext: {name, pipeline}}))
+    .map(rule => rule && rule.policy)
+  assert.deepEqual(await policies(), ['allow', 'warn'])
+  pipeline[1][1].name[1] = '@team/pkg@2'
+  assert.deepEqual(await policies(), [false, 'warn'])
+  pipeline[1][1].cond = 'or'
+  assert.deepEqual(await policies(), ['allow', 'allow'])
+  versions['2.0.0'].name = 'other'
+  assert.deepEqual(await policies(), ['allow', 'deny'])
+})
+
 test('replaces only the missing latest tag and prefers stable releases by publication time', () => {
   const rc = '4.0.0-rc.2'
   const versions = {'2.0.0': {}, [rc]: {}, '1.0.0': {}, '1.1.0': {}}
