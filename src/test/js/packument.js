@@ -1,9 +1,37 @@
 import { assert, testFactory, objectContaining } from '../test-utils.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
 import { getDirectives } from '../../main/js/firewall/engine/common.js'
-import { getDeps } from '../../main/js/firewall/engine/packument.js'
+import { getDeps, patchPackument } from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
+
+test('replaces only the missing latest tag and prefers stable releases by publication time', () => {
+  const rc = '4.0.0-rc.2'
+  const versions = {'2.0.0': {}, [rc]: {}, '1.0.0': {}, '1.1.0': {}}
+  const time = {'2.0.0': '2020-01-01', [rc]: '2024-01-01', '1.0.0': '2023-01-01', '1.1.0': '2023-01-01'}
+  const tags = {latest: '3.0.0', rc}
+  const result = guessDistTags(tags, versions, time)
+  assert.deepEqual(result, {latest: '1.0.0', rc})
+  assert.deepEqual(Object.keys(result), ['latest', 'rc'])
+  assert.equal(guessDistTags(tags, {'4.0.0-rc.1': {}, [rc]: {}}, {...time, '4.0.0-rc.1': '2020-01-01'}).latest, rc)
+  assert.equal(guessDistTags(tags, versions, {...time, [rc]: 'invalid'}).latest, '2.0.0')
+})
+
+test('keeps keyed directives and original URLs when rendering multiple routes', async () => {
+  const registry = 'https://registry.example'
+  const tarball = registry + '/pkg/-/pkg-1.0.0.tgz'
+  const versions = {'2.0.0': {version: '2.0.0'}, '1.0.0': {version: '1.0.0', dist: {tarball}}}
+  const packument = {versions, time: {}, 'dist-tags': {latest: '2.0.0'}}
+  const directives = await getDirectives({}, {packument, rules: [{version: '2', policy: 'deny'}]})
+  assert.equal(directives['1.0.0'], false)
+  assert.equal(directives['2.0.0'].policy, 'deny')
+  for (const entrypoint of ['/a', '/b']) {
+    const patched = patchPackument({packument, directives, registry, entrypoint})
+    assert.deepEqual(Object.keys(patched.versions), ['1.0.0'])
+    assert.equal(patched.versions['1.0.0'].dist.tarball, entrypoint + '/pkg/-/pkg-1.0.0.tgz')
+  }
+  assert.equal(versions['1.0.0'].dist.tarball, tarball)
+})
 
 test('preserves tag order for ties and missing dates', () => {
   const versions = {'2.1.0-rc.2': {}, '1.2.0': {}, '1.3.0': {}}

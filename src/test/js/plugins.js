@@ -54,6 +54,23 @@ test('preserves the rule, options and order, stopping at the first policy', asyn
   assert.deepEqual(calls, ['skip', 'decide'])
 })
 
+test('keeps decisions aligned with versions when plugins finish out of order', async ({registry}) => {
+  const plugin = async ({entry}) => {
+    if (entry.version === '1.1.1') return 'allow'
+    await Promise.resolve()
+    return 'deny'
+  }
+  const app = createApp(config(registry, [{plugin}]))
+  try {
+    await app.start()
+    assert.deepEqual(Object.keys((await get(app, 'eventsource')).versions), ['1.1.1'])
+    assert.deepEqual(await get(app, '_check/eventsource/1.1.0'), {'eventsource@1.1.0': 'deny'})
+    assert.deepEqual(await get(app, '_check/eventsource/1.1.1'), {'eventsource@1.1.1': 'allow'})
+  } finally {
+    await app.stop()
+  }
+})
+
 test.smoke('keeps named plugins local to each app across requests and warmup', async ({registry}) => {
   const opts = Object.freeze({version: '1.1.0'})
   const rules = [{policy: 'deny', plugin: ['local', opts]}]
