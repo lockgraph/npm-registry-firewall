@@ -5,7 +5,7 @@ const compile = item => {
   if (typeof method === 'function') return compile(['*', true, method])
   if (typeof path === 'function') return compile([method, true, path])
   const [pattern, keys] = asArray(path)
-  return {method, pattern, keys, fn: handler, error: handler.length === 5}
+  return {method: method === 'ALL' ? '*' : method, pattern, keys, fn: handler, error: handler.length === 5}
 }
 
 const prefix = (url, path) => url === path || url.startsWith(path) && url[path.length] === '/'
@@ -14,21 +14,40 @@ const fallback = err => {
   if (err) throw err
 }
 
+const matchPath = ({pattern, keys}, url) => {
+  if (typeof pattern === 'string') return prefix(url, pattern) ? {} : null
+  if (!(pattern instanceof RegExp)) return pattern ? {} : null
+  if (pattern.global || pattern.sticky) pattern.lastIndex = 0
+  const match = pattern.exec(url)
+  if (!match) return null
+  const params = {}
+  for (let i = 0; i < keys?.length; i++) {
+    if (!keys[i]) continue
+    const value = match[i + 1]
+    params[keys[i]] = value?.includes('%') ? value.replace(/%2f/ig, '/') : value
+  }
+  return params
+}
+
+const mountPath = (req, base, mount) => {
+  if (base === '*') {
+    const i = req.url.indexOf('/', 1)
+    req.base = i < 0 ? req.url : req.url.slice(0, i)
+    req.url = i < 0 ? '/' : req.url.slice(i)
+  } else {
+    if (!prefix(req.url, mount)) return false
+    req.base = (req.base || '') + base
+    if (mount) req.url = req.url.slice(mount.length) || '/'
+  }
+  return true
+}
+
 export const createRouter = (routes, base = '/', onMiss) => {
   const table = routes.map(compile)
   const mount = base.endsWith('/') ? base.slice(0, -1) : base
 
   return (ctx, req, res, next = fallback) => {
-    if (base === '*') {
-      const i = req.url.indexOf('/', 1)
-      req.base = i < 0 ? req.url : req.url.slice(0, i)
-      req.url = i < 0 ? '/' : req.url.slice(i)
-    } else {
-      if (!prefix(req.url, mount)) return onMiss ? onMiss(res) : next()
-      req.base = (req.base || '') + base
-      if (mount) req.url = req.url.slice(mount.length) || '/'
-    }
-
+    if (!mountPath(req, base, mount)) return onMiss ? onMiss(res) : next()
     const {method} = req
     const url = req.url.includes('//') || req.url.endsWith('/') ? normalizePath(req.url) : req.url
     let i = 0
@@ -38,24 +57,11 @@ export const createRouter = (routes, base = '/', onMiss) => {
       while (i < table.length) {
         const route = table[i++]
         if (route.error !== !!err) continue
-        if (route.method !== '*' && route.method !== 'ALL' && route.method !== method) continue
-        const {pattern, keys, fn} = route
-        let params
-        if (pattern instanceof RegExp) {
-          if (pattern.global || pattern.sticky) pattern.lastIndex = 0
-          const match = pattern.exec(url)
-          if (!match) continue
-          if (keys) {
-            params = {}
-            for (let k = 0; k < keys.length; k++) {
-              const value = match[k + 1]
-              if (keys[k]) params[keys[k]] = value?.includes('%') ? value.replace(/%2f/ig, '/') : value
-            }
-          }
-        } else if (typeof pattern === 'string' ? !prefix(url, pattern) : !pattern) {
-          continue
-        }
-        req.routeParams = params || {}
+        if (route.method !== '*' && route.method !== method) continue
+        const params = matchPath(route, url)
+        if (!params) continue
+        req.routeParams = params
+        const {fn} = route
         let called = false
         let failed = false
         const advance = error => {
@@ -66,7 +72,7 @@ export const createRouter = (routes, base = '/', onMiss) => {
         }
         try {
           const result = err ? fn(ctx, err, req, res, advance) : fn(ctx, req, res, advance)
-          return result && typeof result.then === 'function' ? result.catch(advance) : result
+          return typeof result?.then === 'function' ? result.catch(advance) : result
         } catch (e) {
           return advance(e)
         }

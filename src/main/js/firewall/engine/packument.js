@@ -85,9 +85,11 @@ const same = (value, saved) => {
   return true
 }
 
-const matches = (a, b) => a.policy === b.policy && a.cond === b.cond && a.version === b.version &&
-  same(a.name, b.name) && same(a.org, b.org) && same(a.license, b.license) &&
-  same(a.username, b.username) && same(a.dateRange, b.dateRange)
+const matches = (a, b) => {
+  if (a.policy !== b.policy || a.cond !== b.cond || a.version !== b.version) return false
+  return same(a.name, b.name) && same(a.org, b.org) && same(a.license, b.license) &&
+    same(a.username, b.username) && same(a.dateRange, b.dateRange)
+}
 
 const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
   let saved = snapshots.get(pipeline)
@@ -139,16 +141,36 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const select = check && id && !views && !infoEnabled(ctx) && typeof version === 'string'
   const targets = select ? group?.map(item => item.version) || [version] : undefined
   const load = async () => {
-    const {raw, source} = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, raw, depsLimit, slot, source, targets)
-    if (id && (check || result.body)) views?.set(key, raw, id, result, slot)
+    const loaded = await loadPackument(ctx, boundContext)
+    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets})
+    if (id && (check || result.body)) views?.set(key, loaded.raw, id, result, slot)
     return result
   }
   const pending = targets ? JSON.stringify([key, targets]) : key
   return (id ? shareInFlight(ctx, id + pending, load) : load()).then(report)
 }
 
-const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh, targets) => {
+const selectVersions = (parsed, targets, boundContext) => {
+  const {keys, source} = parsed
+  if (!targets || targets.length >= keys.length || !viewKey(boundContext)) return keys
+  // A malformed tarball needs the full policy to decide whether to reject it.
+  const {versions} = source
+  if (parsed.complete === undefined) parsed.complete = keys.every(v => typeof versions[v].dist?.tarball === 'string')
+  return parsed.complete ? targets.filter(v => Object.prototype.hasOwnProperty.call(versions, v)) : keys
+}
+
+// Missing, allowed by default and explicitly denied are distinct outcomes.
+const decisionsFor = (versions, keys, results) => {
+  const decisions = new Map()
+  for (let i = 0; i < keys.length; i++) {
+    const version = keys[i], rule = results[i]
+    if (rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
+    decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
+  }
+  return decisions
+}
+
+const prepare = async (ctx, boundContext, {raw, source: fresh}, {depsLimit, slot, targets}) => {
   const {buffer, headers} = raw
   const {registry, entrypoint, name} = boundContext
   const read = async () => {
@@ -158,24 +180,11 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh, targets) 
   }
   // Built-ins only read the source. Never share decisions that depend on the request.
   const parsed = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
-  let {source, keys} = parsed
-  // Scan once per shared read. A malformed tarball needs the full policy to decide whether to reject it.
-  if (targets && targets.length < keys.length && viewKey(boundContext)) {
-    if (parsed.complete === undefined) parsed.complete = keys.every(v => typeof source.versions[v].dist?.tarball === 'string')
-    if (parsed.complete) keys = targets.filter(v => Object.prototype.hasOwnProperty.call(source.versions, v))
-  }
+  const {source} = parsed
+  const keys = selectVersions(parsed, targets, boundContext)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
   const denied = slot && !ctx.cacheScope?.views && !infoEnabled(ctx) ? [] : deniedMessages(source.name, results, keys)
-  if (slot === 'policy') {
-    // Missing, allowed by default and explicitly denied are distinct outcomes.
-    const decisions = new Map()
-    for (let i = 0; i < keys.length; i++) {
-      const version = keys[i], rule = results[i]
-      if (rule?.policy !== 'deny' && typeof source.versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
-      decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
-    }
-    return {decisions, denied}
-  }
+  if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
   if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {
     return {directives: byVersion(keys, results), denied}
   }
@@ -263,13 +272,12 @@ export const patchPackument = ({packument, directives, entrypoint, registry,
   }
 }
 
-export const getDeps = (packument, limit = Infinity, cache) => {
-  if (!limit) return []
-  // Find the latest stable release, then prefer a second major over a second patch.
+// Find the latest stable release, then prefer a second major over a second patch.
+const dependencySources = (versions, cache) => {
   let latest, major, previous, other
   const newer = (a, b) => !b || semver.compare(a.version, b.version, cache) > 0
-  for (const key of Object.keys(packument.versions)) {
-    const entry = packument.versions[key]
+  for (const key of Object.keys(versions)) {
+    const entry = versions[key]
     const {version} = entry
     if (!isStable(version)) continue
     if (newer(entry, latest)) {
@@ -281,8 +289,13 @@ export const getDeps = (packument, limit = Infinity, cache) => {
       if (newer(entry, other)) other = entry
     } else if (newer(entry, previous)) previous = entry
   }
+  return [latest, other || previous]
+}
+
+export const getDeps = (packument, limit = Infinity, cache) => {
+  if (!limit) return []
   const names = new Set()
-  for (const release of [latest, other || previous]) {
+  for (const release of dependencySources(packument.versions, cache)) {
     const deps = release?.dependencies
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
     for (const name in deps) {

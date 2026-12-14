@@ -96,3 +96,11 @@ test('handles long prerelease and build identifiers at the version limit', () =>
     }
   }
 })
+
+test('compares numeric prerelease identifiers beyond safe integer precision', () => {
+  const lower = '1.0.0-rc.9007199254740992'
+  const upper = '1.0.0-rc.9007199254740993'
+  assert.equal(semver.compare(lower, upper), -1)
+  assert.equal(semver.satisfies(upper, '>' + lower), true)
+  assert.equal(semver.satisfies(lower, '>=' + upper), false)
+})

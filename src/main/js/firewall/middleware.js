@@ -15,13 +15,13 @@ const acceptsGzip = encoding => {
   return match && (match[1] === undefined || Number(match[1]) > 0)
 }
 
-const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen) => {
+const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
+  const {queue, limit, seen} = traversal
   const {registry, packumentPrefix, pipeline, traceId, clientIp} = parent
   // Skip prefetching if the parent didn't fit in cache.
   if (!await hasKey(ctx, packumentPrefix + parent.name)) return
 
   // All branches share one set, even if a cached parent expires.
-  if (!seen) seen = new Set([parent.name])
   for (const name of deps) {
     if (seen.size >= limit) break
     if (seen.has(name)) continue
@@ -36,7 +36,7 @@ const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen)
       try {
         const depsLimit = depth > 1 && seen.size < limit ? limit : 0
         const result = await getPackument(ctx, {boundContext, depsLimit})
-        if (result.deps?.length) await warmupDepPackuments(ctx, queue, boundContext, result.deps, depth - 1, limit, seen)
+        if (result.deps?.length) await warmupDepPackuments(ctx, boundContext, result.deps, depth - 1, traversal)
       } finally {
         if (hooks) await hooks
       }
@@ -117,73 +117,93 @@ export const advisory = ({registry, rules, token}) => async (ctx, req, res, next
   res.json(result)
 }
 
-export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => async (ctx, req, res, next) => {
-  const {routeParams: {name, org, archive}, method} = req
-  req.timed = true
+const redirectTarball = async (ctx, {name, version, registry}, decisions, res, next) => {
+  const decision = decisions.get(version)
+  if (decision === undefined) return next(httpError(NOT_FOUND))
+  if (decision.policy === 'deny') return next(httpError(ACCESS_DENIED))
+  if (decision.policy === 'warn') log(ctx, 'warn', `${name}@${version}`, 'warned by', decision.pluginName)
 
-  if (method !== 'GET' && method !== 'HEAD') {
-    return next(httpError(METHOD_NOT_ALLOWED))
-  }
+  const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
+  let tarball = checkTarball(ctx, {registry, url})
+  if (tarball.then) tarball = await tarball
+  return res.writeHead(FOUND, {Location: tarball}).end()
+}
 
-  let {version} = req.routeParams
-  if (archive) {
-    const prefix = name.slice(name.lastIndexOf('/') + 1) + '-'
-    version = archive.slice(prefix.length)
-    if (!archive.startsWith(prefix) || !isVersion(version, ctx.cacheScope?.semver)) return next(httpError(NOT_FOUND))
-  }
+const prefetchDeps = (ctx, boundContext, result, queue, {depth, limit}) => {
+  if (ctx.cacheScope?.views?.warm(boundContext, result, limit)) return
+  const background = {...ctx, logExtra: {...ctx.logExtra, scope: 'prefetch'}}
+  const parent = boundContext.logger ? {...boundContext, logger: bindLogger(background)} : boundContext
+  const traversal = {queue, limit: limit + 1, seen: new Set([parent.name])}
+  warmupDepPackuments(background, parent, result.deps, depth, traversal)
+    .catch(e => log(background, 'warn', 'prefetch error', e.message, e.stack))
+}
 
-  let boundContext = getBoundContext(ctx, {org, name, version, rules, registry, token, entrypoint, req})
-  if (boundContext.then) boundContext = await boundContext
-  const {depth, limit} = ctx.config.prefetch
+const compress = async (ctx, packumentPrefix, name, result) => {
+  const {headers, body} = result
+  const buffer = await shareInFlight(ctx, 'gzip:' + headers.etag, () => time(ctx, gzip, `gzip packument ${name}`, body))
+  const response = {body: buffer, headers: {...headers, 'content-encoding': 'gzip', 'content-length': buffer.length}}
+  ctx.cacheScope?.views?.compress(packumentPrefix + name, result, response)
+  return response
+}
+
+const archiveVersion = (ctx, name, archive) => {
+  const prefix = name.slice(name.lastIndexOf('/') + 1) + '-'
+  if (!archive.startsWith(prefix)) return
+  const version = archive.slice(prefix.length)
+  if (isVersion(version, ctx.cacheScope?.semver)) return version
+}
+
+const lookup = (ctx, boundContext, {version, depth, limit}, base) => {
   const prefetch = depth > 0 && !isNoCache(ctx)
   if (prefetch) warmupPipeline(ctx, boundContext.pipeline, boundContext)
   // Count the root once so a cycle back to it consumes no dependency slot.
   const depsLimit = prefetch && !version && limit ? limit + 1 : 0
-  let result = getPackument(ctx, {boundContext, depsLimit, check: !!version, base: version ? undefined : base || ''})
-  if (result.then) {
-    result = await result
-    if (res.destroyed || res.writableEnded) return
-  }
-  if (version) {
-    const decision = result.decisions.get(version)
-    if (decision === undefined) return next(httpError(NOT_FOUND))
-    if (decision.policy === 'deny') return next(httpError(ACCESS_DENIED))
-    if (decision.policy === 'warn') log(ctx, 'warn', `${name}@${version}`, 'warned by', decision.pluginName)
+  return getPackument(ctx, {boundContext, depsLimit, check: !!version, base: version ? undefined : base || ''})
+}
 
-    const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
-    let tarball = checkTarball(ctx, {registry, url})
-    if (tarball.then) tarball = await tarball
-    return res.writeHead(FOUND, {Location: tarball}).end()
-  }
-
-  const {headers, body, deps} = result
-  if (!body) {
-    return next(httpError(NOT_FOUND))
-  }
-
-  if (record && (token || !req.headers.authorization)) record(ctx, base, name)
-
-  const {etag, vary} = headers
-  if (req.headers['if-none-match'] === etag) {
-    res.writeHead(NOT_MODIFIED, {etag, vary}).end()
-    return
-  }
-  if (deps.length && !ctx.cacheScope?.views?.warm(boundContext, result, limit)) {
-    const background = {...ctx, logExtra: {...ctx.logExtra, scope: 'prefetch'}}
-    const parent = boundContext.logger ? {...boundContext, logger: bindLogger(background)} : boundContext
-    warmupDepPackuments(background, queue, parent, deps, depth, depsLimit)
-      .catch(e => log(background, 'warn', 'prefetch error', e.message, e.stack))
-  }
-
-  let response = result
-  if (acceptsGzip(req.headers['accept-encoding'])) {
-    response = result.gzip
-    if (!response) {
-      const buffer = await shareInFlight(ctx, 'gzip:' + etag, () => time(ctx, gzip, `gzip packument ${name}`, body))
-      response = {body: buffer, headers: {...headers, 'content-encoding': 'gzip', 'content-length': buffer.length}}
-      ctx.cacheScope?.views?.compress(boundContext.packumentPrefix + name, result, response)
+export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => {
+  const metadata = (ctx, options, res, result, boundContext) => {
+    const {req, name} = options
+    if (record && (token || !req.headers.authorization)) record(ctx, base, name)
+    const {etag, vary} = result.headers
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(NOT_MODIFIED, {etag, vary}).end()
+      return
     }
+    if (result.deps.length) prefetchDeps(ctx, boundContext, result, queue, options)
+    if (!acceptsGzip(req.headers['accept-encoding'])) return result
+    return result.gzip || compress(ctx, boundContext.packumentPrefix, name, result)
   }
-  res.writeHead(OK, response.headers)
-  res.end(method === 'GET' ? response.body : undefined)
+
+  return async (ctx, req, res, next) => {
+    const {routeParams: {name, org, archive}, method} = req
+    req.timed = true
+
+    if (method !== 'GET' && method !== 'HEAD') {
+      return next(httpError(METHOD_NOT_ALLOWED))
+    }
+
+    const version = archive ? archiveVersion(ctx, name, archive) : req.routeParams.version
+    if (archive && !version) return next(httpError(NOT_FOUND))
+
+    const options = {org, name, version, rules, registry, token, entrypoint, req}
+    let boundContext = getBoundContext(ctx, options)
+    if (boundContext.then) boundContext = await boundContext
+    // Use the same prefetch budget before and after the registry read.
+    options.depth = ctx.config.prefetch.depth
+    options.limit = ctx.config.prefetch.limit
+    let result = lookup(ctx, boundContext, options, base)
+    if (result.then) {
+      result = await result
+      if (res.destroyed || res.writableEnded) return
+    }
+    if (version) return redirectTarball(ctx, options, result.decisions, res, next)
+    if (!result.body) return next(httpError(NOT_FOUND))
+
+    let response = metadata(ctx, options, res, result, boundContext)
+    if (!response) return
+    if (response.then) response = await response
+    res.writeHead(OK, response.headers)
+    res.end(method === 'GET' ? response.body : undefined)
+  }
 }

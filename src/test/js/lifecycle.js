@@ -21,9 +21,9 @@ test('isolates snapshot timings and counters across apps and restarts', async ({
   try {
     await get(a, '/r/d')
     await get(a, '/r/d')
-    a.config.server.entrypoint = 'http://changed.local'
+    a.config.server.entrypoint = 'https://changed.local'
     const pkg = await get(a, '/r/d')
-    assert.equal(pkg.versions['0.1.0'].dist.tarball, 'http://changed.local/r/d/-/d-0.1.0.tgz')
+    assert.equal(pkg.versions['0.1.0'].dist.tarball, 'https://changed.local/r/d/-/d-0.1.0.tgz')
     await sleep(30)
     const {responses, cache, metrics} = await snapshot(a)
     assert.equal(responses, 3)
@@ -95,12 +95,12 @@ test('keeps simultaneous apps independent even for the same package', async ({re
   const a = create(registry)
   const b = create(other.registry)
   await Promise.all([a.start(), b.start()])
-  a.config.server.entrypoint = 'http://first.local'
-  b.config.server.entrypoint = 'http://second.local'
+  a.config.server.entrypoint = 'https://first.local'
+  b.config.server.entrypoint = 'https://second.local'
   try {
     const [left, right] = await Promise.all([get(a, '/r/d'), get(b, '/r/d')])
-    assert.equal(left.versions['0.1.0'].dist.tarball, 'http://first.local/r/d/-/d-0.1.0.tgz')
-    assert.equal(right.versions['0.1.0'].dist.tarball, 'http://second.local/r/d/-/d-0.1.0.tgz')
+    assert.equal(left.versions['0.1.0'].dist.tarball, 'https://first.local/r/d/-/d-0.1.0.tgz')
+    assert.equal(right.versions['0.1.0'].dist.tarball, 'https://second.local/r/d/-/d-0.1.0.tgz')
     await get(a, '/r/eventsource')
     assert.equal(await size(a), 2)
     assert.equal(await size(b), 1)
@@ -372,8 +372,8 @@ test('separates rendered responses by policy, URL, credentials and encoding', as
     assert.equal(Object.keys(other.versions).length, 2)
     assert.equal((await get(app, path, 'Bearer private-token')).description, 'Private')
     assert.equal((await gzip()).body, plain.body)
-    app.config.server.entrypoint = 'http://other.local'
-    assert.match((await get(app, path)).versions['1.1.1'].dist.tarball, /^http:\/\/other\.local\/r\//)
+    app.config.server.entrypoint = 'https://other.local'
+    assert.match((await get(app, path)).versions['1.1.1'].dist.tarball, /^https:\/\/other\.local\/r\//)
     app.config.server.entrypoint = 'http://127.0.0.1:0'
     app.config.firewall[0].rules[0].name = [/^different$/]
     assert.equal(Object.keys((await get(app, path)).versions).length, 2)

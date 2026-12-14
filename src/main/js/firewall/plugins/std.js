@@ -19,8 +19,8 @@ export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name
   if ((nameMatch ?? matchByName(opts, name, version, cache)) === decisive ||
       matchByOrg(opts, org) === decisive ||
       matchByLicense(opts, license) === decisive ||
-      matchByUsername(opts, _npmUser) === decisive ||
-      matchByAge(opts, time, now) === decisive ||
+      matchByUsername(opts, _npmUser) === decisive) return decisive
+  if (matchByAge(opts, time, now) === decisive ||
       matchByDateRange(opts, time) === decisive ||
       matchByVersion(opts, version, cache) === decisive) return decisive
   return !decisive
@@ -61,19 +61,19 @@ export const matchPackageName = (opts, name) => checkName(opts, name, true)
 export const mayMatchName = (opts, name) => opts.cond === 'or' || matchPackageName(opts, name) !== false
 export const matchByName = (opts, name, version, cache) => checkName(opts, name, false, version, cache)
 
+const matchName = (pattern, name, packageOnly, version, cache) => {
+  if (pattern instanceof RegExp) return packageOnly ? undefined : testPattern(pattern, name)
+  const at = pattern.indexOf('@', 1)
+  if (at < 0) return matchString(pattern, name)
+  if (!matchString(pattern.slice(0, at), name)) return false
+  if (!packageOnly) return semver.satisfies(version, pattern.slice(at + 1), cache)
+}
+
 const checkName = (opts, name, packageOnly, version, cache) => {
   if (!opts.name) return
-  for (const n of opts.name) {
-    if (packageOnly && typeof n !== 'string') return
-    if (n instanceof RegExp) {
-      if (testPattern(n, name)) return true
-      continue
-    }
-    const at = n.indexOf('@', 1)
-    if (!matchString(at < 0 ? n : n.slice(0, at), name)) continue
-    if (at < 0) return true
-    if (packageOnly) return
-    if (semver.satisfies(version, n.slice(at + 1), cache)) return true
+  for (const pattern of opts.name) {
+    const match = matchName(pattern, name, packageOnly, version, cache)
+    if (match !== false) return match
   }
   return false
 }

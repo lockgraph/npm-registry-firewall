@@ -25,12 +25,7 @@ const store = opts => !opts || typeof opts.get === 'function' ? opts || null : {
   evictionTimeout: (opts.evictionTimeout || opts.ttl) * 60_000
 }
 
-const populate = (config) => {
-  // assert.ok(config.firewall, 'cfg: firewall')
-
-  const zlib = config.zlib || 'node:zlib'
-  const {packumentEncoding = 'gzip'} = config
-  assert.ok(packumentEncoding === 'gzip' || packumentEncoding === 'identity', 'cfg: packumentEncoding')
+const warmupOptions = config => {
   const startup = !!config.warmup && typeof config.warmup === 'object'
   const {warmupLimit = 128} = config
   assert.ok(Number.isSafeInteger(warmupLimit) && warmupLimit >= 0, 'cfg: warmupLimit must be a nonnegative integer')
@@ -45,6 +40,14 @@ const populate = (config) => {
     assert.ok(Number.isSafeInteger(limit) && limit >= 0, 'cfg: prefetch.limit')
     Object.assign(prefetch, {depth, limit})
   }
+  return {startup, warmup, warmupLimit, prefetch}
+}
+
+const populate = config => {
+  const zlib = config.zlib || 'node:zlib'
+  const {packumentEncoding = 'gzip'} = config
+  assert.ok(packumentEncoding === 'gzip' || packumentEncoding === 'identity', 'cfg: packumentEncoding')
+  const {startup, warmup, warmupLimit, prefetch} = warmupOptions(config)
   const agent = poolOptions(config.agent)
   const cache = isSplitCache(config.cache)
     ? {packument: store(config.cache.packument), audit: store(config.cache.audit)}

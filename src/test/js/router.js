@@ -41,3 +41,20 @@ test('routes sync throws and async rejections to the error handler', async () =>
     assert.deepEqual(calls, [fail.constructor.name === 'AsyncFunction' ? 'async' : 'sync'])
   }
 })
+
+test('resets parameters and delivers a late error once after next()', async () => {
+  const calls = []
+  const router = createRouter([
+    ['GET', [/^\/(.+)$/y, ['name']], (req, res, next) => {
+      calls.push(req.routeParams.name)
+      next()
+      next(Error('late'))
+      next(Error('duplicate'))
+    }],
+    req => calls.push(req.routeParams),
+    (err, req, res, next) => calls.push(err.message),
+    (err, req, res, next) => calls.push(err.message)
+  ], '*')
+  for (const name of ['a', 'b']) await router({method: 'GET', url: '/registry/' + name}, {})
+  assert.deepEqual(calls, ['a', {}, 'late', 'b', {}, 'late'])
+})

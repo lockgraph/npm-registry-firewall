@@ -127,6 +127,14 @@ export const dropNullEntries = object => {
   return result
 }
 
+const pushValues = (stack, item) => {
+  if (item instanceof Map) {
+    for (const [key, value] of item) stack.push(key, value)
+  } else {
+    for (const key of Object.keys(item)) stack.push(item[key])
+  }
+}
+
 // Account for each retained object once, including cyclic provider values.
 export const getByteLength = value => {
   const seen = new Set()
@@ -140,11 +148,7 @@ export const getByteLength = value => {
     else if (Buffer.isBuffer(item)) bytes += item.length
     else if (item && typeof item === 'object' && !seen.has(item)) {
       seen.add(item)
-      if (item instanceof Map) {
-        for (const [key, value] of item) stack.push(key, value)
-      } else {
-        for (const key of Object.keys(item)) stack.push(item[key])
-      }
+      pushValues(stack, item)
     }
   }
   return bytes

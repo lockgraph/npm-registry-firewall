@@ -145,9 +145,13 @@ test('shares the first audit lookup and respects earlier and later decisions', a
   assert.equal(reads, 1)
   await check([allow, audit])
   assert.equal(reads, 1)
+  const partial = {plugin: async ({entry}) => entry.version === '1.0.0' && 'allow'}
+  const remaining = await check([partial, audit])
+  assert.deepEqual(Object.values(remaining).map(rule => rule.policy), ['allow', 'deny'])
+  assert.equal(reads, 2)
   versions['2.0.0'].name = 'other'
   await check([audit])
-  assert.equal(reads, 3)
+  assert.equal(reads, 4)
 })
 
 for (const [title, name, version, options, expected] of [

@@ -104,47 +104,16 @@ test('rejects ambiguous version rules before starting the proxy', () => {
   config({name: ['@scope/pkg', '@scope/pkg@^1.0', 'foo@1.x', /bar/]})
 })
 
-test('resolves `extends`', () => {
-  const config = loadConfig({
-    server: {port: 3000},
-    firewall: {
-      '/registry': {
-        registry: 'https://registry.npmjs.org',
-        rules: [{policy: 'deny', extends: resolve(__dirname, '../fixtures/custom-plugin.cjs')}]
-      }
-    }
+for (const [option, base] of [['extends', '/registry'], ['preset', '/foo']]) {
+  test(`resolves ${option}`, () => {
+    const rule = {policy: 'deny', [option]: resolve(__dirname, '../fixtures/custom-plugin.cjs')}
+    const config = loadConfig({
+      server: {port: 3000},
+      firewall: {[base]: {registry: 'https://registry.npmjs.org', rules: [rule]}}
+    })
+    objectContaining(config, {firewall: [{base, rules: [{age: [5], policy: 'deny'}]}]})
   })
-  objectContaining(config, {
-    firewall: [{
-      base: '/registry',
-      rules: [{
-        age: [5],
-        policy: 'deny',
-      }]
-    }]
-  })
-})
-
-test('resolves `preset`', () => {
-  const config = loadConfig({
-    server: {port: 3000},
-    firewall: {
-      '/foo': {
-        registry: 'https://registry.npmjs.org',
-        rules: [{policy: 'deny', preset: resolve(__dirname, '../fixtures/custom-plugin.cjs')}]
-      }
-    }
-  })
-  objectContaining(config, {
-    firewall: [{
-      base: '/foo',
-      rules: [{
-        age: [5],
-        policy: 'deny',
-      }]
-    }]
-  })
-})
+}
 
 test('resolves `preset` as string[]', () => {
   const config = loadConfig({

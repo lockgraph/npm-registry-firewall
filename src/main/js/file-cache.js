@@ -6,6 +6,7 @@ import {log} from './logger.js'
 const hash = (data, prefix = '') => createHash('sha256').update(prefix).update(data).digest('hex')
 const filename = /^nrf1-([a-f0-9]{64})-(\d{1,16})-([a-f0-9]{64})(\.tmp)?$/
 const maxPendingWrites = 16
+const positive = ms => Number.isFinite(ms) && ms > 0
 const maxInterval = 2 ** 31 - 1
 const warn = (ctx, error) => log(ctx, 'warn', 'file cache:', error.code || error.message)
 
@@ -36,14 +37,19 @@ const read = async (id, entry) => {
   }
 }
 
-export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryLimit = 0}, app = {}) => {
+const validate = (dir, ttl, evictionTimeout, limit, memoryLimit) => {
   if (!Number.isSafeInteger(memoryLimit) || memoryLimit < 0) {
     throw new TypeError('cache.memoryLimit must be a non-negative integer byte count')
   }
-  if (typeof dir !== 'string' || !dir.trim() || !Number.isFinite(ttl) || ttl <= 0 ||
-      !Number.isSafeInteger(limit) || limit <= 0 || !Number.isFinite(evictionTimeout) || evictionTimeout <= 0) {
+  const validDir = typeof dir === 'string' && dir.trim()
+  const validLimit = Number.isSafeInteger(limit) && limit > 0
+  if (!validDir || !validLimit || !positive(ttl) || !positive(evictionTimeout)) {
     throw new TypeError('cache.dir requires a directory, positive ttl, evictionTimeout and integer byte limit')
   }
+}
+
+export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryLimit = 0}, app = {}) => {
+  validate(dir, ttl, evictionTimeout, limit, memoryLimit)
   dir = resolve(dir)
   mkdirSync(dir, {recursive: true, mode: 0o700})
   if (!lstatSync(dir).isDirectory()) throw new Error('cache.dir must be a private directory')
@@ -131,26 +137,28 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
       const id = hash(key)
       const entry = index.get(id)
       if (closed || !entry) return null
-      if (entry.expires > Date.now()) {
-        const cached = hot?.get(entry)
-        if (cached !== undefined) {
-          hot.delete(entry)
-          hot.set(entry, cached)
-          return cached
-        }
-        try {
-          const value = await read(id, entry)
-          if (closed || index.get(id) !== entry) return null
-          if (entry.expires > Date.now()) {
-            remember(entry, value)
-            return value
-          }
-        } catch (error) {
-          warn(ctx, error)
-          if (error.code && error.code !== 'ENOENT') return null
-        }
+      if (entry.expires <= Date.now()) {
+        await discard(ctx, id, entry)
+        return null
       }
-      if (!closed) await discard(ctx, id, entry)
+      const cached = hot?.get(entry)
+      if (cached !== undefined) {
+        hot.delete(entry)
+        hot.set(entry, cached)
+        return cached
+      }
+      try {
+        const value = await read(id, entry)
+        if (closed || index.get(id) !== entry) return null
+        if (entry.expires > Date.now()) {
+          remember(entry, value)
+          return value
+        }
+        await discard(ctx, id, entry)
+      } catch (error) {
+        warn(ctx, error)
+        if (!closed && (!error.code || error.code === 'ENOENT')) await discard(ctx, id, entry)
+      }
       return null
     },
     async write(ctx, key, value, duration = ttl) {

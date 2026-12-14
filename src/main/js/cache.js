@@ -34,12 +34,21 @@ const voidCache = {
 export const isSplitCache = opts => opts && typeof opts.get !== 'function' &&
   (Object.prototype.hasOwnProperty.call(opts, 'packument') || Object.prototype.hasOwnProperty.call(opts, 'audit'))
 
+const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name) : null
+
 const openStore = (app, opts) => {
-  if (typeof opts?.get === 'function') return {cache: opts, custom: true}
+  if (typeof opts?.get === 'function') return {
+    cache: opts, custom: true,
+    read: (ctx, name) => invoke(ctx, readCustom, opts, name),
+    write: (ctx, name, value, ttl) => invoke(ctx, () => opts.add(name, value, ttl))
+  }
   if (opts?.memoryLimit !== undefined && opts.dir === undefined) {
     throw new TypeError('cache.memoryLimit requires cache.dir')
   }
-  if (opts?.dir !== undefined) return {cache: createFileCache(opts, app), file: true}
+  if (opts?.dir !== undefined) {
+    const cache = createFileCache(opts, app)
+    return {cache, read: cache.read, write: cache.write}
+  }
   return {cache: opts?.ttl ? createCache(opts) : voidCache}
 }
 
@@ -151,8 +160,6 @@ export const shareInFlight = (ctx, name, load) => {
   return work
 }
 
-const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name) : null
-
 // A small slice can pin a whole allocator slab for the cache TTL.
 const detach = (value, key) => {
   const bytes = value[key]
@@ -162,32 +169,34 @@ const detach = (value, key) => {
   }
 }
 
+const writeMemory = (cache, name, value, ttl) => {
+  cache.add(name, value, ttl)
+  if (value?.buffer && cache.store.get(name)?.value === value) detach(value, 'buffer')
+}
+
+const recordLookup = (telemetry, value) => {
+  if (!telemetry) return
+  if (value == null) telemetry.misses++
+  else telemetry.hits++
+}
+
 export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
-  const {cache, custom, file} = scope.select(name)
-  const {round} = ctx
+  const {cache, read, write, custom} = scope.select(name)
+  const {round, telemetry} = ctx
   if (cache === voidCache) return round?.cancelled ? undefined : cb()
   if (!round?.refresh) {
-    const hit = custom ? await invoke(ctx, readCustom, cache, name)
-      : file ? await cache.read(ctx, name) : cache.get(name)
-    if (ctx.telemetry) {
-      if (hit != null) ctx.telemetry.hits++
-      else ctx.telemetry.misses++
-    }
+    const hit = read ? await read(ctx, name) : cache.get(name)
+    recordLookup(telemetry, hit)
     if (hit != null) return hit
   }
-
   if (round?.cancelled) return
   const value = await cb()
   // A load can finish after its app has stopped.
-  if (!round?.cancelled && scope.cache !== voidCache) {
-    // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
-    if (custom) await invoke(ctx, () => cache.add(name, value, ttl))
-    else if (file) await cache.write(ctx, name, value, scope.split ? undefined : ttl)
-    else {
-      cache.add(name, value, scope.split ? undefined : ttl)
-      if (value?.buffer && cache.store.get(name)?.value === value) detach(value, 'buffer')
-    }
-  }
+  if (round?.cancelled || scope.cache === voidCache) return value
+  // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
+  if (scope.split && !custom) ttl = undefined
+  if (write) await write(ctx, name, value, ttl)
+  else writeMemory(cache, name, value, ttl)
   return value
 })
 

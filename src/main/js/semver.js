@@ -9,26 +9,33 @@ const maxTerms = 64
 const version = /^v?(\d+|[xX*])(?:\.(\d+|[xX*])(?:\.(\d+|[xX*])(?:-([0-9a-zA-Z.-]+))?)?)?(?:\+([0-9a-zA-Z.-]+))?$/
 const emptyId = s => s && (s.startsWith('.') || s.endsWith('.') || s.includes('..'))
 
-const parse = (input, partial = false, truncate = false) => {
-  if (typeof input !== 'string' || input.length > maxVersionLength) return null
-  // Only horizontal ASCII whitespace may separate comparators in a range.
-  if (!partial && /[^\x20-\x7e]/.test(input)) return null
-  const match = version.exec(partial ? input : input.trim())
-  if (!match) return null
-  const [, major, minor, patch, pre, build] = match
-  if (emptyId(pre) || emptyId(build)) return null
+const invalidPre = pre => emptyId(pre) || pre && pre.split('.').some(id => /^0\d+$/.test(id))
+const isWildcard = part => part === 'x' || part === 'X' || part === '*'
+
+const precisionOf = (match, truncate) => {
   let precision = 0
   for (let i = 1; i <= 3; i++) {
     const part = match[i]
-    if (!part || part === 'x' || part === 'X' || part === '*') {
+    if (!part || isWildcard(part)) {
       if (truncate) break
       continue
     }
     if (i !== precision + 1 || (part.length > 1 && part[0] === '0') || !Number.isSafeInteger(+part)) return null
     precision++
   }
-  if (!partial && precision !== 3) return null
-  if (pre && pre.split('.').some(id => /^0\d+$/.test(id))) return null
+  return precision
+}
+
+const parse = (input, partial = false, truncate = false) => {
+  // Range parsing already checked for control characters.
+  if (typeof input !== 'string' || input.length > maxVersionLength) return null
+  if (!partial && /[^\x20-\x7e]/.test(input)) return null
+  const match = version.exec(partial ? input : input.trim())
+  if (!match) return null
+  const [, major, minor, patch, pre, build] = match
+  if (invalidPre(pre) || emptyId(build)) return null
+  const precision = precisionOf(match, truncate)
+  if (precision === null || (!partial && precision !== 3)) return null
   return {
     major: precision >= 1 ? +major : 0,
     minor: precision >= 2 ? +minor : 0,
@@ -64,6 +71,14 @@ const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
 
 const core = (a, b) => a.major - b.major || a.minor - b.minor || a.patch - b.patch
 
+// Compare distinct identifiers without rounding long numeric prereleases.
+const compareId = (x, y) => {
+  const numeric = /^\d+$/.test(x)
+  if (numeric !== /^\d+$/.test(y)) return numeric ? -1 : 1
+  if (numeric && x.length !== y.length) return x.length < y.length ? -1 : 1
+  return x < y ? -1 : 1
+}
+
 const order = (a, b) => {
   const diff = core(a, b)
   if (diff || a.pre === b.pre) return Math.sign(diff)
@@ -72,11 +87,7 @@ const order = (a, b) => {
   const right = b.ids || (b.ids = b.pre.split('.'))
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
     const x = left[i], y = right[i]
-    if (x === y) continue
-    const numeric = /^\d+$/.test(x)
-    if (numeric !== /^\d+$/.test(y)) return numeric ? -1 : 1
-    if (numeric && x.length !== y.length) return x.length < y.length ? -1 : 1
-    return x < y ? -1 : 1
+    if (x !== y) return compareId(x, y)
   }
   return Math.sign(left.length - right.length)
 }
@@ -87,38 +98,46 @@ const compare = (left, right, cache) => {
   return order(a, b)
 }
 
+// Carets advance the first nonzero field, stopping at the last specified field.
+const nextBound = (op, {major, minor, patch, precision}) => {
+  if (precision === 1 || (op === '^' && major)) return {major: major + 1, minor: 0, patch: 0}
+  if (precision === 2 || op === '~' || minor) return {major, minor: minor + 1, patch: 0}
+  return {major, minor, patch: patch + 1}
+}
+
 // Expand shorthand into bounds. An exclusive upper bound ends in -0 to
 // exclude prereleases of the next version even within a compound range.
 const expand = (op, v) => {
-  const {major, minor, patch, precision} = v
+  const {precision} = v
   if (!precision) return op === '<' || op === '>' ? [['<', {...v, pre: '0'}]] : []
   if (precision === 3 && op !== '^' && op !== '~') return [[op, v]]
 
   if (op === '>=') return [['>=', v]]
   if (op === '<') return [['<', {...v, pre: '0'}]]
-  // Carets advance the first nonzero field, stopping at the last specified field.
-  let next
-  if (precision === 1 || (op === '^' && major)) next = {major: major + 1, minor: 0, patch: 0}
-  else if (precision === 2 || op === '~' || minor) next = {major, minor: minor + 1, patch: 0}
-  else next = {major, minor, patch: patch + 1}
+  const next = nextBound(op, v)
   if (op === '>') return [['>=', next]]
   next.pre = '0'
-  if (op === '<=') return [['<', next]]
-  return [['>=', v], ['<', next]]
+  return op === '<=' ? [['<', next]] : [['>=', v], ['<', next]]
 }
+
+const parseTerm = (term, hyphen) => {
+  const prefix = /^(?:[<>]=?|~>?|[=^])/.exec(term)?.[0] || ''
+  const op = prefix === '~>' ? '~' : prefix || '='
+  const v = parse(term.slice(prefix.length), true, hyphen || op === '^' || op === '~')
+  return v && expand(op, v)
+}
+
+const isZero = v => !v.major && !v.minor && !v.patch && !v.pre
 
 const parseSet = (terms, hyphen) => {
   const result = []
   for (const term of terms) {
     if (!term) continue
-    const prefix = /^(?:[<>]=?|~>?|[=^])/.exec(term)?.[0] || ''
-    const op = prefix === '~>' ? '~' : prefix || '='
-    const v = parse(term.slice(prefix.length), true, hyphen || op === '^' || op === '~')
-    if (!v) return null
-    for (const [operator, bound] of expand(op, v)) {
+    const bounds = parseTerm(term, hyphen)
+    if (!bounds) return null
+    for (const [operator, bound] of bounds) {
       if (![bound.major, bound.minor, bound.patch].every(Number.isSafeInteger)) return null
-      if (operator === '>=' && !bound.major && !bound.minor && !bound.patch && !bound.pre) continue
-      result.push([operator, bound])
+      if (operator !== '>=' || !isZero(bound)) result.push([operator, bound])
     }
   }
   return result
@@ -133,9 +152,8 @@ const parseRange = (range, policy) => {
   let count = 0
   for (const part of parts) {
     const input = part.trim()
-    if (policy && !input) return null
     const pair = input.split(' - ', 3)
-    if (pair.length > 2) return null
+    if (pair.length > 2 || policy && !input) return null
     const hyphen = pair.length === 2
     const terms = hyphen ? ['>=' + pair[0], '<=' + pair[1]]
       : input.replace(/([<>=~^]) /g, '$1').split(' ', maxTerms - count + 1)
@@ -168,13 +186,20 @@ const compile = (range, {ranges, configured, rangeCacheSize} = standalone) => {
   return sets
 }
 
+const accepts = (op, diff) => {
+  switch (op) {
+    case '=': return diff === 0
+    case '>': return diff > 0
+    case '>=': return diff >= 0
+    case '<': return diff < 0
+    case '<=': return diff <= 0
+  }
+}
+
 const matches = (v, set) => {
   let allowed = !v.pre
   for (const [op, bound] of set) {
-    const d = order(v, bound)
-    if ((op === '=' && d !== 0) ||
-        (op === '>' && d <= 0) || (op === '>=' && d < 0) ||
-        (op === '<' && d >= 0) || (op === '<=' && d > 0)) return false
+    if (!accepts(op, order(v, bound))) return false
     // A prerelease needs an explicit prerelease comparator on its own major.minor.patch.
     if (bound.pre && !core(v, bound)) allowed = true
   }

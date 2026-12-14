@@ -69,9 +69,19 @@ export const getDirectives = async (ctx, args) => {
   return byVersion(keys, await getDirectiveList(ctx, {...args, keys}))
 }
 
-const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
-  let pipeline = boundContext?.pipeline || await getPipeline(rules)
-  if (!pipeline.length || !keys.length) return []
+const configuredRanges = (pipeline, configured) => {
+  if (!configured?.size || pipeline.length < 2) return
+  const ranges = pipeline.map(([, {cond, version, name}]) => {
+    if (cond === 'or') return
+    if (version) return configured.get(version)
+    const single = name?.length === 1 && name[0]
+    const at = typeof single === 'string' ? single.indexOf('@', 1) : -1
+    if (at > 0) return configured.get(single.slice(at + 1))
+  })
+  return ranges.some(Boolean) ? ranges : undefined
+}
+
+const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   const extensions = pipeline.some(isExtension)
   const {versions} = packument
   const name = boundContext?.name || packument.name
@@ -93,19 +103,37 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
     })
   }
   const timed = extensions || pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
-  const run = {ctx, pipeline, boundContext, names}
+  // Extensions may mutate metadata. Only a leading audit can be batched in that case.
+  const auditEnd = extensions ? 1 : pipeline.length
+  const run = {ctx, pipeline, boundContext, names, timed, auditEnd: 0}
+  if (audit && uniform && boundContext?.name) run.auditEnd = auditEnd
   // Only a failed AND condition can skip a rule. Keep asynchronous pipelines in order.
   const configured = ctx.cacheScope?.semver?.configured
-  if (standard && configured?.size && pipeline.length > 1) {
-    const ranges = pipeline.map(([, {cond, version, name}]) => {
-      if (cond === 'or') return
-      if (version) return configured.get(version)
-      const single = name?.length === 1 && name[0]
-      const at = typeof single === 'string' ? single.indexOf('@', 1) : -1
-      if (at > 0) return configured.get(single.slice(at + 1))
-    })
-    if (ranges.some(Boolean)) run.ranges = ranges
+  if (standard) run.ranges = configuredRanges(pipeline, configured)
+  return run
+}
+
+const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, results) => {
+  let checks
+  try {
+    checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)
+  } catch (error) {
+    return failed(ctx, plugin, error)
   }
+  if (!checks.length) return
+  for (let j = 0; j < keys.length; j++) {
+    if (results[j]) continue
+    const policy = auditPolicy(checks, keys[j], options, ctx.cacheScope?.semver)
+    if (policy) results[j] = {rule, options, pluginName: plugin.name, policy}
+  }
+}
+
+const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
+  const steps = boundContext?.pipeline || await getPipeline(rules)
+  if (!steps.length || !keys.length) return []
+  const run = planRules(ctx, steps, boundContext, packument, keys)
+  const {pipeline, timed, auditEnd} = run
+  const {versions} = packument
   const results = new Array(keys.length).fill(false)
   const apply = (start, end) => {
     for (let j = 0; j < keys.length; j++) {
@@ -117,29 +145,12 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
 
   // Pause the built-in pipeline once per audit, never once per release.
   let start = 0
-  for (let i = 0; i < pipeline.length; i++) {
-    const [plugin, options, rule] = pipeline[i]
-    if (plugin !== auditPlugin) continue
-    if (!uniform || !boundContext?.name || (extensions && i > 0)) break
-    if (i > start) {
-      apply(start, i)
-      if (results.every(Boolean)) return results
-    }
+  for (let i = 0; i < auditEnd; i++) {
+    if (pipeline[i][0] !== auditPlugin) continue
+    if (i > start) apply(start, i)
+    if (i && results.every(Boolean)) return results
+    await applyAudit(run, pipeline[i], keys, results)
     start = i + 1
-    let checks
-    try {
-      checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)
-    } catch (error) {
-      failed(ctx, plugin, error)
-      continue
-    }
-    if (!checks.length) continue
-    for (let j = 0; j < keys.length; j++) {
-      if (results[j]) continue
-      const policy = auditPolicy(checks, keys[j], options, ctx.cacheScope?.semver)
-      if (policy) results[j] = {rule, options, pluginName: plugin.name, policy}
-    }
-    if (start === pipeline.length || results.every(Boolean)) return results
   }
   if (start < pipeline.length) apply(start, pipeline.length)
   return results.some(r => r?.then) ? Promise.all(results) : results
@@ -156,9 +167,19 @@ const failed = (ctx, plugin, error) => {
   log(ctx, 'error', `Error in plugin ${plugin.name}`, error)
 }
 
+const runRule = (run, entry, [plugin, options, rule], nameMatch) => {
+  const {ctx, boundContext = {}, now} = run
+  if (plugin === stdPlugin) return options.filter
+    ? testFilter({entry, options, boundContext, rule})
+    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, nameMatch)
+  if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
+  if (!run.audits) run.audits = new Map()
+  return checkAudit(ctx, {entry, options, boundContext}, run.audits)
+}
+
 // Synchronous rules stay in the loop. Resume at the next rule only after an async miss.
 const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
-  const {ctx, pipeline, boundContext = {}, now} = run
+  const {ctx, pipeline} = run
   const matches = run.ranges && versionMatcher(entry.version, ctx.cacheScope.semver)
   for (let i = start; i < end; i++) {
     if (matches && run.ranges[i] && !matches(run.ranges[i])) continue
@@ -169,15 +190,7 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
       return policy && {rule, options, pluginName, policy}
     }
     try {
-      let result
-      if (plugin === stdPlugin) {
-        result = options.filter
-          ? testFilter({entry, options, boundContext, rule})
-          : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, run.names?.[i])
-      } else if (plugin === auditPlugin) {
-        if (!run.audits) run.audits = new Map()
-        result = checkAudit(ctx, {entry, options, boundContext}, run.audits)
-      } else result = plugin({rule, entry, options, boundContext})
+      const result = runRule(run, entry, pipeline[i], run.names?.[i])
       if (typeof result?.then === 'function') {
         return Promise.resolve(result)
           .catch(error => failed(ctx, plugin, error))

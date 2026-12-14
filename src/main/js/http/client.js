@@ -18,20 +18,13 @@ const discard = res => {
   queueMicrotask(() => { if (!res.complete) res.destroy() })
 }
 
-export const sendRequest = async (ctx, opts, redirects = 10) => {
-  const {url, headers: _headers, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip, skipUnzip, followRedirects, timeout = 30_000, authorization = null} = opts
-  const {streamTo, packument} = opts
-  const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
-  const isSecure = protocol === 'https:'
-  const lib = isSecure ? https : http
-  const _body = body && (_gzip ? await gzip(ctx, Buffer.from(body)) : Buffer.from(body))
-  const {round, upstream} = ctx
-  if (round?.cancelled || upstream?.cancelled) throw httpError(REQUEST_TIMEOUT)
-  const agent = agentFor(ctx, isSecure)
+const requestHeaders = (ctx, opts, method, host, body) => {
+  if (opts.streamTo) return {host, connection: 'keep-alive', 'accept-encoding': 'identity'}
+  const {headers: _headers, authorization = null, gzip: _gzip, pipe, packument} = opts
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
   const acceptEncoding = packument ? (ctx.config?.packumentEncoding ?? 'gzip') : _gzip ? 'gzip' : '*'
-  const contentLength = !contentEncoding && body ? '' + Buffer.byteLength(_body) + '' : undefined
-  const headers = streamTo ? {host, connection: 'keep-alive', 'accept-encoding': 'identity'} : dropNullEntries({
+  const contentLength = !contentEncoding && body ? String(body.length) : undefined
+  return dropNullEntries({
     connection: 'keep-alive',
     ...pipe?.req?.headers,
     ..._headers,
@@ -41,6 +34,90 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     'content-length': contentLength,
     'Accept-Encoding': acceptEncoding
   })
+}
+
+// Only buffer small responses of known size. Stream the rest with backpressure.
+const forward = (ctx, res, target, abort, {resolve, reject}) => {
+  if (target.destroyed || target.writableEnded) {
+    res.destroy()
+    resolve()
+    return true
+  }
+  const length = res.headers['content-length']
+  const limit = ctx.config?.performance?.proxyBufferBytes ?? defaults.proxyBufferBytes
+  if (length !== undefined && Number(length) <= limit) return false
+  target.removeListener('close', abort)
+  target.writeHead(res.statusCode, res.headers)
+  pipeline(res, target, err => err ? reject(err) : resolve())
+  return true
+}
+
+const collect = (res, opts, reject) => {
+  const data = []
+  const {maxBytes, maxDecodedBytes} = opts
+  const encoding = res.headers['content-encoding']
+  const limit = maxDecodedBytes && (!encoding || encoding === 'identity')
+    ? Math.min(maxBytes || Infinity, maxDecodedBytes) : maxBytes
+  if (limit) {
+    let size = 0
+    const overflow = () => {
+      data.length = 0
+      reject(httpError(BAD_GATEWAY))
+      res.destroy()
+    }
+    if (Number(res.headers['content-length']) > limit) return overflow()
+    res.on('data', chunk => {
+      size += chunk.length
+      if (size > limit) return overflow()
+      data.push(chunk)
+    })
+  } else res.on('data', chunk => data.push(chunk))
+  return data
+}
+
+const redirect = (ctx, opts, {url, location}, redirects, {resolve, reject}) => {
+  if (!redirects) return reject(new Error('Too many redirects'))
+  try {
+    const target = new URL(location, url).href
+    sendRequest(ctx, {...opts, url: target}, redirects - 1).then(resolve, reject)
+  } catch (error) {
+    reject(error)
+  }
+}
+
+const track = (ctx, owner, req, {promise, reject}) => {
+  const {round} = ctx
+  const cancel = () => {
+    reject(httpError(REQUEST_TIMEOUT))
+    if (req.res?.complete || req.destroyed) return
+    // Node keeps destroyed requests in the agent queue until a socket frees up.
+    const closed = round && !req.socket && new Promise(done => req.once('close', done))
+    req.destroy()
+    return closed
+  }
+  // Shared reads have their own deadline. A single client disconnect must not cancel them.
+  const deadline = !round && ctx.config.server.requestTimeout
+  const timer = deadline && setTimeout(cancel, deadline)
+  owner.pending.add(cancel)
+  // Bun can emit request 'close' before the response body has finished.
+  const done = () => {
+    if (timer) clearTimeout(timer)
+    owner.pending.delete(cancel)
+  }
+  promise.then(done, done)
+}
+
+export const sendRequest = async (ctx, opts, redirects = 10) => {
+  const {url, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip,
+    skipUnzip, followRedirects, timeout = 30_000} = opts
+  const {streamTo, packument} = opts
+  const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
+  const isSecure = protocol === 'https:'
+  const lib = isSecure ? https : http
+  const _body = body && (_gzip ? await gzip(ctx, Buffer.from(body)) : Buffer.from(body))
+  const {round, upstream} = ctx
+  if (round?.cancelled || upstream?.cancelled) throw httpError(REQUEST_TIMEOUT)
+  const agent = agentFor(ctx, isSecure)
   const params = {
     protocol,
     method,
@@ -49,14 +126,15 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     path: pathname + search,
     timeout,
     agent,
-    headers
+    headers: requestHeaders(ctx, opts, method, host, _body)
   }
   log(ctx, 'debug', 'HTTP >', method, url)
 
   const s = performance.now()
   const abort = () => req.destroy()
   checkCapacity(agent)
-  const {promise, resolve, reject} = makeDeferred()
+  const request = makeDeferred()
+  const {promise, resolve, reject} = request
   const req = lib.request(params, res => {
     res.req = req
     req.res = res
@@ -71,12 +149,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
 
     if ([FOUND, PERMANENT_REDIRECT, TEMPORARY_REDIRECT].includes(statusCode) && followRedirects && location) {
       discard(res)
-      if (!redirects) return reject(new Error('Too many redirects'))
-      try {
-        return sendRequest(ctx, {...opts, url: new URL(location, url).href}, redirects - 1).then(resolve, reject)
-      } catch (e) {
-        return reject(e)
-      }
+      return redirect(ctx, opts, {url, location}, redirects, request)
     }
 
     if (pipe) {
@@ -89,43 +162,14 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
       return reject(httpError(statusCode, {url, method}))
     }
 
-    if (streamTo) {
-      if (streamTo.destroyed || streamTo.writableEnded) {
-        res.destroy()
-        return resolve()
-      }
-      // Small, known bodies fit in one write. Stream unknown or larger bodies with backpressure.
-      const length = res.headers['content-length']
-      if (length === undefined || Number(length) > (ctx.config?.performance?.proxyBufferBytes ?? defaults.proxyBufferBytes)) {
-        streamTo.removeListener('close', abort)
-        streamTo.writeHead(statusCode, res.headers)
-        return pipeline(res, streamTo, err => err ? reject(err) : resolve())
-      }
-    }
+    if (streamTo && forward(ctx, res, streamTo, abort, request)) return
 
-    const data = []
-    const {maxBytes, maxDecodedBytes} = opts
-    const encoding = res.headers['content-encoding']
-    const limit = maxDecodedBytes && (!encoding || encoding === 'identity')
-      ? Math.min(maxBytes || Infinity, maxDecodedBytes) : maxBytes
     res.on('error', err => {
       reject(httpError(statusCode, {url, method}))
       log(ctx, 'debug', 'HTTP RES ERROR <', statusCode, method, url, err)
     })
-    if (limit) {
-      let size = 0
-      const overflow = () => {
-        data.length = 0
-        reject(httpError(BAD_GATEWAY))
-        res.destroy()
-      }
-      if (Number(res.headers['content-length']) > limit) return overflow()
-      res.on('data', chunk => {
-        size += chunk.length
-        if (size > limit) return overflow()
-        data.push(chunk)
-      })
-    } else res.on('data', chunk => data.push(chunk))
+    const data = collect(res, opts, reject)
+    if (!data) return
     res.on('end', async () => {
       try {
         const buffer = data.length === 1 ? data[0] : Buffer.concat(data)
@@ -164,25 +208,6 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   else req.end(_body || undefined)
 
   const owner = round || (!streamTo && !pipe && upstream)
-  if (owner) {
-    const cancel = () => {
-      reject(httpError(REQUEST_TIMEOUT))
-      if (req.res?.complete || req.destroyed) return
-      // Node keeps destroyed requests in the agent queue until a socket frees up.
-      const closed = round && !req.socket && new Promise(done => req.once('close', done))
-      req.destroy()
-      return closed
-    }
-    // Shared reads have their own deadline. A single client disconnect must not cancel them.
-    const deadline = !round && ctx.config.server.requestTimeout
-    const timer = deadline && setTimeout(cancel, deadline)
-    owner.pending.add(cancel)
-    // Bun can emit request 'close' before the response body has finished.
-    const done = () => {
-      if (timer) clearTimeout(timer)
-      owner.pending.delete(cancel)
-    }
-    promise.then(done, done)
-  }
+  if (owner) track(ctx, owner, req, request)
   return promise
 }
