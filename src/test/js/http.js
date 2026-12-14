@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
-import {gunzip} from '../../main/js/zip.js'
+import {createInflater, gunzip} from '../../main/js/zip.js'
 import {testFactory, transport, assert} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
@@ -193,6 +193,64 @@ test('rejects broken compression and redirect loops without occupying the pool',
 test.smoke('relays small and large payloads intact', async ({url}) => {
   assert.equal((await request({url: url + 'small'})).body, 'small')
   assert.deepEqual((await request({url: url + 'large'})).buffer, chunk)
+})
+
+test('bounds waiting inflates by count and compressed bytes, releasing slots after errors', async () => {
+  const input = gzipSync(chunk)
+  for (const [inflateQueueSize, inflateQueueBytes] of [[1, input.length * 2], [2, input.length]]) {
+    const queue = createInflater({inflateConcurrency: 1, inflateQueueSize, inflateQueueBytes})
+    const failed = assert.rejects(queue.run({}, input.subarray(0, -4)))
+    const pending = queue.run({}, input)
+    await assert.rejects(queue.run({}, input), {statusCode: 503})
+    await failed
+    assert.deepEqual(await pending, chunk)
+    const next = await Promise.all([queue.run({}, input), queue.run({}, input)])
+    assert.deepEqual(next, [chunk, chunk])
+    queue.stop()
+  }
+})
+
+test('skips cancelled warmup jobs and rejects pending inflates on stop', async () => {
+  const input = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 1, inflateQueueSize: 2, inflateQueueBytes: input.length * 2})
+  const active = queue.run({}, input)
+  const round = {}
+  const skipped = assert.rejects(queue.run({round}, input), {statusCode: 503})
+  const last = queue.run({}, input)
+  round.cancelled = true
+  await Promise.all([active, skipped])
+  assert.deepEqual(await last, chunk)
+  const running = queue.run({}, input)
+  const waiting = assert.rejects(queue.run({}, input), {statusCode: 503})
+  queue.stop()
+  await waiting
+  await assert.rejects(queue.run({}, input), {statusCode: 503})
+  assert.deepEqual(await running, chunk)
+})
+
+test('shares one inflate per source and returns 503 when all slots are occupied', async () => {
+  const cache = {has: () => true, get(key) {
+    const name = key.split(':').pop()
+    const versions = {'1.0.0': {name, version: '1.0.0'}, '1.0.1': {name, version: '1.0.1'}}
+    const buffer = gzipSync(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+    return {buffer, headers: {'content-encoding': 'gzip'}}
+  }}
+  const app = createApp({
+    server: {transport, port: 0}, cache, warmup: false, performance: {inflateConcurrency: 1, inflateQueueSize: 0},
+    firewall: {'/r': {registry: 'http://localhost', rules: [{policy: 'deny', filter: () => true}]}}
+  }, {logger: {debug() {}, info() {}, error() {}}})
+  const check = versions => request({url: 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk',
+    method: 'POST', body: JSON.stringify(versions)})
+  try {
+    await app.start()
+    await assert.rejects(check(['a@1.0.0', 'b@1.0.0']), {statusCode: 503})
+    await app.stop()
+    await app.start()
+    const response = await check(['a@1.0.0', 'a@1.0.1'])
+    assert.deepEqual(JSON.parse(response.body), {'a@1.0.0': 'deny', 'a@1.0.1': 'deny'})
+  } finally {
+    await app.stop()
+  }
 })
 
 test('keeps gunzip output intact across chunk sizes and rejects truncation', async () => {

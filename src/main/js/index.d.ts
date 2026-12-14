@@ -116,6 +116,9 @@ type TConfig = {
     rangeCacheSize?: number
     inflateMaxChunkBytes?: number
     inflateRatio?: number
+    inflateConcurrency?: number
+    inflateQueueSize?: number
+    inflateQueueBytes?: number
     proxyBufferBytes?: number
     bulkConcurrency?: number
     auditConcurrency?: number

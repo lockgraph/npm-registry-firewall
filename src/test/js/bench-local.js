@@ -17,6 +17,7 @@ const number = (name, fallback, min = 1) => {
   return value
 }
 const concurrency = number('concurrency', 32)
+const rounds = number('rounds', 1)
 const packages = number('packages', 128)
 const bytes = number('bytes', 0, 0)
 const dependencies = number('dependencies', Math.min(96, packages), 0)
@@ -33,6 +34,7 @@ const prefetch = process.argv.includes('--prefetch')
 const many = process.argv.includes('--many')
 const policy = process.argv.includes('--policy')
 const memory = process.argv.includes('--memory')
+const idleMs = number('idle', memory || rounds > 1 ? 1000 : 0, 0)
 const length = number('versions', latest ? 512 : bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
 assert(!(latest || diverse) || !(bulk || filter || audit), 'Use the standard metadata rule for --latest and --diverse')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
@@ -63,21 +65,25 @@ async function serve(root, registry, mode, dir) {
   process.send(app.server.address().port)
   await once(process, 'message')
   global.gc()
-  const samples = []
-  const timer = memory && setInterval(() => samples.push(snapshot()), 500)
-  const start = process.cpuUsage()
-  process.send('ready')
-  await once(process, 'message')
-  const {user, system} = process.cpuUsage(start)
-  if (timer) clearInterval(timer)
-  const peak = process.resourceUsage().maxRSS
-  await app.stop()
-  global.gc()
-  if (memory) {
-    await new Promise(resolve => setTimeout(resolve, 1000))
+  for (let round = 1; round <= rounds; round++) {
+    const samples = memory ? [] : undefined
+    const timer = memory && setInterval(() => samples.push(snapshot()), 500)
+    const start = process.cpuUsage()
+    process.send('ready')
+    await once(process, 'message')
+    const {user, system} = process.cpuUsage(start)
+    if (timer) clearInterval(timer)
+    const peak = process.resourceUsage().maxRSS
+    const last = round === rounds
+    if (last) await app.stop()
     global.gc()
+    if (idleMs) {
+      await new Promise(resolve => setTimeout(resolve, idleMs))
+      global.gc()
+    }
+    process.send({round, idleMs, stopped: last, cpu: user + system, peakMB: mib(peak * 1024), ...snapshot(), performance: app.config.performance, samples})
+    if (!last) await once(process, 'message')
   }
-  process.send({cpu: user + system, peakMB: mib(peak * 1024), ...snapshot(), performance: app.config.performance, samples: memory ? samples : undefined})
   process.disconnect()
 }
 
@@ -125,19 +131,21 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       return times
     }
     await load(count / 4)
-    child.send('start')
-    await receive()
-    if (batches) batches.auditRequests = batches.maxBatchSize = 0
-    const start = performance.now()
-    const times = await load(count)
-    const rps = Math.round(count * 1000 / (performance.now() - start))
-    child.send('stop')
-    const [{cpu, ...usage}] = await receive()
-    times.sort((a, b) => a - b)
-    const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-    console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-      dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
-      cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
+    for (let round = 1; round <= rounds; round++) {
+      child.send('start')
+      await receive()
+      if (batches) batches.auditRequests = batches.maxBatchSize = 0
+      const start = performance.now()
+      const times = await load(count)
+      const rps = Math.round(count * 1000 / (performance.now() - start))
+      child.send('stop')
+      const [{cpu, ...usage}] = await receive()
+      times.sort((a, b) => a - b)
+      const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
+      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
+        dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+        cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
+    }
   } finally {
     agent.destroy()
     if (child.connected) child.kill()

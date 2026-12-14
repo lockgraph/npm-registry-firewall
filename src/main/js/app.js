@@ -21,6 +21,7 @@ import { createAuditQueue } from './firewall/plugins/audit.js'
 import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
+import { createInflater } from './zip.js'
 
 const queueFor = ({performance}) => createWarmupQueue(performance?.prefetchConcurrency, performance?.prefetchQueueSize)
 
@@ -42,7 +43,8 @@ export const createApp = (cfg, {
     const startup = createStartup(config, ranking)
     const cacheScope = createCacheScope(cache || config.cache, app)
     const auditQueue = createAuditQueue(config.performance)
-    Object.assign(app, {cacheScope, pipelines, auditQueue})
+    const inflater = createInflater(config.performance)
+    Object.assign(app, {cacheScope, pipelines, auditQueue, inflater})
     const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
     const router = createRouter([
       timeout,
@@ -55,7 +57,13 @@ export const createApp = (cfg, {
       errorBoundary,
     ], config.server.base)
 
-    return {router, queue, auditQueue, cacheScope, pipelines, startup, ranking}
+    const stopWork = () => {
+      startup?.stop()
+      queue.stop()
+      auditQueue.stop()
+      inflater?.stop()
+    }
+    return {router, cacheScope, pipelines, startup, ranking, stopWork}
   }
 
   let state = init()
@@ -85,18 +93,14 @@ export const createApp = (cfg, {
         // stop() can run while a module is being imported.
         if (current.router) await server.start()
       } catch (error) {
-        current.startup?.stop()
-        current.queue.stop()
-        current.auditQueue.stop()
+        current.stopWork()
         await current.cacheScope.stop()
         current.router = null
         throw error
       }
     },
     async stop() {
-      state.startup?.stop()
-      state.queue.stop()
-      state.auditQueue.stop()
+      state.stopWork()
       closeAgents(config)
       const closing = Promise.all([state.cacheScope.stop(), state.ranking?.stop()])
       state.router = null

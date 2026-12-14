@@ -119,6 +119,9 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 | `inflateMaxChunkBytes` | 262144 | Maximum requested output chunk for native gunzip. Zero uses the native default. |
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this many bytes. Zero streams all nonempty bodies. |
 | `inflateRatio` | 16 | Multiply compressed bytes by this value to estimate the output chunk size. |
+| `inflateConcurrency` | 0 | Maximum simultaneous packument decompressions per app. Zero leaves scheduling to the codec. |
+| `inflateQueueSize` | 128 | Maximum jobs waiting for a decompression slot. Zero disables waiting. |
+| `inflateQueueBytes` | 16777216 | Total compressed bytes allowed to wait. Zero disables waiting. |
 | `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
 | `auditConcurrency` | 10 | Concurrent outbound advisory batches across all registries in one app. |
 | `auditBatchSize` | 128 | Package names per advisory request. A full batch is ready immediately. |
@@ -131,6 +134,14 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 Native gunzip uses the smaller of the estimate and the cap, falling back to its default chunk
 when that result is smaller. This controls allocation per chunk. The decompressed body can span
 many chunks. Custom codecs keep their own settings.
+
+For large packuments, try `"performance": {"inflateConcurrency": 2}` and compare RSS and p99
+across [repeated runs](development.md#local-http-benchmark). A smaller limit can save memory
+at the cost of throughput. Both queue limits apply only when concurrency is positive.
+Concurrent reads sharing one compressed buffer use one slot. Requests, warmup and refresh
+share the app's slots. If neither a slot nor queue space is available, the proxy returns
+HTTP 503. On stop, waiting jobs are cancelled and active calls can finish.
+These limits do not cap a single decompressed body or total process memory.
 
 Audit batches share the queue across client requests, warmup and refresh. Each batch holds
 at most the smaller of `auditBatchSize` and `auditQueueSize`. Once dispatched, it occupies
