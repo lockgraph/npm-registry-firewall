@@ -5,7 +5,7 @@ import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
 import {createInflater, gunzip} from '../../main/js/zip.js'
-import {testFactory, transport, assert} from '../test-utils.js'
+import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor} from '../../main/js/http/agent.js'
@@ -46,6 +46,31 @@ const test = testFactory('http', import.meta, async () => {
       agent.destroy()
       server.close()
     }
+  }
+})
+
+test('serves one serialized snapshot per interval under concurrent polling', async () => {
+  let reads = 0, logs = 0
+  const cache = {get() {}, size: () => ++reads}
+  const server = {transport, port: 0, base: '/svc', metrics: '/stats', metricsInterval: 30000}
+  const logger = {info() { logs++ }}
+  const app = createApp({server, firewall: {}, cache, log: {level: 'error'}}, {logger})
+  await app.start()
+  try {
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/svc/stats/snapshot'
+    const before = logs
+    const replies = await Promise.all(Array.from({length: 32}, () => request({url})))
+    assert.equal(reads, 1)
+    assert.equal(logs, before)
+    const {body, headers} = replies[0]
+    assert.equal(headers['content-type'], 'application/json')
+    assert.equal(+headers['content-length'], Buffer.byteLength(body))
+    assert.ok(replies.every(r => r.body === body))
+    assert.equal(JSON.parse(body).metrics['cache-size'], 1)
+    await request({url: url.replace('/stats/snapshot', '/healthcheck')})
+    assert.ok(logs > before)
+  } finally {
+    await app.stop()
   }
 })
 
@@ -113,7 +138,7 @@ test('limits queued work per protocol and resumes after saturation', async () =>
   await once(server, 'listening')
   const url = 'http://127.0.0.1:' + server.address().port
   const app = createApp({
-    server: {transport, port: 0}, log: {level: 'error'},
+    server: {transport, port: 0, metricsInterval: 10}, log: {level: 'error'},
     agent: {http: {maxSockets: 1, maxPending: 1}}, firewall: {'/r': {registry: url}}
   })
   await app.start()
@@ -122,6 +147,12 @@ test('limits queued work per protocol and resumes after saturation', async () =>
   try {
     const path = 'http://127.0.0.1:' + app.server.address().port + '/r/-/small'
     await assert.rejects(request({url: path}), {statusCode: 503})
+    await sleep(30)
+    const snapshot = await request({url: 'http://127.0.0.1:' + app.server.address().port + '/metrics/snapshot'})
+    assert.ok(!snapshot.body.includes(url))
+    const {pools, errors} = JSON.parse(snapshot.body)
+    assert.equal(errors, 1)
+    assert.deepEqual(pools.http, {active: 1, idle: 0, queued: 1, maxSockets: 1, maxTotalSockets: null, maxPending: 1})
     const packument = {versions: {'1.0.0': {name: 'pkg', version: '1.0.0'}}}
     const rules = [{plugin: 'npm-registry-firewall/audit'}]
     await assert.rejects(getDirectives({config: app.config}, {

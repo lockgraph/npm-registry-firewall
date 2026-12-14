@@ -22,8 +22,11 @@ import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
 import { createInflater } from './zip.js'
+import { createSnapshot } from './mwares/metrics.js'
 
-const queueFor = ({performance}) => createWarmupQueue(performance?.prefetchConcurrency, performance?.prefetchQueueSize)
+const queueFor = ({performance}) => createWarmupQueue(
+  performance?.prefetchConcurrency, performance?.prefetchQueueSize, performance?.backgroundConcurrency
+)
 
 export const createApp = (cfg, {
   cache,
@@ -40,13 +43,15 @@ export const createApp = (cfg, {
     const pipelines = new Map()
     const queue = queueFor(config)
     const ranking = createPopularity(config, popularity, app)
-    const startup = createStartup(config, ranking)
+    const startup = createStartup(config, ranking, queue)
     const cacheScope = createCacheScope(cache || config.cache, app)
     const auditQueue = createAuditQueue(config.performance)
     const inflater = createInflater(config.performance)
     Object.assign(app, {cacheScope, pipelines, auditQueue, inflater})
+    const snapshot = createSnapshot(app, queue, startup)
     const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
     const router = createRouter([
+      ...(snapshot ? [snapshot.route] : []),
       timeout,
       trace,
       ['GET', config.server.healthcheck, healthcheck],
@@ -58,12 +63,13 @@ export const createApp = (cfg, {
     ], config.server.base)
 
     const stopWork = () => {
+      snapshot?.stop()
       startup?.stop()
       queue.stop()
       auditQueue.stop()
       inflater?.stop()
     }
-    return {router, cacheScope, pipelines, startup, ranking, stopWork}
+    return {router, cacheScope, pipelines, startup, ranking, snapshot, stopWork}
   }
 
   let state = init()
@@ -91,7 +97,10 @@ export const createApp = (cfg, {
         }))
         if (current.router && current.startup) await current.startup.start({...app})
         // stop() can run while a module is being imported.
-        if (current.router) await server.start()
+        if (current.router) {
+          current.snapshot?.start()
+          await server.start()
+        }
       } catch (error) {
         current.stopWork()
         await current.cacheScope.stop()

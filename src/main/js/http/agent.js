@@ -54,6 +54,23 @@ export const agentFor = (ctx, secure) => {
   return pool[key]
 }
 
+// Aggregate only counts. Agent keys can include registry addresses and TLS options.
+const count = groups => Object.values(groups || {}).reduce((sum, list) => sum + list.length, 0)
+const limit = n => Number.isFinite(n) ? n : null
+const stats = (agent, opts = agent?.options) => ({
+  active: count(agent?.sockets), idle: count(agent?.freeSockets), queued: count(agent?.requests),
+  maxSockets: limit(agent?.maxSockets ?? opts?.maxSockets),
+  maxTotalSockets: limit(agent?.maxTotalSockets ?? opts?.maxTotalSockets),
+  maxPending: limit(opts?.maxPending)
+})
+
+export const poolStats = config => {
+  const opts = config.agent || defaults
+  if (!isPlainObject(opts)) return {external: stats(opts)}
+  const pool = pools.get(config)
+  return {http: stats(pool?.http, opts.http || opts), https: stats(pool?.https, opts.https || opts)}
+}
+
 export const closeAgents = config => {
   const pool = pools.get(config)
   if (!pool) return

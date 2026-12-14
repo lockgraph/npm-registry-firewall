@@ -100,7 +100,12 @@ const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
     snapshots.set(pipeline, saved)
   }
   // Version checks never render URLs. The source key already scopes credentials and registries.
-  return base === undefined ? saved.id : JSON.stringify([base, entrypoint, depsLimit, saved.id])
+  if (base === undefined) return saved.id
+  const view = saved.view
+  if (view && view.base === base && view.entrypoint === entrypoint && view.depsLimit === depsLimit) return view.id
+  const id = JSON.stringify([base, entrypoint, depsLimit, saved.id])
+  saved.view = {base, entrypoint, depsLimit, id}
+  return id
 }
 
 // A synchronous batch shares the policy key. Source keys still include the registry and credentials.
@@ -120,7 +125,10 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}
     return result
   }
   const hit = id && views?.get(key, id, slot)
-  if (hit) return report(hit)
+  if (hit) {
+    if (ctx.telemetry) ctx.telemetry.viewHits++
+    return report(hit)
+  }
   const load = async () => {
     const {raw, source} = await loadPackument(ctx, boundContext)
     const result = await prepare(ctx, boundContext, raw, depsLimit, slot, source)

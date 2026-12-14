@@ -1,4 +1,4 @@
-import {assert, testFactory} from '../test-utils.js'
+import {assert, sleep, testFactory} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request, getCtx, getCache, stopCache} from '../../main/js/index.js'
 import {cached} from '../../main/js/cache.js'
@@ -6,13 +6,74 @@ import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('lifecycle', import.meta, createRegistry)
 
-const create = (registry, cache = {ttl: 1}) => createApp({
-  server: {port: 0}, log: {level: 'error'}, cache, warmup: false,
+const create = (registry, cache = {ttl: 1}, metricsInterval) => createApp({
+  server: {port: 0, metricsInterval}, log: {level: 'error'}, cache, warmup: false,
   firewall: {'/r': {registry}}
 })
 const get = (app, path, authorization) => request({url: `http://127.0.0.1:${app.server.address().port}${path}`, authorization})
   .then(res => JSON.parse(res.body))
 const size = async app => (await get(app, '/metrics'))['cache-size']
+
+test('isolates snapshot timings and counters across apps and restarts', async ({registry}) => {
+  const a = create(registry, {ttl: 1, limit: 65536}, 10), b = create(registry, undefined, 10)
+  const snapshot = app => get(app, '/metrics/snapshot')
+  await Promise.all([a.start(), b.start()])
+  try {
+    await get(a, '/r/d')
+    await get(a, '/r/d')
+    a.config.server.entrypoint = 'http://changed.local'
+    const pkg = await get(a, '/r/d')
+    assert.equal(pkg.versions['0.1.0'].dist.tarball, 'http://changed.local/r/d/-/d-0.1.0.tgz')
+    await sleep(30)
+    const {responses, cache, metrics} = await snapshot(a)
+    assert.equal(responses, 3)
+    assert.deepEqual(cache, {hits: 1, misses: 1, viewHits: 1, inFlight: 0})
+    assert.ok(metrics['response-time-p95'] >= 0)
+    assert.ok(metrics['http-time-p99'] >= 0)
+    assert.equal((await snapshot(b)).metrics['response-time-p95'], undefined)
+    await a.stop()
+    await a.start()
+    assert.equal((await snapshot(a)).responses, 0)
+  } finally {
+    await Promise.all([a.stop(), b.stop()])
+  }
+})
+
+test('keeps the last good snapshot on collection failure and stops sampling on shutdown', async () => {
+  let calls = 0
+  const cache = {get() {}, size() {
+    if (++calls > 1) throw Error('unavailable')
+    return 42
+  }}
+  for (const metrics of ['/metrics', null]) {
+    calls = 0
+    const app = createApp({server: {port: 0, metrics, metricsInterval: 10}, log: {level: 'error'}, firewall: {}, cache})
+    await app.start()
+    try {
+      await sleep(30)
+      if (metrics) {
+        assert.ok(calls > 1)
+        assert.equal((await get(app, '/metrics/snapshot')).metrics['cache-size'], 42)
+      } else {
+        await assert.rejects(get(app, '/metrics/snapshot'), {statusCode: 404})
+        assert.equal(calls, 0)
+      }
+    } finally {
+      await app.stop()
+    }
+    const stopped = calls
+    await sleep(30)
+    assert.equal(calls, stopped)
+    if (metrics) {
+      await app.start()
+      try {
+        await assert.rejects(get(app, '/metrics/snapshot'), {statusCode: 503})
+      } finally {
+        await app.stop()
+      }
+    }
+  }
+})
 
 test.smoke('starts with an empty, working cache on every run', async ({registry}) => {
   const first = create(registry)

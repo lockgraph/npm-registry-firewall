@@ -1,3 +1,4 @@
+import {performance} from 'node:perf_hooks'
 import { genId, once } from '../util.js'
 import { log } from '../logger.js'
 import {pushMetric} from '../metric.js'
@@ -12,20 +13,24 @@ export const trace = (ctx, req, res, next) => {
     clientIp: req.headers['x-forwarded-for'] || req.socket.remoteAddress
   }
 
-  log(ctx, 'info', req.method, req.url)
+  const level = ctx.config?.log?.level
+  const info = ctx.logger || (level !== 'warn' && level !== 'error')
+  if (info) log(ctx, 'info', req.method, req.url)
 
   const end = res.end
-  const startedAt = Date.now()
+  const startedAt = performance.now()
   // see http/client.js res.pipe(pipe.res, { end: true })
   res.end = once(function (...args) {
     const { statusCode } = res
     const isErr = statusCode < 200 || (statusCode >= 400 && statusCode !== 404)
-    const delay  = Date.now() - startedAt
+    const delay = performance.now() - startedAt
 
-    if (req.timed) {
-      pushMetric('response-time', delay)
+    if (req.timed) pushMetric('response-time', Math.round(delay * 1000) / 1000, ctx)
+    if (ctx.telemetry) {
+      ctx.telemetry.responses++
+      if (statusCode >= 500) ctx.telemetry.errors++
     }
-    log(ctx, isErr ? 'error' : 'info', 'HTTP', statusCode, `${delay}ms`, req.method, req.url)
+    if (info || isErr) log(ctx, isErr ? 'error' : 'info', 'HTTP', statusCode, `${Math.round(delay)}ms`, req.method, req.url)
 
     return end.call(this, ...args)
   })

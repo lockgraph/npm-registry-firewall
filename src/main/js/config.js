@@ -61,6 +61,7 @@ const populate = (config) => {
     healthcheck = '/healthcheck',
     ready = startup ? '/ready' : null,
     metrics = '/metrics',
+    metricsInterval = 1000,
     secure: _secure,
     entrypoint = `${_secure ? 'https' : 'http'}://${host}:${port}`,
     keepAliveTimeout = 61_000,
@@ -68,6 +69,7 @@ const populate = (config) => {
     requestTimeout = 30_000
   }) => {
     assert.ok(transport === 'node' || transport === 'uws', 'cfg: server.transport must be "node" or "uws"')
+    assert.ok(Number.isInteger(metricsInterval) && metricsInterval > 0 && metricsInterval <= 2 ** 31 - 1, 'cfg: server.metricsInterval')
     assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
     let secure = _secure || null
     if (transport === 'uws') {
@@ -89,6 +91,7 @@ const populate = (config) => {
       base,
       entrypoint,
       metrics,
+      metricsInterval,
       healthcheck,
       ready,
       requestTimeout,

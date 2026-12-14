@@ -2,12 +2,42 @@ import {auditPlugin, warmAudit} from './plugins/audit.js'
 import {invoke} from '../extension.js'
 import {log} from '../logger.js'
 import {defaults} from '../performance.js'
+import {makeDeferred} from '../util.js'
 
 // One queue per app. Speculative work must never block a client request.
-export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, capacity = defaults.prefetchQueueSize) => {
+export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, capacity = defaults.prefetchQueueSize, limit = 0) => {
   const active = new Set()
   const pending = new Map()
+  const waiting = new Set()
+  let running = 0
   let stopped = false
+
+  // Only existing startup and prefetch workers can wait here, one package per worker.
+  const run = async (ctx, task, job) => {
+    if (stopped || ctx.round?.cancelled) return
+    if (!limit || running < limit) running++
+    else {
+      const {promise, resolve} = makeDeferred()
+      const cancel = () => {
+        waiting.delete(resolve)
+        resolve(false)
+      }
+      waiting.add(resolve)
+      ctx.round?.pending.add(cancel)
+      const granted = await promise
+      ctx.round?.pending.delete(cancel)
+      if (!granted) return
+    }
+    try {
+      if (!stopped && !ctx.round?.cancelled) return await task(ctx, job)
+    } finally {
+      const next = waiting.size && waiting.values().next().value
+      if (next) {
+        waiting.delete(next)
+        next(true)
+      } else running--
+    }
+  }
 
   const drain = async () => {
     while (pending.size) {
@@ -15,7 +45,7 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
       pending.delete(key)
       active.add(key)
       try {
-        await task(ctx)
+        await run(ctx, task)
       } catch (e) {
         log(ctx, 'warn', 'warmup error', key, e?.message || String(e))
       }
@@ -24,6 +54,11 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
   }
 
   return {
+    run,
+    stats: () => ({
+      background: {active: running, waiting: waiting.size, limit},
+      prefetch: {workers: active.size, queued: pending.size, concurrency, capacity}
+    }),
     add(ctx, key, task) {
       if (stopped || pending.size >= capacity) return false
       if (active.has(key) || pending.has(key)) return true
@@ -34,6 +69,8 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
     stop() {
       stopped = true
       pending.clear()
+      for (const resolve of waiting) resolve(false)
+      waiting.clear()
     }
   }
 }

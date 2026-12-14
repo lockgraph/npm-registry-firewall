@@ -36,6 +36,7 @@ type TServerConfig = {
   healthcheck?: string | null
   ready?: string | null
   metrics?: string | null
+  metricsInterval?: number
   secure?: {
     key: string,
     cert: string
@@ -128,6 +129,7 @@ type TConfig = {
     auditBatchSize?: number
     auditBatchDelay?: number
     auditQueueSize?: number
+    backgroundConcurrency?: number
     warmupConcurrency?: number
     prefetchConcurrency?: number
     prefetchQueueSize?: number

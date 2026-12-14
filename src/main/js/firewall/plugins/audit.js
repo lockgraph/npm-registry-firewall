@@ -154,6 +154,7 @@ export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDe
     }
   }
   return {
+    stats: () => ({active, queued, concurrency: auditConcurrency, capacity: auditQueueSize}),
     add(ctx, registry, name) {
       const {round} = ctx
       if (stopped || round?.cancelled || queued >= auditQueueSize) throw httpError(SERVICE_UNAVAILABLE)

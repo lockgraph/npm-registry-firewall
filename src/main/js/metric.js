@@ -10,31 +10,32 @@ class MetricReservoir {
     this.index = 0
   }
   push(value) {
+    this.sorted = undefined
     this.data[this.index] = value
     this.index = (this.index + 1) % this.limit
   }
-}
-
-export const getReservoir = (name, limit) => {
-  if (!reservoirs.has(name)) {
-    reservoirs.set(name, new MetricReservoir(limit))
+  percentiles(points = [0.5, 0.75, 0.95, 0.99]) {
+    if (!this.sorted) this.sorted = this.data.slice().sort((a, b) => a - b)
+    return points.map(p => this.sorted[Math.floor(this.data.length * p)])
   }
-
-  return reservoirs.get(name)
 }
 
-export const pushMetric = (name, value) => getReservoir(name).push(value)
-
-export const getPercentiles = (name, percentiles = [0.5, 0.75, 0.95, 0.99]) => {
-  const data = getReservoir(name).data.slice().sort((a, b) => a - b)
-  const length = data.length
-
-  return percentiles.map((p) => data[Math.floor(length * p)])
+export const getReservoir = (name, limit, samples = reservoirs) => {
+  let sample = samples.get(name)
+  if (!sample) samples.set(name, sample = new MetricReservoir(limit))
+  return sample
 }
+
+export const pushMetric = (name, value, ctx) => {
+  getReservoir(name).push(value)
+  if (ctx?.telemetry) getReservoir(name, undefined, ctx.telemetry.samples).push(value)
+}
+
+export const getPercentiles = (name, points) => getReservoir(name).percentiles(points)
 
 export const getPercentile = (name, percentile = 0.5) => getPercentiles(name, [percentile])[0]
 
-export const getMetricsDigest = (ctx = {}) => {
+export const getMetricsDigest = (ctx = {}, samples = reservoirs) => {
   const formatUptime = (uptime) => {
     const pad = s => (s < 10 ? '0' : '') + s
     const hours = Math.floor(uptime / (60 * 60))
@@ -44,16 +45,14 @@ export const getMetricsDigest = (ctx = {}) => {
     return pad(hours) + ':' + pad(minutes) + ':' + pad(seconds)
   }
 
-  const metrics = [...reservoirs.keys()].reduce((acc, name) => {
-    const percentiles = getPercentiles(name, [0.5, 0.75, 0.95, 0.99])
-
-    return Object.assign(acc, {
-      [`${name}-p50`]: percentiles[0],
-      [`${name}-p75`]: percentiles[1],
-      [`${name}-p95`]: percentiles[2],
-      [`${name}-p99`]: percentiles[3],
-    })
-  }, {})
+  const metrics = {}
+  for (const [name, sample] of samples) {
+    const [p50, p75, p95, p99] = sample.percentiles()
+    metrics[name + '-p50'] = p50
+    metrics[name + '-p75'] = p75
+    metrics[name + '-p95'] = p95
+    metrics[name + '-p99'] = p99
+  }
 
   const cache = ctx?.cacheScope?.cache || getCache()
   if (typeof cache.memorySize === 'function' && typeof cache.memoryByteLength === 'function') {

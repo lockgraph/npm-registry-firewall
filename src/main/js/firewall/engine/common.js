@@ -32,7 +32,7 @@ export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.ru
   if (!pipeline) return getPipeline(rules, plugins).then(steps => getBoundContext(ctx, opts, steps))
   const {logExtra} = ctx
   const authorization = getAuth(token, req.headers['authorization'])
-  const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization)
+  const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization, !!token)
   const entrypoint = _entrypoint || publicUrl(ctx, req.base)
 
   return {
