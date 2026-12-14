@@ -69,6 +69,28 @@ test('cancels waiting warmup batches without dropping client advisories', async 
   }
 })
 
+test('shares later audits only for undecided releases and skips unreachable lookups', async () => {
+  const reads = []
+  const cacheScope = createCacheScope({has: () => true, get: key => {
+    reads.push(key)
+    return [{severity: 'critical', vulnerable_versions: reads.length === 1 ? '2' : '3'}]
+  }})
+  const versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name: 'pkg', version}
+  const audit = (registry, critical) => ({plugin: [auditPlugin, {registry, critical}]})
+  const pipeline = await getPipeline([
+    {version: '1', policy: 'allow'}, audit('first', 'warn'), {version: '2', policy: 'deny'},
+    audit('second', 'deny'), audit('unreachable', 'allow')
+  ])
+  const boundContext = {name: 'pkg', pipeline}
+  const run = () => getDirectives({cacheScope}, {packument: {versions, time: {}}, boundContext})
+  assert.deepEqual(Object.values(await run()).map(r => r.policy), ['allow', 'warn', 'deny'])
+  assert.equal(new Set(reads).size, 2)
+  pipeline[0][1].version = '*'
+  assert.ok(Object.values(await run()).every(r => r.policy === 'allow'))
+  assert.equal(reads.length, 2)
+})
+
 test('shares the first audit lookup and respects earlier and later decisions', async () => {
   let reads = 0
   const cacheScope = createCacheScope({has: () => true, get: () => {
