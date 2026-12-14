@@ -2,7 +2,7 @@ import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
 import {stdPlugin, defaultFilter, testFilter, mayMatchName} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
-import {isVersion} from '../../semver.js'
+import {isVersion, versionMatcher} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
@@ -83,6 +83,18 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   }
   const timed = extensions || pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   const run = {ctx, pipeline, boundContext}
+  // Only a failed AND condition can skip a rule. Keep asynchronous pipelines in order.
+  const configured = ctx.cacheScope?.semver?.configured
+  if (!extensions && configured?.size && pipeline.length > 1 && pipeline.every(([plugin]) => plugin === stdPlugin)) {
+    const ranges = pipeline.map(([, {cond, version, name}]) => {
+      if (cond === 'or') return
+      if (version) return configured.get(version)
+      const single = name?.length === 1 && name[0]
+      const at = typeof single === 'string' ? single.indexOf('@', 1) : -1
+      if (at > 0) return configured.get(single.slice(at + 1))
+    })
+    if (ranges.some(Boolean)) run.ranges = ranges
+  }
   const results = new Array(keys.length).fill(false)
   const apply = (start, end) => {
     for (let j = 0; j < keys.length; j++) {
@@ -136,7 +148,9 @@ const failed = (ctx, plugin, error) => {
 // Synchronous rules stay in the loop. Resume at the next rule only after an async miss.
 const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline, boundContext = {}, now} = run
+  const matches = run.ranges && versionMatcher(entry.version, ctx.cacheScope.semver)
   for (let i = start; i < end; i++) {
+    if (matches && run.ranges[i] && !matches(run.ranges[i])) continue
     const [plugin, options, rule] = pipeline[i]
     const pluginName = plugin.name
     const decision = value => {

@@ -71,30 +71,33 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
     return item
   })
 
-  const apply = (group, {decisions}) => {
-    for (const item of group) item.policy = decisions.get(item.version)?.policy
-  }
+  // A slow registry occupies one slot. Each worker drains synchronous hits before waiting.
   let i = 0
-  while (i < jobs.length) {
-    const lookup = policyBatch(ctx, pipeline)
-    let common
-    const pending = []
+  const work = async () => {
+    let lookup, common
     try {
-      // Only outstanding lookups occupy a slot. Hits can use the same policy until we yield.
-      while (i < jobs.length && pending.length < bulkConcurrency) {
-        if (res.destroyed || res.writableEnded) return
+      while (i < jobs.length && !res.destroyed && !res.writableEnded) {
         const group = jobs[i++]
         const {name, version} = group[0]
+        if (!lookup) lookup = policyBatch(ctx, pipeline)
         const bound = getBoundContext(ctx, {name, version, registry, rules, token}, pipeline, common)
-        if (shared && !common) common = bound
-        const result = lookup(bound)
-        if (result.then) pending.push(result.then(value => apply(group, value)))
-        else apply(group, result)
+        let result = lookup(bound, group)
+        if (result.then) {
+          result = await result
+          lookup = common = undefined
+        } else if (shared && !common) common = bound
+        for (const item of group) item.policy = result.decisions.get(item.version)?.policy
       }
-    } finally {
-      if (pending.length) await Promise.all(pending)
+    } catch (error) {
+      i = jobs.length
+      throw error
     }
   }
+  const workers = []
+  while (i < jobs.length && workers.length < bulkConcurrency && !res.destroyed && !res.writableEnded) {
+    workers.push(work())
+  }
+  await Promise.all(workers)
   const result = {}
   for (const item of items) result[item.entry] = item.policy
   return result

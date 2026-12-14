@@ -1,9 +1,49 @@
+import {Buffer} from 'node:buffer'
 import { assert, testFactory, objectContaining } from '../test-utils.js'
+import {createCacheScope} from '../../main/js/cache.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
-import { getDirectives } from '../../main/js/firewall/engine/common.js'
-import { getDeps, patchPackument } from '../../main/js/firewall/engine/packument.js'
+import {getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
+import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
+
+test('shares the source but isolates selected versions and validates the whole package', async () => {
+  const name = 'pkg'
+  const versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
+  let reads = 0
+  const cacheScope = createCacheScope({has: () => true, get() {
+    reads++
+    return {headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))}
+  }})
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const pipeline = await getPipeline([{policy: 'deny', version: '2'}])
+  const check = (version, group) => getPackument(ctx, {check: true, group, boundContext: {name, version, pipeline, packumentPrefix: 'pkg:'}})
+  const [a, b, missing, full, pair] = await Promise.all([
+    check('1.0.0'), check('2.0.0'), check('4.0.0'), check(),
+    check('1.0.0', [{version: '1.0.0'}, {version: '2.0.0'}])
+  ])
+  assert.equal(reads, 1)
+  assert.deepEqual([...a.decisions], [['1.0.0', false]])
+  assert.equal(b.decisions.get('2.0.0').policy, 'deny')
+  assert.equal(missing.decisions.size, 0)
+  assert.equal(full.decisions.size, 3)
+  assert.deepEqual([...pair.decisions.keys()], ['1.0.0', '2.0.0'])
+  assert.equal((await check('__proto__')).decisions.size, 0)
+  const messages = []
+  ctx.logger = {info: message => messages.push(message)}
+  assert.equal((await check('1.0.0')).decisions.size, 3)
+  assert.match(messages[0], /denied pkg versions: 2\.0\.0/)
+  delete ctx.logger
+  delete versions['2.0.0'].dist
+  assert.equal((await check('1.0.0')).decisions.get('1.0.0'), false)
+  delete versions['3.0.0'].dist
+  await assert.rejects(check('1.0.0'), {statusCode: 502})
+  versions['3.0.0'].dist = {tarball: 'url'}
+  versions['2.0.0'].version = 'unknown'
+  await assert.rejects(check('1.0.0'), {statusCode: 502})
+  cacheScope.stop()
+})
 
 test('prunes only definite name misses and preserves the first match for every release', async () => {
   const name = '@team/pkg'

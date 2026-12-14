@@ -24,7 +24,7 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
 * `npm run bench:local -- --latest` disables storage and denies only the newest of 512 versions to exercise tag replacement. Use `--mixed` for the same case with interleaved publication dates.
 * `npm run bench:local -- --diverse` runs the cold workload with different minor versions for every package. Combine it with `--latest` or `--mixed` to measure how much the parser benefits from repeated versions.
-* `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--uws` for the optional transport.
+* `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--cold` to rotate packages without storage or `--uws` for the optional transport.
 * `npm run bench:local -- --memory` streams 6 GiB after warmup and samples RSS, heap, external memory and array buffers every 500 ms. It samples again after shutdown, one second idle and garbage collection. Array buffers are included in external memory.
 * `npm run bench:local -- --file-cache` repeats the workload with a temporary file cache for each scenario.
 * `npm run bench:local -- --hybrid-cache` repeats the workload with a temporary file cache and a 1 MiB memory cache for each scenario.
@@ -79,6 +79,11 @@ update both `snapshot` and `matches` in [packument.js](../src/main/js/firewall/e
 Any rule that depends on the request, time or external
 state must bypass response reuse.
 
+For version checks without a stored decision table, static rules can evaluate just the requested
+releases when info logging is off. The proxy still validates every version and checks any release
+with a missing or malformed tarball URL. Info logging needs the full list of denied releases.
+Overlapping checks for different releases share the source read and keep separate decisions.
+
 Built-in rules share one advisory lookup per audit step for releases of the same package.
 The engine skips the lookup if earlier rules decided every release. Custom plugins keep
 their per-release execution order.
@@ -114,6 +119,8 @@ from a JSON config. The driver always uses its own loopback registry and ports.
 ```sh
 npm run bench:local -- --core --cold --rules=32 --versions=128 --requests=2048 --idle=350
 npm run bench:local -- --core --ranges --rules=80 --versions=64 --requests=384 --idle=350
+npm run bench:local -- --core --policy --cold --ranges --rules=32 --versions=256 --requests=1024
+npm run bench:local -- --core --bulk --cold --many --packages=32 --versions=128 --concurrency=1 --requests=80
 npm run bench:local -- --core --mirrors --versions=64 --requests=3072 --idle=350
 npm run bench:local -- --core --latest --gzip --versions=128 --bytes=1024 --requests=1536 --idle=350
 npm run bench:local -- --core --cold --identity --versions=64 --requests=4096 --idle=350
@@ -129,6 +136,11 @@ npm run bench:local -- --core --memory --payload=8192 --requests=8192
 `--dependencies` selects names from the pool for the prefetch root. `--payload` sizes the
 unfiltered large response in bytes. `--requests` sets the measured count per case, with an
 extra quarter for warmup. `--concurrency` controls the client pool.
+
+With `--bulk --many`, the driver distributes `--versions` checks across `--packages` names.
+To test slow upstream reads, use `--bulk --many --cold --concurrency=1 --slow-every=8 --slow-ms=8`
+and a config with `{"performance":{"bulkConcurrency":8}}`. The registry delays every eighth
+package starting with the first. Each free slot can start another package while others wait.
 
 On macOS, if RSS remains high after heap and array buffers shrink, compare the default allocator
 with a process-local setting from [Apple's libmalloc](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c).

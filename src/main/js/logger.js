@@ -10,6 +10,11 @@ export const format = ({level = 'INFO', msgChunks = [], extra}) => JSON.stringif
 export const levels = ['trace', 'debug', 'info', 'warn', 'error']
 const write = Symbol('write')
 
+export const infoEnabled = ctx => {
+  const level = ctx.config?.log?.level
+  return !!ctx.logger || (level !== 'warn' && level !== 'error')
+}
+
 export const createLogger = ({extra = {}, formatter = format, level = 'info'} = {}, context = () => ({})) => {
   const sink = {
     [write](ctx, severity, args) {

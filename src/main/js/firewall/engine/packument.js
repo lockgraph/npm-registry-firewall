@@ -3,7 +3,7 @@ import {stdPlugin} from '../plugins/std.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, httpError} from '../../http/error.js'
-import {log} from '../../logger.js'
+import {infoEnabled, log} from '../../logger.js'
 import {asArray, tryQueue, time, jsonBuffer, dropNullEntries} from '../../util.js'
 import {prefixFor, shareInFlight, cached} from '../../cache.js'
 import {semver} from '../../semver.js'
@@ -117,11 +117,11 @@ const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
 // A synchronous batch shares the policy key. Source keys still include the registry and credentials.
 export const policyBatch = (ctx, pipeline) => {
   const policyKey = viewKey({pipeline})
-  return boundContext => getPackument(ctx, {boundContext, depsLimit: 0, check: true}, policyKey)
+  return (boundContext, group) => getPackument(ctx, {boundContext, depsLimit: 0, check: true, group}, policyKey)
 }
 
-export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}, policyKey) => {
-  const {name, packumentPrefix} = boundContext
+export const getPackument = (ctx, {boundContext, depsLimit, base, check = false, group}, policyKey) => {
+  const {name, version, packumentPrefix} = boundContext
   const key = packumentPrefix + name
   const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
   const id = policyKey || slot && viewKey(boundContext, base, depsLimit)
@@ -135,16 +135,20 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}
     if (ctx.telemetry) ctx.telemetry.viewHits++
     return report(hit)
   }
+  // Static checks can select releases unless a retained table or denial log needs them all.
+  const select = check && id && !views && !infoEnabled(ctx) && typeof version === 'string'
+  const targets = select ? group?.map(item => item.version) || [version] : undefined
   const load = async () => {
     const {raw, source} = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, raw, depsLimit, slot, source)
+    const result = await prepare(ctx, boundContext, raw, depsLimit, slot, source, targets)
     if (id && (check || result.body)) views?.set(key, raw, id, result, slot)
     return result
   }
-  return (id ? shareInFlight(ctx, id + key, load) : load()).then(report)
+  const pending = targets ? JSON.stringify([key, targets]) : key
+  return (id ? shareInFlight(ctx, id + pending, load) : load()).then(report)
 }
 
-const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh) => {
+const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh, targets) => {
   const {buffer, headers} = raw
   const {registry, entrypoint, name} = boundContext
   const read = async () => {
@@ -153,9 +157,15 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot, fresh) => {
     return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
   }
   // Built-ins only read the source. Never share decisions that depend on the request.
-  const {source, keys} = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
+  const parsed = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
+  let {source, keys} = parsed
+  // Scan once per shared read. A malformed tarball needs the full policy to decide whether to reject it.
+  if (targets && targets.length < keys.length && viewKey(boundContext)) {
+    if (parsed.complete === undefined) parsed.complete = keys.every(v => typeof source.versions[v].dist?.tarball === 'string')
+    if (parsed.complete) keys = targets.filter(v => Object.prototype.hasOwnProperty.call(source.versions, v))
+  }
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
-  const denied = deniedMessages(source.name, results, keys)
+  const denied = slot && !ctx.cacheScope?.views && !infoEnabled(ctx) ? [] : deniedMessages(source.name, results, keys)
   if (slot === 'policy') {
     // Missing, allowed by default and explicitly denied are distinct outcomes.
     const decisions = new Map()
