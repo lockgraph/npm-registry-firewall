@@ -255,7 +255,8 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
       totalByteLength = 0
     },
     add(key, value, _ttl) {
-      const byteLength = getByteLength(value)
+      // Empty advisory lists still retain their cache keys.
+      const byteLength = getByteLength(value) || getByteLength(key) || 1
       const previous = store.get(key)
       const nextByteLength = totalByteLength - (previous?.byteLength || 0) + byteLength
       if (nextByteLength <= limit) {

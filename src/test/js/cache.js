@@ -9,6 +9,23 @@ const test = testFactory('cache', import.meta, () => {
   return {cache, close: () => clearInterval(cache.timer)}
 })
 
+test('charges empty audit results against the byte limit and releases their space', () => {
+  const cache = createCache({ttl: 60000, limit: 8})
+  try {
+    for (const key of ['ab', 'cd', 'ef']) cache.add(key, [])
+    assert.equal(cache.size(), 2)
+    assert.equal(cache.byteLength(), 8)
+    assert.deepEqual(cache.get('ab'), [])
+    assert.equal(cache.has('ef'), false)
+    cache.del('ab')
+    cache.add('ef', [])
+    assert.deepEqual(cache.get('ef'), [])
+    assert.equal(cache.byteLength(), 8)
+  } finally {
+    cache.close()
+  }
+})
+
 test('reuses only configured credentials and respects token and registry changes', () => {
   const cacheScope = createCacheScope()
   const registry = ['https://a', 'https://b']

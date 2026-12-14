@@ -83,7 +83,9 @@ to delay listening instead. Both modes are best effort. A failed package is logg
 The timeout defaults to 30,000 ms per pass. On timeout or shutdown, the proxy cancels
 the pass's registry requests and removes its queued audit checks. Client audit requests
 use separate batches. Custom hooks and cache providers may still finish after the deadline.
-Refresh passes never overlap. `performance.warmupConcurrency` defaults to four packages per pass.
+Refresh passes never overlap. If the HTTP agent still has cancelled requests waiting for
+a socket, the next pass waits for them to leave the queue. Readiness and shutdown do not
+wait for that queue. `performance.warmupConcurrency` defaults to four packages per pass.
 
 To derive a list locally in a CommonJS config, read the root dependencies of an npm v2/v3
 lockfile. Only send names to a registry authorized to receive them.
@@ -151,7 +153,9 @@ Audit responses are shared by package and audit endpoint. Simultaneous reads sha
 
 The shared cache uses `ttl` in minutes for metadata and one hour for audit responses.
 `evictionTimeout` sets the sweep interval in minutes and defaults to `ttl`. Reads also check expiry.
-`limit` caps stored bytes and defaults to unlimited for memory storage.
+`limit` caps estimated value bytes and defaults to unlimited for memory storage.
+Empty values such as an empty advisory list count towards the limit by key size
+(at least one byte). Allow extra memory for object overhead, sockets and in-flight work.
 
 For static rules, simultaneous requests on the same route can share the rendered response.
 An in-memory cache with a finite `limit` can also retain one rendered response (including gzip)

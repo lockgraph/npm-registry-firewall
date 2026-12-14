@@ -1,12 +1,41 @@
+import {createServer} from 'node:http'
+import {once} from 'node:events'
 import {testFactory, assert} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {auditPlugin, checkAudit, createAuditQueue} from '../../main/js/firewall/plugins/audit.js'
+import {auditPlugin, checkAudit, createAuditQueue, warmAudit} from '../../main/js/firewall/plugins/audit.js'
+import {closeAgents} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {defaults} from '../../main/js/performance.js'
 import {getDirective, getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {createCacheScope} from '../../main/js/cache.js'
 
 const test = testFactory('audit', import.meta, createRegistry)
+
+test('releases failed gzip lookups and the only audit slot before retry', async () => {
+  let reads = 0
+  const server = createServer((req, res) => {
+    req.resume()
+    if (++reads === 1) return res.writeHead(200, {'content-encoding': 'gzip'}).end('bad gzip')
+    res.end('{}')
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const auditQueue = createAuditQueue({...defaults, auditConcurrency: 1, auditBatchDelay: 0})
+  const cacheScope = createCacheScope({ttl: 60000})
+  const ctx = {config: {}, auditQueue, cacheScope}
+  const args = {registry: 'http://127.0.0.1:' + server.address().port, name: 'd'}
+  try {
+    await assert.rejects(warmAudit(ctx, args))
+    assert.equal(cacheScope.hits.size, 0)
+    assert.deepEqual(await warmAudit(ctx, args), [])
+    assert.equal(reads, 2)
+    assert.equal(auditQueue.stats().active, 0)
+  } finally {
+    auditQueue.stop()
+    closeAgents(ctx.config)
+    await cacheScope.stop()
+    server.close()
+  }
+})
 
 test('splits full batches immediately and resumes in order after an invalid response', async () => {
   const batches = []

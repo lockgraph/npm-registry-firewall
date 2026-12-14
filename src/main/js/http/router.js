@@ -14,7 +14,7 @@ const fallback = err => {
   if (err) throw err
 }
 
-export const createRouter = (routes, base = '/') => {
+export const createRouter = (routes, base = '/', onMiss) => {
   const table = routes.map(compile)
   const mount = base.endsWith('/') ? base.slice(0, -1) : base
 
@@ -24,7 +24,7 @@ export const createRouter = (routes, base = '/') => {
       req.base = i < 0 ? req.url : req.url.slice(0, i)
       req.url = i < 0 ? '/' : req.url.slice(i)
     } else {
-      if (!prefix(req.url, mount)) return next()
+      if (!prefix(req.url, mount)) return onMiss ? onMiss(res) : next()
       req.base = (req.base || '') + base
       if (mount) req.url = req.url.slice(mount.length) || '/'
     }

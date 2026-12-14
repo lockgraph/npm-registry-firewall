@@ -157,10 +157,13 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   else req.end(_body || undefined)
 
   if (round) {
-    // A queued request may not emit an error until the agent assigns a socket.
     const cancel = () => {
       reject(httpError(REQUEST_TIMEOUT))
-      if (!req.res?.complete) req.destroy()
+      if (req.res?.complete || req.destroyed) return
+      // Node keeps destroyed requests in the agent queue until a socket frees up.
+      const closed = !req.socket && new Promise(done => req.once('close', done))
+      req.destroy()
+      return closed
     }
     round.pending.add(cancel)
     // Bun can emit request 'close' before the response body has finished.

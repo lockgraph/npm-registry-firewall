@@ -62,7 +62,7 @@ export const createApp = (cfg, {
       ...createRoutes(config, queue, ranking?.record),
       notFound,
       errorBoundary,
-    ], config.server.base)
+    ], config.server.base, res => res.writeHead(404).end())
 
     const stopWork = () => {
       tuning.stop()
@@ -71,15 +71,18 @@ export const createApp = (cfg, {
       queue.stop()
       auditQueue.stop()
       inflater?.stop()
+      closeAgents(config)
+      return Promise.all([cacheScope.stop(), ranking?.stop()])
     }
     return {router, cacheScope, pipelines, startup, ranking, snapshot, tuning, stopWork}
   }
 
-  let state = init()
+  // Validate TLS before allocating cache timers.
   const server = createServer(app, {
     ...config.server,
     router: (ctx, req, res) => state.router(ctx, req, res)
   })
+  let state = init()
 
   return {
     server,
@@ -95,6 +98,7 @@ export const createApp = (cfg, {
       return state.tuning.update(patch)
     },
     async start() {
+      if (server.listening) return server.start()
       if (!state.router) state = init()
       const current = state
       try {
@@ -110,16 +114,13 @@ export const createApp = (cfg, {
           await server.start()
         }
       } catch (error) {
-        current.stopWork()
-        await current.cacheScope.stop()
         current.router = null
+        await current.stopWork()
         throw error
       }
     },
     async stop() {
-      state.stopWork()
-      closeAgents(config)
-      const closing = Promise.all([state.cacheScope.stop(), state.ranking?.stop()])
+      const closing = state.stopWork()
       state.router = null
       if (server.listening) await server.stop()
       await closing

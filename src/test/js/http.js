@@ -53,6 +53,39 @@ const test = testFactory('http', import.meta, async () => {
   }
 })
 
+test('cleans up after a failed bind and retries on the same port', async () => {
+  const busy = http.createServer().listen(0, '127.0.0.1')
+  await once(busy, 'listening')
+  const server = {transport, host: '127.0.0.1', port: busy.address().port}
+  const app = createApp({server, cache: {ttl: 1}, firewall: {}})
+  try {
+    await assert.rejects(app.start(), /EADDRINUSE|Cannot listen/)
+    assert.equal(app.cache.timer, undefined)
+    await new Promise(resolve => busy.close(resolve))
+    await app.start()
+    assert.equal(app.server.address().port, server.port)
+  } finally {
+    if (busy.listening) busy.close()
+    await app.stop()
+  }
+})
+
+if (global.gc && typeof WeakRef === 'function') test('releases stopped app configurations', async () => {
+  const run = async () => {
+    const app = createApp({server: {transport, port: 0, maxConnections: 2}, firewall: {}})
+    await app.start()
+    await app.stop()
+    return new WeakRef(app.config)
+  }
+  const refs = []
+  for (let i = 0; i < 10; i++) refs.push(await run())
+  for (let i = 0; i < 5; i++) {
+    await sleep(10)
+    global.gc()
+  }
+  assert.ok(refs.every(ref => !ref.deref()))
+})
+
 test('serves one serialized snapshot per interval under concurrent polling', async () => {
   let reads = 0, logs = 0
   const cache = {get() {}, size: () => ++reads}
@@ -250,6 +283,24 @@ test('keeps the request deadline while a registry response is pending', async ()
     release.resolve()
     await app.stop()
     server.close()
+  }
+})
+
+test('isolates routes across restarts and closes requests outside the server base', async () => {
+  const create = base => createApp({server: {transport, port: 0, base}, firewall: {}})
+  const a = create('/a'), b = create('/b')
+  const get = (app, base) => request({url: 'http://127.0.0.1:' + app.server.address().port + base + '/healthcheck', timeout: 1000})
+  try {
+    await a.start()
+    assert.equal((await get(a, '/a')).statusCode, 200)
+    await a.stop()
+    await b.start()
+    await a.start()
+    assert.equal((await get(b, '/b')).statusCode, 200)
+    await assert.rejects(get(b, '/a'), {statusCode: 404})
+    assert.equal((await get(a, '/a')).statusCode, 200)
+  } finally {
+    await Promise.all([a.stop(), b.stop()])
   }
 })
 

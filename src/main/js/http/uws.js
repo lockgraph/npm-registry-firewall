@@ -73,8 +73,46 @@ class Response extends EventEmitter {
   }
 }
 
+// µWS retains native callbacks after close. Isolate them from the server and app.
+const idle = [], limited = []
+const bind = (server, maxConnections) => {
+  const route = {}
+  if (maxConnections) {
+    let active = 0
+    server.filter((socket, delta) => {
+      active += delta
+      if (delta > 0 && active > route.limit) socket.close()
+    })
+  }
+  server.any('/*', (raw, request) => {
+    // Request data must be copied before the native callback returns.
+    const headers = Object.create(null)
+    request.forEach((key, value) => { headers[key] = value })
+    const query = request.getQuery()
+    const method = request.getCaseSensitiveMethod()
+    const req = {
+      method, headers,
+      url: request.getUrl() + (query ? '?' + query : ''),
+      socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
+      body: (limit = maxBody) => new Promise((resolve, reject) => {
+        raw.collectBody(limit, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
+      })
+    }
+    route.handle(req, new Response(raw, method === 'HEAD'))
+  })
+  return {server, route}
+}
+
 export const createUwsServer = (app, {host, port, secure, maxConnections}, handle) => {
-  let uws, server, address = null
+  // Reuse plain listeners up to peak concurrency. Never share TLS contexts.
+  const pool = secure ? null : maxConnections ? limited : idle
+  let uws, listener, address = null
+  const close = () => {
+    listener.server.close()
+    listener.route.handle = null
+    pool?.push(listener)
+    listener = address = null
+  }
   const prepare = () => {
     try {
       uws = require('uWebSockets.js')
@@ -90,43 +128,27 @@ export const createUwsServer = (app, {host, port, secure, maxConnections}, handl
     async start() {
       if (address) throw Error('Server is already listening')
       if (!uws) prepare()
-      server = secure ? uws.SSLApp({key_file_name: secure.key, cert_file_name: secure.cert}) : uws.App()
-      if (maxConnections) {
-        let active = 0
-        server.filter((socket, delta) => {
-          active += delta
-          if (delta > 0 && active > maxConnections) socket.close()
+      listener = pool?.pop() || bind(secure
+        ? uws.SSLApp({key_file_name: secure.key, cert_file_name: secure.cert})
+        : uws.App(), maxConnections)
+      try {
+        listener.server.listen(host, Number(port), uws.LIBUS_LISTEN_EXCLUSIVE_PORT, socket => {
+          if (socket) address = {address: host, port: uws.us_socket_local_port(socket)}
         })
+        if (!address) throw Error(`Cannot listen on ${host}:${port}`)
+      } catch (error) {
+        close()
+        throw error
       }
-      server.any('/*', (raw, request) => {
-        // Request data must be copied before the native callback returns.
-        const headers = Object.create(null)
-        request.forEach((key, value) => { headers[key] = value })
-        const query = request.getQuery()
-        const method = request.getCaseSensitiveMethod()
-        const req = {
-          method, headers,
-          url: request.getUrl() + (query ? '?' + query : ''),
-          socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
-          body: (limit = maxBody) => new Promise((resolve, reject) => {
-            raw.collectBody(limit, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
-          })
-        }
-        handle(req, new Response(raw, method === 'HEAD'))
-      })
-      server.listen(host, Number(port), uws.LIBUS_LISTEN_EXCLUSIVE_PORT, socket => {
-        if (socket) address = {address: host, port: uws.us_socket_local_port(socket)}
-      })
-      if (!address) {
-        server.close()
-        throw Error(`Cannot listen on ${host}:${port}`)
-      }
+      listener.route.limit = maxConnections
+      listener.route.handle = handle
       log(app, 'info', `µWS listening on ${host}:${address.port}`)
     },
     async stop() {
-      server.close()
-      log(app, 'info', `µWS stopped on ${host}:${address.port}`)
-      address = null
+      if (!address) return
+      const {port} = address
+      close()
+      log(app, 'info', `µWS stopped on ${host}:${port}`)
     }
   }
 }

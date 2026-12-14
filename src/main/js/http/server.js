@@ -1,5 +1,6 @@
 import http from 'node:http'
 import https from 'node:https'
+import { once } from 'node:events'
 import { Buffer } from 'node:buffer'
 import { StringDecoder } from 'node:string_decoder'
 
@@ -105,16 +106,9 @@ export const createServer = (app, config) => {
   server.on('connection', socket => sockets.add(socket))
 
   server.start = async () => {
-    const {promise, resolve, reject} = makeDeferred()
-    server.listen(port, host, (err) => {
-      if (err) {
-        return reject(err)
-      }
-      resolve()
-      log(app, 'info', `npm-registry-firewall is ready for connections: ${entrypoint}`)
-    })
-
-    return promise
+    server.listen(port, host)
+    await once(server, 'listening')
+    log(app, 'info', `npm-registry-firewall is ready for connections: ${entrypoint}`)
   }
 
   server.stop = async () => {

@@ -55,6 +55,15 @@ test('defaults to Node and rejects unknown transports', () => {
   assert.throws(() => loadConfig({server: {transport: 'uws', port: 'oops'}, firewall: {}}), /server.port/)
 })
 
+if (process.getActiveResourcesInfo) test('invalid TLS configuration leaves no cache timer', () => {
+  const timers = () => process.getActiveResourcesInfo().filter(type => type === 'Timeout').length
+  const file = resolve(__dirname, '../../../package.json')
+  const server = {port: 0, secure: {key: file, cert: file}}
+  const before = timers()
+  assert.throws(() => createApp({server, cache: {ttl: 1}, firewall: {}}))
+  assert.equal(timers(), before)
+})
+
 test('requires the selected µWS transport at startup and supports TLS restarts', async () => {
   const secure = {key: resolve(__dirname, '../../../ssl/key.pem'), cert: resolve(__dirname, '../../../ssl/cert.pem')}
   const app = createApp({server: {transport: 'uws', port: 0, secure}, firewall: {}})

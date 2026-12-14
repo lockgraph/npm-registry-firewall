@@ -6,6 +6,8 @@ import {join} from 'node:path'
 import {assert, sleep, testFactory} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
+import {poolStats} from '../../main/js/http/agent.js'
+import {sendRequest} from '../../main/js/http/client.js'
 import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('startup', import.meta, createRegistry)
@@ -188,9 +190,10 @@ test('bounds concurrent work and cancels outstanding startup on stop or timeout'
 // Observe TCP close directly. Some HTTP adapters emit request close on the first chunk.
 const stallFirstRequest = async partial => {
   const started = makeDeferred(), closed = makeDeferred()
-  let first
+  let first, reads = 0
   const server = createServer(socket => {
     socket.once('data', () => {
+      reads++
       if (first) return socket.end('HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}')
       first = socket
       socket.once('close', closed.resolve)
@@ -203,12 +206,41 @@ const stallFirstRequest = async partial => {
   return {
     registry: 'http://127.0.0.1:' + server.address().port,
     started: started.promise, closed: closed.promise,
+    get reads() { return reads },
+    release: () => first.end('HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'),
     close() {
       first?.destroy()
       server.close()
     }
   }
 }
+
+test('bounds cancelled refresh requests behind a busy socket and resumes when it frees up', async () => {
+  const upstream = await stallFirstRequest(false)
+  const app = create(upstream.registry, {
+    agent: {keepAlive: true, maxSockets: 1},
+    warmup: {packages: [], blocking: true, timeout: 20},
+    refresh: {packages: ['d'], interval: 10}
+  })
+  const pool = () => poolStats(app.config).http
+  const busy = sendRequest(app, {url: upstream.registry + '/busy'})
+  try {
+    await upstream.started
+    await app.start()
+    for (let i = 0; i < 100 && !pool().queued; i++) await sleep(5)
+    await sleep(120)
+    assert.equal(pool().queued, 1)
+    assert.equal(pool().active, 1)
+    upstream.release()
+    await busy
+    for (let i = 0; i < 100 && upstream.reads === 1; i++) await sleep(5)
+    assert.ok(upstream.reads > 1)
+  } finally {
+    upstream.close()
+    await busy.catch(() => {})
+    await app.stop()
+  }
+})
 
 test('releases the only registry socket on warmup timeout', async () => {
   const upstream = await stallFirstRequest(true)

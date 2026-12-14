@@ -81,12 +81,16 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking,
       }
     }
     return new Promise(resolve => {
+      const draining = []
       const finish = (status = 'finished') => {
         if (round.cancelled) return
         log(ctx, 'debug', scope, status)
         round.cancelled = true
         ctx.auditQueue.cancel(round)
-        for (const abort of round.pending) abort()
+        for (const abort of round.pending) {
+          const closed = abort()
+          if (closed) draining.push(closed)
+        }
         round.pending.clear()
         cancel = undefined
         clearTimeout(timer)
@@ -100,8 +104,9 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking,
       // Schedule the next pass only after all active work settles, even on timeout.
       const count = firewall.reduce((n, route) => n + (source.get(route.base)?.size || 0) + popular, 0)
       const length = Math.min(count, performance.warmupConcurrency)
-      Promise.allSettled(Array.from({length}, worker)).then(() => {
+      Promise.allSettled(Array.from({length}, worker)).then(async () => {
         finish()
+        if (draining.length) await Promise.all(draining)
         if (!stopped && refresh) schedule(app)
       })
     })
