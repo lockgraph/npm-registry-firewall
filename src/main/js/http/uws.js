@@ -108,8 +108,8 @@ export const createUwsServer = (app, {host, port, secure, maxConnections}, handl
           method, headers,
           url: request.getUrl() + (query ? '?' + query : ''),
           socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
-          body: () => new Promise((resolve, reject) => {
-            raw.collectBody(maxBody, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
+          body: (limit = maxBody) => new Promise((resolve, reject) => {
+            raw.collectBody(limit, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
           })
         }
         handle(req, new Response(raw, method === 'HEAD'))

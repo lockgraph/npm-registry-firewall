@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {assert, testFactory, transport, objectContaining, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
@@ -242,11 +243,47 @@ test('keeps requested versions and stops scheduling bulk extensions after discon
   assert.deepEqual(seen, versions.slice(0, 3))
 })
 
-if (transport === 'uws') test('bounds bulk advisory bodies and handles invalid JSON', async ({send}) => {
-  for (const body of ['[', ' '.repeat(1024 * 1024) + '[]']) {
-    await assert.rejects(send('/registry/_check/bulk', {method: 'POST', body}), {statusCode: 400})
-  }
+test('preserves transport defaults for bulk bodies and rejects invalid JSON', async ({send}) => {
+  const post = body => send('/registry/_check/bulk', {method: 'POST', body})
+  await assert.rejects(post('['), {statusCode: 400})
+  const large = post(' '.repeat(1024 * 1024) + '[]')
+  if (transport === 'uws') await assert.rejects(large, {statusCode: 400})
+  else assert.equal((await large).body, '{}')
   assert.equal((await send('/healthcheck')).statusCode, 200)
+})
+
+test('limits fixed and chunked bulk bodies in bytes before checking packages', async ({registry}) => {
+  const body = Buffer.from('["d@é"]')
+  const seen = []
+  const filter = ({boundContext}) => { seen.push(boundContext.version) }
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    performance: {bulkMaxBytes: body.length},
+    firewall: {'/r': {registry, rules: [{policy: 'deny', filter}]}}
+  })
+  await app.start()
+  const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk'
+  const chunked = async suffix => {
+    const req = http.request(url, {method: 'POST'})
+    const split = body.indexOf('é') + 1
+    req.write(body.subarray(0, split))
+    req.write(body.subarray(split))
+    req.end(suffix)
+    const [res] = await once(req, 'response')
+    res.resume()
+    await once(res, 'end')
+    return res.statusCode
+  }
+  try {
+    await assert.rejects(request({url, method: 'POST', body: body + ' '}), {statusCode: 400})
+    assert.equal(await chunked(' '), 400)
+    assert.equal(app.cache.size(), 0)
+    assert.equal(await chunked(''), 200)
+    assert.equal((await request({url, method: 'POST', body})).body, '{}')
+    assert.deepEqual(seen, ['é', 'é'])
+  } finally {
+    await app.stop()
+  }
 })
 
 test.smoke('keeps concurrent metadata filtering and tarball rewrites local to each route', async ({send, base}) => {

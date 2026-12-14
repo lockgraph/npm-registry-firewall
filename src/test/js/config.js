@@ -14,15 +14,16 @@ const test = testFactory('config', import.meta)
 
 test('merges per-app performance defaults and rejects unusable limits', () => {
   const options = performance => loadConfig({server: {}, firewall: {}, performance}).performance
-  const overrides = {bulkConcurrency: 2, versionCacheSize: 0, proxyBufferBytes: 0, inflateMaxChunkBytes: 0, auditBatchDelay: 0}
+  const overrides = {bulkConcurrency: 2, bulkMaxBytes: 1024, versionCacheSize: 0, proxyBufferBytes: 0, inflateMaxChunkBytes: 0, auditBatchDelay: 0}
   assert.deepEqual(options(overrides), {...options(), ...overrides})
   assert.equal(options().bulkConcurrency, 32)
+  assert.equal(options().bulkMaxBytes, 0)
   assert.equal(options().inflateConcurrency, 0)
   for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {prefetchConcurrency: -1},
     {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
     {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},
-    {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}]) {
+    {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}, {bulkMaxBytes: -1}, {bulkMaxBytes: 1.5}]) {
     assert.throws(() => options(invalid), /performance/)
   }
 })
