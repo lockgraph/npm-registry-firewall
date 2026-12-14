@@ -1,3 +1,4 @@
+import {constants} from 'node:zlib'
 import {log} from './logger.js'
 
 export const defaults = Object.freeze({
@@ -5,6 +6,7 @@ export const defaults = Object.freeze({
   rangeCacheSize: 64,
   packumentMaxBytes: 0,
   packumentMaxDecodedBytes: 0,
+  gzipLevel: constants.Z_DEFAULT_COMPRESSION,
   inflateMaxChunkBytes: 256 * 1024,
   inflateRatio: 16,
   inflateConcurrency: 0,
@@ -32,8 +34,9 @@ export const performanceOptions = options => {
   if (options?.constructor !== Object) throw TypeError('Expected performance options')
   const result = {...defaults}
   for (const [key, value] of Object.entries(options)) {
-    const min = allowZero.includes(key) ? 0 : 1
-    if (!Object.prototype.hasOwnProperty.call(defaults, key) || !Number.isSafeInteger(value) || value < min || value > 2 ** 31 - 1) {
+    const min = key === 'gzipLevel' ? constants.Z_DEFAULT_COMPRESSION : allowZero.includes(key) ? 0 : 1
+    const max = key === 'gzipLevel' ? constants.Z_BEST_COMPRESSION : 2 ** 31 - 1
+    if (!Object.prototype.hasOwnProperty.call(defaults, key) || !Number.isSafeInteger(value) || value < min || value > max) {
       throw TypeError(`Invalid performance.${key}`)
     }
     result[key] = value

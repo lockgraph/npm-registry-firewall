@@ -2,6 +2,7 @@ import {isAbsolute} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {asArray, require} from '../../util.js'
 import {normalizeFilters, pluginList} from './rules.js'
+import {policyRange} from '../../semver.js'
 import std from '../plugins/std.js'
 import audit, {auditAliases, prepareAuditOptions} from '../plugins/audit.js'
 
@@ -28,7 +29,20 @@ export const normalizePipeline = rules => asArray(rules).flatMap(rule =>
     : [['npm-registry-firewall/std', rule, rule]]
 )
 
-export const getPipeline = async (rules, plugins, dir = process.cwd()) =>
+// Only startup rules can populate this table. Runtime edits use the bounded range cache.
+const prepareRanges = (ranges, options) => {
+  const add = range => {
+    if (!ranges.has(range)) ranges.set(range, policyRange(range)?.sets)
+  }
+  if (options.version) add(options.version)
+  for (const name of options.name || []) {
+    if (typeof name !== 'string') continue
+    const at = name.indexOf('@', 1)
+    if (at !== -1) add(name.slice(at + 1))
+  }
+}
+
+export const getPipeline = async (rules, plugins, dir = process.cwd(), ranges) =>
   Promise.all(normalizePipeline(rules).map(async ([name, options, rule]) => {
     let plugin = name
     if (typeof name === 'string') {
@@ -40,5 +54,6 @@ export const getPipeline = async (rules, plugins, dir = process.cwd()) =>
     if (auditAliases.has(plugin)) plugin = audit
     if (plugin === audit) options = prepareAuditOptions(options)
     if (plugin === std && (options !== rule || !rule._raw)) options = normalizeFilters(options)
+    if (ranges && plugin === std && !options.filter) prepareRanges(ranges, options)
     return [plugin, options, rule]
   }))

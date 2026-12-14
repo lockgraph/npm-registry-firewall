@@ -122,6 +122,7 @@ type TConfig = {
     rangeCacheSize?: number
     packumentMaxBytes?: number
     packumentMaxDecodedBytes?: number
+    gzipLevel?: number
     inflateMaxChunkBytes?: number
     inflateRatio?: number
     inflateConcurrency?: number

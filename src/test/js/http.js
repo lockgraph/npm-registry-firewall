@@ -4,13 +4,16 @@ import {once} from 'node:events'
 import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
-import {createInflater, gunzip} from '../../main/js/zip.js'
+import {createInflater, gzip, gunzip} from '../../main/js/zip.js'
 import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {getDirectives} from '../../main/js/firewall/engine/common.js'
+import {loadPackument} from '../../main/js/firewall/engine/packument.js'
+import {checkTarball} from '../../main/js/firewall/engine/tarball.js'
+import {createCacheScope, cachePrefix} from '../../main/js/cache.js'
 import {createRegistry} from '../fixtures/registry.js'
 
 const chunk = Buffer.alloc(32768, 0xab)
@@ -337,6 +340,52 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
   } finally {
     await app.stop()
   }
+})
+
+test('shares pending mirror reads across routes but isolates priorities, credentials and warmup', async () => {
+  const calls = []
+  const server = http.createServer((req, res) => {
+    calls.push(req.method + ' ' + req.url)
+    if (req.url === '/a/missing') return res.writeHead(404).end()
+    res.end(req.headers.authorization || req.url)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const [a, b] = ['/a', '/b'].map(path => 'http://127.0.0.1:' + server.address().port + path)
+  const config = {firewall: [{registry: [a, b]}, {registry: [a]}]}
+  const cacheScope = createCacheScope(false, {config})
+  const ctx = {cacheScope, config}
+  const read = async (registry, authorization, name = 'pkg', round) => {
+    const packumentPrefix = cachePrefix('packument', registry, authorization)
+    const {raw} = await loadPackument({...ctx, round}, {registry, name, authorization, packumentPrefix})
+    return raw.buffer.toString()
+  }
+  const head = registry => checkTarball(ctx, {registry, url: 'pkg.tgz'})
+  try {
+    const round = {hits: new Map(), pending: new Set()}
+    assert.deepEqual(await Promise.all([
+      read([a, b]), read([b, a]), read([a]), read([a], 'private'), read([a], undefined, 'pkg', round),
+      head([a, b]), head([b, a]), head([a, b])
+    ]), ['/a/pkg', '/b/pkg', '/a/pkg', 'private', '/a/pkg', a + '/pkg.tgz', b + '/pkg.tgz', a + '/pkg.tgz'])
+    assert.deepEqual(calls.sort(), ['GET /a/pkg', 'GET /a/pkg', 'GET /a/pkg', 'GET /b/pkg', 'HEAD /a/pkg.tgz', 'HEAD /b/pkg.tgz'])
+    const missing = () => read([a], undefined, 'missing')
+    const [fallback] = await Promise.all([read([a, b], undefined, 'missing'), assert.rejects(missing(), {statusCode: 404})])
+    assert.equal(fallback, '/b/missing')
+    await assert.rejects(missing(), {statusCode: 404})
+    assert.equal(calls.filter(s => s === 'GET /a/missing').length, 2)
+    assert.equal(cacheScope.hits.size + round.hits.size, 0)
+  } finally {
+    closeAgents(config)
+    cacheScope.stop()
+    server.close()
+  }
+})
+
+test('applies native gzip levels per app and preserves the decoded data', async () => {
+  const compress = gzipLevel => gzip({config: {performance: {gzipLevel}}}, chunk)
+  const [stored, fast] = await Promise.all([compress(0), compress(1)])
+  assert.ok(stored.length > fast.length)
+  for (const body of [stored, fast]) assert.ok((await gunzip({}, body)).equals(chunk))
 })
 
 test('filters uncached metadata on every read regardless of the actual registry encoding', async () => {

@@ -20,12 +20,14 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   assert.equal(options().bulkMaxBytes, 0)
   assert.equal(options().packumentMaxBytes, 0)
   assert.equal(options().packumentMaxDecodedBytes, 0)
+  assert.equal(options().gzipLevel, -1)
+  for (const gzipLevel of [-1, 0, 1, 9]) assert.equal(options({gzipLevel}).gzipLevel, gzipLevel)
   assert.equal(options().inflateConcurrency, 0)
   assert.equal(options().backgroundConcurrency, 0)
   for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {prefetchConcurrency: -1},
     {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1}, {backgroundConcurrency: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
-    {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5},
+    {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5}, {gzipLevel: -2}, {gzipLevel: 10},
     {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},
     {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}, {bulkMaxBytes: -1}, {bulkMaxBytes: 1.5}]) {
     assert.throws(() => options(invalid), /performance/)
