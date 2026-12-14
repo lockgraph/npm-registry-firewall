@@ -1,3 +1,11 @@
+## [2.14.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.0...v2.14.1) (2026-12-14)
+
+### Fixes & improvements
+* fix: release abandoned upstream requests and prevent cache buffer retention ([5c6b5b7](https://github.com/lockgraph/npm-registry-firewall/commit/5c6b5b7ce47fcab590337dba955ad8e8d4dcaaf9))
+* fix: bound memory retention and release resources across server lifecycles ([11f0eeb](https://github.com/lockgraph/npm-registry-firewall/commit/11f0eeb467768fea031eb33f6a87b4d0159757d6))
+* perf: reduce native gunzip buffer allocations ([4d771b5](https://github.com/lockgraph/npm-registry-firewall/commit/4d771b550e74fb41849df0ec7be3670b127a6589))
+* perf: match package name lists once per packument ([e6ce4c2](https://github.com/lockgraph/npm-registry-firewall/commit/e6ce4c2a369b884f59f42fd36869414576b80394))
+
 ## [2.14.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.13.3...v2.14.0) (2026-12-14)
 
 ### Fixes & improvements
