@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {stdPlugin} from '../plugins/std.js'
-import {getDirectives, getPolicy, validateVersions, isExtension} from './common.js'
+import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, httpError} from '../../http/error.js'
 import {log} from '../../logger.js'
@@ -85,22 +85,24 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
   }
   // Built-ins only read the source. Never share decisions that depend on the request.
   const {source, keys} = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
-  const directives = await getDirectives(ctx, {packument: source, boundContext, keys})
-  const denied = deniedMessages(source.name, directives, keys)
+  const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
+  const denied = deniedMessages(source.name, results, keys)
   if (slot === 'policy') {
     // Missing, allowed by default and explicitly denied are distinct outcomes.
     const decisions = new Map()
-    for (const version of keys) {
-      const rule = directives[version]
+    for (let i = 0; i < keys.length; i++) {
+      const version = keys[i], rule = results[i]
       if (rule?.policy !== 'deny' && typeof source.versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
       decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
     }
     return {decisions, denied}
   }
-  const packument = patchPackument({packument: source, directives, entrypoint, registry, keys})
-  if (!Object.keys(packument.versions).length) return {directives, denied}
+  if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {
+    return {directives: byVersion(keys, results), denied}
+  }
+  const packument = patchPackument({packument: source, results, entrypoint, registry, keys})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
-  if (!slot) return {packument, directives, denied, deps}
+  if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
   const body = jsonBuffer(packument)
   const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
   const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
@@ -112,29 +114,54 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
 
 const isStable = version => !/^[^+]*-/.test(version)
 
-export const guessDistTags = (distTags, versions, time) => {
-  let sorted
-  const tags = {}
-  for (const [tag, version] of Object.entries(distTags)) {
-    if (typeof version === 'string' && Object.prototype.hasOwnProperty.call(versions, version)) {
-      tags[tag] = version
-      continue
+// Keep the first release on ties. Invalid dates need the original stable sort.
+const latestVersion = (keys, time) => {
+  let latest, stable, latestTime = -Infinity, stableTime = -Infinity
+  for (const version of keys) {
+    const date = Date.parse(time[version])
+    if (Number.isNaN(date)) return
+    if (date > latestTime) {
+      latest = version
+      latestTime = date
     }
-    if (!sorted) sorted = Object.keys(versions)
-      .map(v => ({v, date: Date.parse(time[v])}))
-      .sort((a, b) => b.date - a.date)
-      .map(item => item.v)
+    if (date > stableTime && isStable(version)) {
+      stable = version
+      stableTime = date
+    }
+  }
+  return stable || latest
+}
+
+export const guessDistTags = (distTags, versions, time) => {
+  const tags = {}
+  const missing = []
+  for (const [tag, version] of Object.entries(distTags)) {
+    const keep = typeof version === 'string' && Object.prototype.hasOwnProperty.call(versions, version)
+    tags[tag] = keep ? version : undefined
+    if (!keep) missing.push(tag)
+  }
+  if (!missing.length) return tags
+  const keys = Object.keys(versions)
+  if (missing.length === 1 && missing[0] === 'latest') {
+    tags.latest = latestVersion(keys, time)
+    if (tags.latest) return tags
+  }
+  const sorted = keys.map(v => ({v, date: Date.parse(time[v])}))
+    .sort((a, b) => b.date - a.date)
+    .map(item => item.v)
+  for (const tag of missing) {
     tags[tag] = tag === 'latest' ? sorted.find(isStable) || sorted[0] : sorted.find(v => v.includes(`-${tag}.`))
   }
   return tags
 }
 
-export const patchPackument = ({packument, directives, entrypoint, registry, keys = Object.keys(packument.versions)}) => {
+export const patchPackument = ({packument, directives, entrypoint, registry,
+  keys = Object.keys(packument.versions), results = keys.map(key => directives[key])}) => {
   const versions = {}
   const registries = asArray(registry)
-  for (const key of keys) {
-    if (getPolicy(directives, key) === 'deny') continue
-    const v = packument.versions[key]
+  for (let i = 0; i < keys.length; i++) {
+    if (results[i]?.policy === 'deny') continue
+    const v = packument.versions[keys[i]]
     let tarball = v.dist.tarball
     for (const r of registries) tarball = tarball.replace(r, entrypoint)
     versions[v.version] = {...v, dist: {...v.dist, tarball}}
@@ -188,14 +215,14 @@ export const getDeps = (packument, limit = Infinity, cache) => {
   return [...names]
 }
 
-const deniedMessages = (name, directives, keys) => {
+const deniedMessages = (name, results, keys) => {
   const denied = new Map()
-  for (const version of keys) {
-    const directive = directives[version]
+  for (let i = 0; i < results.length; i++) {
+    const directive = results[i]
     if (directive?.policy !== 'deny') continue
     const key = directive.pluginName || 'anonymous'
     if (!denied.has(key)) denied.set(key, [])
-    denied.get(key).push(version)
+    denied.get(key).push(keys[i])
   }
   return Array.from(denied, ([plugin, versions]) => `denied ${name} versions: ${versions.join(',')} by ${plugin}`)
 }

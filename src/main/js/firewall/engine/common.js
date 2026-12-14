@@ -43,7 +43,7 @@ export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.ru
 export const isExtension = ([plugin, options]) => plugin === stdPlugin ? !!options.filter : plugin !== auditPlugin
 
 // One compatibility scope per packument, even when a filter checks thousands of versions.
-export const getDirectives = (ctx, args) => ctx.runExtension && args.boundContext?.pipeline?.some(isExtension)
+export const getDirectiveList = (ctx, args) => ctx.runExtension && args.boundContext?.pipeline?.some(isExtension)
   ? ctx.runExtension(ctx, evaluateAll, ctx, args)
   : evaluateAll(ctx, args)
 
@@ -55,10 +55,21 @@ export const validateVersions = (packument, cache) => {
   return keys
 }
 
-const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validateVersions(packument, ctx.cacheScope?.semver)}) => {
-  const pipeline = boundContext?.pipeline || await getPipeline(rules)
+// Only callers requesting a version-keyed result need a second lookup table.
+export const byVersion = (keys, results) => {
   const directives = {}
-  if (!pipeline.length) return directives
+  for (let i = 0; i < results.length; i++) directives[keys[i]] = results[i]
+  return directives
+}
+
+export const getDirectives = async (ctx, args) => {
+  const keys = args.keys ?? validateVersions(args.packument, ctx.cacheScope?.semver)
+  return byVersion(keys, await getDirectiveList(ctx, {...args, keys}))
+}
+
+const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
+  const pipeline = boundContext?.pipeline || await getPipeline(rules)
+  if (!pipeline.length) return []
   const needsTime = pipeline.some(step => isExtension(step) || step[1]?.age || step[1]?.dateRange)
   const run = {ctx, pipeline, boundContext}
   const [first, options, rule] = pipeline[0]
@@ -73,7 +84,7 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validate
       checks = []
     }
   }
-  let results = keys.map(key => {
+  const results = keys.map(key => {
     if (checks) {
       const policy = auditPolicy(checks, key, options, ctx.cacheScope?.semver)
       if (policy) return {rule, options, pluginName: first.name, policy}
@@ -82,9 +93,7 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validate
     const entry = packument.versions[key]
     return evaluate(run, needsTime ? {...entry, time: Date.parse(packument.time[key])} : entry, checks ? 1 : 0)
   })
-  if (results.some(r => r?.then)) results = await Promise.all(results)
-  for (let i = 0; i < keys.length; i++) directives[keys[i]] = results[i]
-  return directives
+  return results.some(r => r?.then) ? Promise.all(results) : results
 }
 
 export const getDirective = async ({rules, entry, boundContext}) => {
