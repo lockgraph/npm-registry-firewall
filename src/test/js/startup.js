@@ -48,6 +48,38 @@ test('shares the background limit across startup and prefetch without blocking c
   }
 })
 
+test('supersedes a live limit without restarting jobs or relying on telemetry', async ({registry}) => {
+  const gate = makeDeferred(), entered = makeDeferred()
+  const started = []
+  const plugin = () => false
+  plugin.warmup = ({name}) => {
+    started.push(name)
+    if (started.length === 2) entered.resolve()
+    return gate.promise
+  }
+  const app = create(registry, {
+    server: {port: 0, metrics: null}, warmup: {packages: ['d', 'plain', 'eventsource']},
+    performance: {backgroundConcurrency: 2}, firewall: {'/r': {registry, rules: [{plugin}]}}
+  })
+  try {
+    await app.start()
+    await entered.promise
+    assert.deepEqual(app.tune({backgroundConcurrency: 1}), {revision: 1, transitioning: true})
+    assert.throws(() => app.tune({backgroundConcurrency: 0, inflateConcurrency: 2}), /inflateConcurrency/)
+    assert.deepEqual(app.tune({}), {revision: 1, transitioning: true})
+    assert.deepEqual(app.tune({backgroundConcurrency: 0}), {revision: 2, transitioning: false})
+    for (let i = 0; i < 50 && started.length < 3; i++) await sleep(5)
+    assert.deepEqual(started.sort(), ['d', 'eventsource', 'plain'])
+    gate.resolve()
+    for (let i = 0; i < 50 && !await get(app, '/ready').catch(() => null); i++) await sleep(5)
+    assert.equal((await get(app, '/ready')).statusCode, 200)
+    assert.deepEqual(app.tune({}), {revision: 2, transitioning: false})
+  } finally {
+    gate.resolve()
+    await app.stop()
+  }
+})
+
 test('warms only the specified route and rechecks policy on a hit', async ({registry}) => {
   const rules = [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]
   const app = create(registry, {

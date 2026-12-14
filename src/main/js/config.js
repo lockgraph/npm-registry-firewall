@@ -29,6 +29,8 @@ const populate = (config) => {
   // assert.ok(config.firewall, 'cfg: firewall')
 
   const zlib = config.zlib || 'node:zlib'
+  const {packumentEncoding = 'gzip'} = config
+  assert.ok(packumentEncoding === 'gzip' || packumentEncoding === 'identity', 'cfg: packumentEncoding')
   const startup = !!config.warmup && typeof config.warmup === 'object'
   const {warmupLimit = 128} = config
   assert.ok(Number.isSafeInteger(warmupLimit) && warmupLimit >= 0, 'cfg: warmupLimit must be a nonnegative integer')
@@ -131,6 +133,7 @@ const populate = (config) => {
     prefetch,
     refresh: config.refresh,
     popularity: config.popularity,
+    packumentEncoding,
     zlib
   }
 }

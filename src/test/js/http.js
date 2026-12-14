@@ -11,6 +11,7 @@ import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {getDirectives} from '../../main/js/firewall/engine/common.js'
+import {createRegistry} from '../fixtures/registry.js'
 
 const chunk = Buffer.alloc(32768, 0xab)
 
@@ -72,6 +73,60 @@ test('serves one serialized snapshot per interval under concurrent polling', asy
   } finally {
     await app.stop()
   }
+})
+
+test('tunes live queues atomically, draining excess work before granting new slots', async () => {
+  const gates = Array.from({length: 4}, makeDeferred)
+  let started = 0
+  const {registry, close} = await createRegistry({advisories: () => gates[started++].promise})
+  const events = []
+  const logger = {info: (msg, data) => { if (msg.startsWith('Concurrency')) events.push([msg, data]) }, debug() {}, error() {}}
+  const app = createApp({
+    server: {transport, port: 0, metricsInterval: 10}, cache: false,
+    performance: {auditConcurrency: 2, auditBatchSize: 1, inflateConcurrency: 2},
+    firewall: {'/r': {registry, rules: [{plugin: 'npm-registry-firewall/audit'}]}}
+  }, {logger})
+  const get = path => request({url: 'http://127.0.0.1:' + app.server.address().port + path})
+  const snapshot = async () => JSON.parse((await get('/metrics/snapshot')).body)
+  const jobs = []
+  try {
+    await app.start()
+    const original = app.config.performance
+    for (const patch of [{auditConcurrency: 0}, {auditConcurrency: 1, bulkMaxBytes: 10}, {inflateConcurrency: 0}]) {
+      assert.throws(() => app.tune(patch))
+      assert.equal(app.config.performance, original)
+    }
+    for (const name of ['d', 'eventsource', 'plain', 'root1']) jobs.push(get('/r/' + name))
+    for (let i = 0; i < 100 && (await snapshot()).queues.audit.queued !== 2; i++) await sleep(5)
+    assert.equal(started, 2)
+    const patch = {auditConcurrency: 1, inflateConcurrency: 3, backgroundConcurrency: 2}
+    assert.deepEqual(app.tune(patch), {revision: 1, transitioning: true})
+    assert.equal(app.tune(patch).revision, 1)
+    await sleep(30)
+    const {queues, tuning} = await snapshot()
+    assert.equal(tuning.transitioning, true)
+    assert.equal(queues.audit.active, 2)
+    assert.equal(queues.audit.concurrency, 1)
+    assert.equal(queues.inflate.concurrency, 3)
+    assert.equal(queues.background.limit, 2)
+    gates[0].resolve({})
+    await Promise.race(jobs)
+    await sleep(30)
+    assert.equal(started, 2)
+    assert.deepEqual((await snapshot()).tuning, {revision: 1, transitioning: false})
+    assert.deepEqual(events[1], ['Concurrency settled', 1])
+    assert.deepEqual(app.tune({auditConcurrency: 3}), {revision: 2, transitioning: false})
+    for (let i = 0; i < 100 && started < 4; i++) await sleep(5)
+    assert.equal(started, 4)
+    for (const gate of gates) gate.resolve({})
+    assert.ok((await Promise.all(jobs)).every(r => r.statusCode === 200))
+  } finally {
+    for (const gate of gates) gate.resolve({})
+    await Promise.allSettled(jobs)
+    await app.stop()
+    await close()
+  }
+  assert.throws(() => app.tune({auditConcurrency: 2}), /stopped/)
 })
 
 test('releases the only connection after a 404 with a body', async ({send}) => {
@@ -281,6 +336,37 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
     assert.deepEqual(JSON.parse(response.body), {'a@1.0.0': 'deny', 'a@1.0.1': 'deny'})
   } finally {
     await app.stop()
+  }
+})
+
+test('filters uncached metadata on every read regardless of the actual registry encoding', async () => {
+  const seen = []
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers['accept-encoding'])
+    const entries = ['1.0.0', '2.0.0'].map(version => [version, {name: 'd', version, dist: {tarball: registry + '/d.tgz'}}])
+    const json = JSON.stringify({name: 'd', versions: Object.fromEntries(entries), time: {}, 'dist-tags': {latest: '1.0.0'}})
+    if (seen.length === 1) res.end(json)
+    else res.writeHead(200, {'content-encoding': 'gzip'}).end(gzipSync(json))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache: false, packumentEncoding: 'identity',
+    firewall: {'/r': {registry, rules: [{name: 'other', policy: 'deny'}, {version: '2', policy: 'deny'}]}}
+  })
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/d'
+    for (const gzip of [false, true]) {
+      const {body} = await request({url, gzip})
+      assert.deepEqual(Object.keys(JSON.parse(body).versions), ['1.0.0'])
+    }
+    assert.deepEqual(seen, ['identity', 'identity'])
+    assert.equal(app.cache.size(), 0)
+  } finally {
+    await app.stop()
+    server.close()
   }
 })
 

@@ -33,6 +33,8 @@ const mixed = process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
 const diverse = process.argv.includes('--diverse')
 const cold = latest || diverse || process.argv.includes('--cold')
+const identity = process.argv.includes('--identity')
+let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
 const many = process.argv.includes('--many')
 const policy = process.argv.includes('--policy')
@@ -63,6 +65,7 @@ async function serve(root, registry, mode, dir) {
   rules.push(rule)
   const config = option('config')
   const app = createApp({
+    packumentEncoding: identity ? 'identity' : 'gzip',
     performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
     server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: {'/r': {registry, rules, token: routeToken ? 'benchmark' : undefined}}
@@ -141,6 +144,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       child.send('start')
       await receive()
       if (batches) batches.auditRequests = batches.maxBatchSize = 0
+      registryReads = registryBytes = 0
       const start = performance.now()
       const times = await load(count)
       const rps = Math.round(count * 1000 / (performance.now() - start))
@@ -149,7 +153,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       times.sort((a, b) => a - b)
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-        rules: ruleCount, routeToken, requestBytes: post ? Buffer.byteLength(post) : 0,
+        rules: ruleCount, routeToken, identity, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
     }
@@ -180,7 +184,12 @@ async function benchmark(root = '.') {
       return res.writeHead(200, {'content-encoding': 'gzip'}).end(advisories)
     }
     const pkg = metadata.get(req.url)
-    if (pkg) return res.writeHead(200, {'content-encoding': 'gzip'}).end(pkg)
+    if (pkg) {
+      registryReads++
+      registryBytes += pkg.length
+      if (!identity) res.setHeader('content-encoding', 'gzip')
+      return res.end(pkg)
+    }
     res.end(req.url === '/-/large' ? payload : 'ok')
   })
   server.listen(0, host)
@@ -211,7 +220,8 @@ async function benchmark(root = '.') {
     if (prefetch && !cold && name === 'pkg') {
       versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))
     }
-    metadata.set('/' + name, gzipSync(JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})))
+    const body = JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})
+    metadata.set('/' + name, identity ? Buffer.from(body) : gzipSync(body))
   }
   const allowed = latest ? releases.slice(0, -1) : releases.slice(0, 1)
   const filtered = b => {

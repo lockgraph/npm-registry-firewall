@@ -5,6 +5,29 @@ import { getDeps, patchPackument } from '../../main/js/firewall/engine/packument
 
 const test = testFactory('packument', import.meta)
 
+test('prunes only definite name misses and preserves the first match for every release', async () => {
+  const name = '@team/pkg'
+  const a = {name, version: '1.0.0'}, b = {name, version: '2.0.0'}
+  const packument = {name, time: {}, versions: {[a.version]: a, [b.version]: b}}
+  const miss = {name: 'other', policy: 'deny'}
+  const policies = async rules => {
+    const result = await getDirectives({}, {packument, rules})
+    return Object.values(result).map(r => r && r.policy)
+  }
+  assert.deepEqual(await policies([miss, miss]), [false, false])
+  for (const rule of [
+    {name: '@team/pkg@1'}, {name: /pkg$/, version: '1'}, {name: '@team/p*', version: '1'},
+    {name: 'other', cond: 'or', version: '1'}
+  ]) {
+    assert.deepEqual(await policies([miss, {...rule, policy: 'allow'}, {policy: 'deny'}]), ['allow', 'deny'])
+  }
+  b.name = 'other'
+  assert.deepEqual(await policies([miss, {policy: 'allow'}]), ['allow', 'deny'])
+  b.name = name
+  const filter = ({entry}) => { entry.name = 'other'; return false }
+  assert.deepEqual(await policies([{filter, policy: 'allow'}, miss]), ['deny', 'deny'])
+})
+
 test('replaces only the missing latest tag and prefers stable releases by publication time', () => {
   const rc = '4.0.0-rc.2'
   const versions = {'2.0.0': {}, [rc]: {}, '1.0.0': {}, '1.1.0': {}}

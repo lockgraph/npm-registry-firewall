@@ -1,7 +1,7 @@
 import {auditPlugin, warmAudit} from './plugins/audit.js'
 import {invoke} from '../extension.js'
 import {log} from '../logger.js'
-import {defaults} from '../performance.js'
+import {createSlots, defaults} from '../performance.js'
 import {makeDeferred} from '../util.js'
 
 // One queue per app. Speculative work must never block a client request.
@@ -9,14 +9,13 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
   const active = new Set()
   const pending = new Map()
   const waiting = new Set()
-  let running = 0
   let stopped = false
+  const slots = createSlots(limit, waiting, resolve => resolve(true))
 
   // Only existing startup and prefetch workers can wait here, one package per worker.
   const run = async (ctx, task, job) => {
     if (stopped || ctx.round?.cancelled) return
-    if (!limit || running < limit) running++
-    else {
+    if (!slots.take()) {
       const {promise, resolve} = makeDeferred()
       const cancel = () => {
         waiting.delete(resolve)
@@ -31,11 +30,7 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
     try {
       if (!stopped && !ctx.round?.cancelled) return await task(ctx, job)
     } finally {
-      const next = waiting.size && waiting.values().next().value
-      if (next) {
-        waiting.delete(next)
-        next(true)
-      } else running--
+      slots.release()
     }
   }
 
@@ -54,9 +49,9 @@ export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, ca
   }
 
   return {
-    run,
+    run, slots,
     stats: () => ({
-      background: {active: running, waiting: waiting.size, limit},
+      background: {active: slots.active, waiting: waiting.size, limit: slots.limit},
       prefetch: {workers: active.size, queued: pending.size, concurrency, capacity}
     }),
     add(ctx, key, task) {

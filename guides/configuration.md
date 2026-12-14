@@ -92,6 +92,7 @@ timeouts and accepts up to 1 MiB per bulk advisory request by default.
 | `agent` | Internal keep-alive HTTP(S) agents | Agent options object or caller-supplied agent instance |
 | `performance` | [Per-app defaults](#performance) | Parsing, buffering and concurrency limits |
 | `log.level` | `info` | Minimum log level |
+| `packumentEncoding` | `gzip` | Request `gzip` or `identity` for registry metadata. Client compression is negotiated separately. |
 | `zlib` | `node:zlib` | Module reference for compression support |
 | `warmup` | `true` | [Startup package lists and local popularity](operations.md#startup-and-refresh). Boolean and numeric values retain legacy prefetch behavior. |
 | `popularity` | Disabled | [Independent popularity provider](operations.md#popularity-provider). Set a bounded top-list limit to opt in. |
@@ -103,6 +104,10 @@ timeouts and accepts up to 1 MiB per bulk advisory request by default.
 For [file storage](operations.md#file-storage), specify `dir`, a positive `ttl` in minutes and a
 positive integer `limit` in bytes. Relative paths start at the process working directory.
 Set `memoryLimit` to keep frequently read files in memory. It defaults to zero bytes.
+
+For a nearby mirror, benchmark `"packumentEncoding": "identity"` with `"cache": null`.
+Uncompressed responses can save CPU at the cost of more network traffic and larger cache
+entries. Check both metadata size limits. The proxy decodes according to the response header.
 
 See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 [Plugins](plugins.md) for plugin registration.
@@ -168,6 +173,29 @@ For large packages, measure both tail latency and peak RSS before increasing buf
 concurrency. Use the [local benchmark](development.md#local-http-benchmark) with your package
 sizes. The [prefetch depth and total name limit](operations.md#dependency-prefetch) still apply
 to the entire dependency tree.
+
+### Live concurrency limits
+
+The host application can change a running instance through the JavaScript API. The proxy
+exposes no HTTP write endpoint and runs no automatic tuning policy.
+
+```js
+const app = createApp({...config, performance: {...config.performance, inflateConcurrency: 4}})
+await app.start()
+const {revision, transitioning} = app.tune({backgroundConcurrency: 2, auditConcurrency: 6, inflateConcurrency: 2})
+```
+
+Only these three fields are accepted. Omitted values stay unchanged. Set `backgroundConcurrency`
+to zero to remove the shared cap. `auditConcurrency` must stay positive. To tune decompression,
+start with a positive `inflateConcurrency` and keep it positive. Zero delegates scheduling to
+the codec, whose active jobs the proxy cannot count. Invalid changes throw before any limit changes.
+
+Increasing a limit wakes queued work immediately. Decreasing it lets active jobs finish and
+holds new jobs in the existing bounded queue until a slot opens. `transitioning` stays true while
+any active count exceeds its target. A later update supersedes earlier targets. Call `app.tune({})`
+to read the status or poll the [cached snapshot](operations.md#health-metrics-and-logs).
+The app logs changes and the end of a transition at `info`. Restarting the same instance retains
+the limits and resets the revision to zero. No values are written to disk.
 
 ### Connection pools
 
