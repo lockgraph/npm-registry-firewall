@@ -1,9 +1,9 @@
-import { showChange } from './viewer-changes.js?v=ac401a3929229be7feea6ce92f211c6b6f68730176e34fa53ec29b3f23097321';
+import { showChange } from './viewer-changes.js?v=f3e5c43bc1b3ac629bacdfa5760cc66777cac077392ed93137ee3d729bf4922e';
 import { createCommitPicker } from './viewer-commit-picker.js?v=fa198f932ab5a235803fc9b0f18b90ebd83900367b7ed9b516792ed51ceea195';
 import { emptyDependencies } from './viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31';
 import { dependencyCounts, loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
 import { dependenciesView } from './viewer-dependencies.js?v=3b66a8c9b0ee9d9e7c3577dd208fdbaadf3b75745c587e7bef5858219bef652b';
-import { loadViewerData, ViewerSummaryChanged } from './viewer-data.js?v=828af979b95394cc1c9cd8c76675ed553d2fedaa60132f432dccf4df15de1a3c';
+import { loadViewerData, ViewerSummaryChanged } from './viewer-data.js?v=0cd9fcae3569e9a61fb43291611c62f25fad8fa43a8d93be9e1b7ccf775386bf';
 import { byId, notice } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { renderFileView } from './viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b';
 import { useCatalog } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';

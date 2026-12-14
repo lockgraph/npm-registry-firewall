@@ -111,7 +111,7 @@ async function readSummaryJson(path, cache) {
     return response.json();
 }
 async function readSummary(cache) {
-    const data = decodeViewerSummary(await readSummaryJson('./summary.json?v=c1e239d4edb7d275e78c7504a89fb5fa6c909ecac9a6b8de23c741989c82e7ce', cache));
+    const data = decodeViewerSummary(await readSummaryJson('./summary.json?v=f3a3db0c407f5a2e40374a3782fa63e8fa9ce1e9128e45f7015f3292580647b3', cache));
     if (data?.schema !== summarySchema || !Array.isArray(data.commits)
         || !validSummaryBlocks(data.blocks, data.commits.length)
         || data.commits.some(commit => !commit || !shaPattern.test(commit.sha) || !commit.quality))
