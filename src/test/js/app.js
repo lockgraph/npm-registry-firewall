@@ -1,9 +1,10 @@
 import http from 'node:http'
 import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
-import {assert, testFactory, transport, objectContaining, smokeOnly} from '../test-utils.js'
+import {assert, testFactory, transport, objectContaining, sleep, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {advisory, createApp, request, runInCtx} from '../../main/js/index.js'
+import {createCacheScope} from '../../main/js/cache.js'
 import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('app', import.meta, async () => {
@@ -222,6 +223,43 @@ test('evaluates a package once per bulk request in input order', async ({registr
   await runInCtx({logger}, check, req, {json: value => { result = value }})
   assert.deepEqual(Object.keys(result), entries)
   assert.equal(denials.length, 2)
+})
+
+test('refills a free bulk slot before the first lookup finishes and preserves input order', async ({registry}) => {
+  const first = makeDeferred(), started = makeDeferred()
+  const entries = ['d@0.1.0', 'plain@1.0.0', 'root1-a@1.0.0', 'root2-a@1.0.0']
+  const filter = async ({boundContext: {name}}) => {
+    if (name === 'd') {
+      started.resolve()
+      await first.promise
+    }
+    if (name === 'plain') await started.promise
+    if (name === 'root1-a') first.resolve()
+    return true
+  }
+  const ctx = {config: {performance: {bulkConcurrency: 2}, log: {level: 'error'}}}
+  const check = advisory({registry, rules: [{policy: 'deny', filter}]})
+  let result
+  await runInCtx(ctx, check, {routeParams: {}, json: async () => entries}, {json: value => { result = value }})
+  assert.deepEqual(Object.keys(result), entries)
+})
+
+test('stops scheduling bulk reads after a sibling fails', async ({registry}) => {
+  const slow = makeDeferred()
+  let reads = 0
+  const cacheScope = createCacheScope({has: () => true, get(key) {
+    reads++
+    if (key.endsWith(':bad')) throw Error('failed lookup')
+    return slow.promise
+  }})
+  const ctx = {cacheScope, config: {performance: {bulkConcurrency: 2}}}
+  const req = {routeParams: {}, json: async () => ['slow@1', 'bad@1', 'next@1']}
+  await assert.rejects(runInCtx(ctx, advisory({registry, rules: []}), req, {}), /failed lookup/)
+  slow.resolve({headers: {}, buffer: Buffer.from('{"versions":{},"time":{},"dist-tags":{}}')})
+  await sleep(0)
+  assert.equal(reads, 2)
+  assert.equal(cacheScope.hits.size, 0)
+  cacheScope.stop()
 })
 
 test('keeps requested versions and stops scheduling bulk extensions after disconnect', async ({registry}) => {

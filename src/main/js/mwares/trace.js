@@ -1,6 +1,6 @@
 import {performance} from 'node:perf_hooks'
 import { genId, once } from '../util.js'
-import { log } from '../logger.js'
+import {infoEnabled, log} from '../logger.js'
 import {pushMetric} from '../metric.js'
 
 export const trace = (ctx, req, res, next) => {
@@ -13,8 +13,7 @@ export const trace = (ctx, req, res, next) => {
     clientIp: req.headers['x-forwarded-for'] || req.socket.remoteAddress
   }
 
-  const level = ctx.config?.log?.level
-  const info = ctx.logger || (level !== 'warn' && level !== 'error')
+  const info = infoEnabled(ctx)
   if (info) log(ctx, 'info', req.method, req.url)
 
   const end = res.end
