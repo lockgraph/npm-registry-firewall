@@ -52,7 +52,7 @@ export async function loadViewerData(mode) {
     };
 }
 async function readSummary(cache) {
-    const response = await fetch('./summary.json?v=a1d1e4b3a0e13c1a8fcfd4efc79db96b2418d4adbac36f5a9462610d5638eee6', { cache });
+    const response = await fetch('./summary.json?v=94ee6fbd6d483a78c4693f004f4953708e2c355237e40f2da78fbbacc46b1e51', { cache });
     if (!response.ok)
         throw new Error('Could not load the repository summary');
     const data = decodeViewerSummary(await response.json());
