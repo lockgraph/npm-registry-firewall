@@ -1,8 +1,8 @@
-import { loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=ee0d0ca644bd7183daf6877c533c7f5a73b9a85d6b5bb0e1a93d9c656a015953';
+import { loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
 import { count, element, quantity, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { unlabelled } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
+import { unlabelled } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
 import { centredText } from './viewer-chart-svg.js?v=f5214bf7ced3fce72ef9b6f7ae59d54149264291c465a60226d1e3b6d646d76f';
-import { ringCanvas, ringWedges } from './viewer-license-ring.js?v=1084cc938c75184b7b6dd76b2a2b0fd67d7f3fc53a35d4146bc55d64a7b798da';
+import { ringCanvas, ringWedges } from './viewer-license-ring.js?v=71ac038d4ed91156d65b21af912acce01d08542180cf3ae7ebedb93e919e38d4';
 import { chartCenter } from './viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5';
 /** A set is a category, neither good nor bad: the first five take a hue each in order, the rest share a grey. */
 const hues = 5;

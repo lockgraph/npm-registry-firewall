@@ -1,11 +1,7 @@
-import { compactJsonSchema, unpackJson } from './compact-json.js?v=24eb9d730f40d1071a5aba9bce38160c079d815ae01e693ef3ba64d80f515bd4';
-export const inspectionStringsSchema = 'urn:repometry:schema:viewer-inspection-strings:1';
-export const sharedInspectionJsonSchema = 'urn:repometry:schema:inspection-shared-json:1';
+import { compactJsonSchema, unpackJson } from './compact-json.js?v=337a9c336078c6fa875b4149d5a4b0f879ec1c6c90127dd7e946f8d1223f22f6';
+const inspectionStringsSchema = 'urn:repometry:schema:viewer-inspection-strings:1';
+const sharedInspectionJsonSchema = 'urn:repometry:schema:inspection-shared-json:1';
 export const inspectionStringsRoute = /^details\/strings-[a-f0-9]{64}\.json$/;
-export function sharedInspectionJson(value, route, ids) {
-    return { ...value, schema: sharedInspectionJsonSchema, sharedStrings: route,
-        strings: value.strings.map(word => ids.get(word) ?? word) };
-}
 export function readInspectionStrings(text) {
     const value = JSON.parse(text);
     if (value?.schema !== inspectionStringsSchema || !Array.isArray(value.strings)

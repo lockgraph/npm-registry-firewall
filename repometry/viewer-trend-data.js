@@ -1,8 +1,8 @@
-import { isMetric, labelOf, metricLabels, metricValue, pluginMetrics } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { isMetric, labelOf, metricLabels, metricValue, pluginMetrics } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 /** The views the viewer draws by hand rather than from one metric's values. */
-const ownViews = new Set(['debt-changes', 'diff-coverage', 'license-kinds']);
+const ownViews = new Set(['debt-changes', 'license-kinds']);
 const ownLabels = {
-    debt: 'Technical debt', 'debt-changes': 'Technical debt changes', 'diff-coverage': 'Changed-line coverage',
+    debt: 'Technical debt', 'debt-changes': 'Technical debt changes',
     'license-kinds': 'License kinds',
 };
 export function viewLabel(view) {
@@ -15,7 +15,7 @@ export function viewMetric(view) {
 const builtinGroups = [
     ['Maintainability', ['debt', 'debt-changes', 'duplication', 'cognitive', 'complexity', 'smells']],
     // Branch and function coverage come from the registry, where the coverage report has them.
-    ['Coverage', ['coverage', 'branch-coverage', 'function-coverage', 'diff-coverage']],
+    ['Coverage', ['coverage', 'branch-coverage', 'function-coverage']],
     ['Security', ['security']],
     // Checked dependencies come from the registry; one chart splits them by license kind.
     ['Legal', ['legal', 'license-kinds']],
@@ -48,7 +48,7 @@ export function currentView(view) {
     return mergedViews.get(view) ?? view;
 }
 export function isTrendView(value) {
-    if (value === 'debt-changes' || value === 'diff-coverage' || value === 'license-kinds')
+    if (value === 'debt-changes' || value === 'license-kinds')
         return true;
     if (isMetric(value) && mergedViews.has(value))
         return true;
@@ -62,14 +62,11 @@ export function trendValue(data, report, metric) {
     return metricValue(report, metric, data.quality[report.sha], data.context?.[report.sha]);
 }
 /**
- * Views that have data in this history, in display order: debt changes need remediation times, and changed-line
- * coverage needs saved pull request reviews.
+ * Views that have data in this history, in display order. Debt changes need remediation times.
  */
 export function availableViews(data) {
     const has = (metric) => data.reports.some(report => trendValue(data, report, metric) !== null);
     const shown = (view) => {
-        if (view === 'diff-coverage')
-            return data.reviews > 0;
         if (view === 'license-kinds')
             return data.reports.some(report => licenseKindsAt(data, report) !== null);
         return has(view === 'debt-changes' ? 'effort' : view);

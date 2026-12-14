@@ -1,4 +1,4 @@
-import { compareInspectionPaths } from './inspection-path-index.js?v=21d660392cba7b6bf93b6a42ba8e607c4f63753f47bc84b9b25ecfd7ae6f987c';
+import { compareInspectionPaths } from './inspection-path-index.js?v=62f3d211838d35b6bef4e5189bc6a74eab1756edba9028e1e9ef4bc0a1216af0';
 export function inspectionHotspots(files) {
     const complexity = files.filter(entry => entry.complexity?.maximum != null)
         .sort((left, right) => right.complexity.maximum - left.complexity.maximum

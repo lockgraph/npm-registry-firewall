@@ -1,61 +1,31 @@
-import { applyInspectionChanges } from './inspection-changes.js?v=f46b0951366e8e6576da46806bd6e9ec02cb12cf0db526696d3547c2faaab1ca';
-import { packJson } from './compact-json.js?v=24eb9d730f40d1071a5aba9bce38160c079d815ae01e693ef3ba64d80f515bd4';
-import { InspectionPaths, inspectionPathIndex, inspectionPathRoute } from './inspection-path-index.js?v=21d660392cba7b6bf93b6a42ba8e607c4f63753f47bc84b9b25ecfd7ae6f987c';
-import { inspectionRecords, isInspectionRecord, restoreInspection } from './inspection-records.js?v=82c01ba5d7f77d39eed159d616f9ffeb97b672f08ec46eff20c238bae43d1380';
-import { inspectionSectionsRoute, readInspectionSections } from './inspection-sections.js?v=008a0c406b1027e267643f2b0995458da2fa60a6a685d9cb7cef67fa7935ce0e';
-import { inspectionStringsRoute, readInspectionStrings, unpackInspectionJson } from './inspection-strings.js?v=82c2115fba39abe4347eaf9739d79d1e236a62d76cf46b6cce28e58cc3fc1579';
-export const inspectionDeltaSchema = 'urn:repometry:schema:viewer-inspection:4';
-const directoryDeltaSchema = 'urn:repometry:schema:viewer-inspection:3';
-const wholePathDeltaSchema = 'urn:repometry:schema:viewer-inspection:2';
-const schemas = [wholePathDeltaSchema, directoryDeltaSchema, inspectionDeltaSchema];
-export const maxInspectionLinks = 16;
-const inspectionRoute = /^(details|inspection)\/([a-f0-9]{40}|[a-f0-9]{64})-[a-f0-9]{64}\.json$/;
-export function inspectionFile(sha, index, set, change) {
-    return JSON.stringify(packJson({ schema: inspectionDeltaSchema, sha, index, ...change, set })) + '\n';
-}
-export function localInspectionFile(asset) {
-    const index = inspectionPathIndex([asset]);
-    return inspectionFile(asset.sha, index, inspectionRecords(asset, new InspectionPaths(index)));
-}
-function parseFile(path, file) {
-    const route = inspectionRoute.exec(path);
-    if (!route || !isInspectionRecord(file) || file.sha !== route[2]
-        || typeof file.sha !== 'string' || typeof file.index !== 'string' || !isInspectionRecord(file.set)) {
-        throw new Error('Invalid inspection asset');
-    }
-    const { sha, index, set, chain, drop } = file;
-    const schema = schemas.find(schema => schema === file.schema);
-    if (schema === undefined)
-        throw new Error('Invalid inspection schema');
-    if (route[1] === 'details' && !inspectionPathRoute.test(index))
-        throw new Error('Invalid inspection index reference');
-    if (chain === undefined && drop === undefined)
-        return { sha, index, set, schema };
-    if (route[1] !== 'details' || !Array.isArray(chain) || chain.length === 0 || chain.length > maxInspectionLinks
-        || !chain.every(link => typeof link === 'string' && link.startsWith('details/') && inspectionRoute.test(link))
-        || !Array.isArray(drop) || !drop.every(key => typeof key === 'string') || new Set(drop).size !== drop.length) {
-        throw new Error('Invalid inspection change');
-    }
-    if (new Set([path, ...chain]).size !== chain.length + 1)
-        throw new Error('Circular inspection changes');
-    return { sha, index, set, schema, chain, drop };
-}
+import { checkInspectionDigest, compactPagesSchema, gzipText, inspectionPagesSchema, packedIndexRoute, readPage } from './inspection-pages.js?v=a4b2a9fe5832a7758ea71d8ec469bb047e9ae899e2553f5223ef22434d238d24';
+import { applyInspectionChanges } from './inspection-changes.js?v=38cc7a7abbfc845b3b496be46cc189ae1929bc5fe62ce53614057156202d549c';
+import { InspectionPaths, inspectionPathRoute } from './inspection-path-index.js?v=62f3d211838d35b6bef4e5189bc6a74eab1756edba9028e1e9ef4bc0a1216af0';
+import { inspectionRowsRoute, readInspectionRows } from './inspection-parts.js?v=50c5a38a634b0a83c4f11ac210d5d0258de0e5301c1e4c2af736f13bb639ac77';
+import { isInspectionRecord, restoreInspection } from './inspection-records.js?v=f976b44ce9ca1cb6b487a16b865f52898aea1baa4ce5b2ec5a4a97dd7814014d';
+import { checkInspectionChain, inspectionRoute, isInlineHeader, parseInspectionFile, readPagesHeader } from './inspection-delta-header.js?v=060b405b2424bce5fb7e6bb01fc87d69f3e6f2a4cd7afec7caa9bdcb44b5725c';
+import { inspectionSectionsRoute, readInspectionSections } from './inspection-sections.js?v=090472e52f15d45aaacb48217800617cd31c2ce6d549b6a3e6f27ec7a894c013';
+import { inspectionStringsRoute, readInspectionStrings, unpackInspectionJson } from './inspection-strings.js?v=bd61023c14e08d8d910ed01a7ff01923232d160c0c282aff656ee076a0eb37af';
+export { inspectionDeltaSchema, maxInspectionLinks } from './inspection-delta-header.js?v=060b405b2424bce5fb7e6bb01fc87d69f3e6f2a4cd7afec7caa9bdcb44b5725c';
 /** A cache per report session shares fetches and leaves failed reads retryable. */
-function cached(load) {
+function cached(load, limit = Infinity) {
     const pending = new Map();
     return path => {
         let result = pending.get(path);
         if (result === undefined) {
             result = load(path).catch((error) => {
-                pending.delete(path);
+                if (pending.get(path) === result)
+                    pending.delete(path);
                 throw error;
             });
             pending.set(path, result);
+            if (pending.size > limit)
+                pending.delete(pending.keys().next().value);
         }
         return result;
     };
 }
-export function inspectionDecoder(load) {
+export function inspectionDecoder(load, loadPage) {
     async function read(path) {
         const text = await load(path);
         if (text === undefined)
@@ -67,12 +37,49 @@ export function inspectionDecoder(load) {
             throw new Error('Invalid inspection strings route');
         return readInspectionStrings(await read(path));
     });
-    const files = cached(async (path) => {
-        if (!inspectionRoute.test(path))
+    /** A checked page's key carries the schema before its id, so one cache of 34 pages holds both kinds. */
+    const pages = cached(async (key) => {
+        const id = key.slice(-64);
+        const bytes = await loadPage?.('details/page-' + id + '.gz');
+        if (!bytes)
+            throw new Error('Inspection page is unavailable');
+        return readPage(bytes, key === id ? undefined : id);
+    }, 34);
+    const page = (id, checked) => pages(checked ? compactPagesSchema + id : id);
+    async function readHeader(path) {
+        const route = inspectionRoute.exec(path);
+        if (!route)
             throw new Error('Invalid inspection route');
-        return parseFile(path, await unpackInspectionJson(JSON.parse(await read(path)), sharedStrings));
-    });
+        const text = await read(path);
+        const header = JSON.parse(text);
+        if (!isInspectionRecord(header) || (header.schema !== inspectionPagesSchema && header.schema !== compactPagesSchema)) {
+            return { legacy: parseInspectionFile(path, await unpackInspectionJson(header, sharedStrings)) };
+        }
+        if (isInlineHeader(header, route)) {
+            return { sha: header.sha, local: await readPage(base64Bytes(header.inline)), paths: new InspectionPaths(header.index) };
+        }
+        const checked = header.schema === compactPagesSchema;
+        if (checked)
+            checkInspectionDigest(new TextEncoder().encode(text), route[3]);
+        return { ...readPagesHeader(header, route, checked ? packedIndexRoute : inspectionPathRoute), checked };
+    }
+    const localHeader = cached(readHeader, 1);
+    const staticHeader = cached(readHeader, 128);
+    const headers = (path) => path.startsWith('inspection/') ? localHeader(path) : staticHeader(path);
+    async function files(path) {
+        const file = (await headers(path)).legacy;
+        if (!file)
+            throw new Error('Invalid inspection change chain');
+        return file;
+    }
     const indexes = cached(async (path) => {
+        const packed = packedIndexRoute.exec(path);
+        if (packed) {
+            const bytes = await loadPage?.(path);
+            if (!bytes)
+                throw new Error('Inspection path index is unavailable');
+            return new InspectionPaths(await gzipText(bytes, packed[1]));
+        }
         if (!inspectionPathRoute.test(path))
             throw new Error('Invalid inspection index route');
         return new InspectionPaths(await read(path));
@@ -82,39 +89,67 @@ export function inspectionDecoder(load) {
             throw new Error('Invalid inspection sections route');
         return readInspectionSections(await read(path));
     });
-    return async (path) => {
+    const rows = cached(async (path) => {
+        if (!inspectionRowsRoute.test(path))
+            throw new Error('Invalid inspection rows route');
+        return readInspectionRows(await unpackInspectionJson(JSON.parse(await read(path)), sharedStrings));
+    });
+    /** A keyframe's parts load together as soon as the keyframe names them. */
+    const frameRows = async (path) => Promise.all(((await files(path)).parts ?? []).map(rows));
+    async function pagedInspection(header) {
+        const [paths, groups] = await Promise.all([indexes(header.index),
+            Promise.all(header.cursors.map(async ([id, end]) => (await page(id, header.checked))(end)))]);
+        const records = Object.create(null);
+        for (const group of groups)
+            assignNew(records, group, 'Duplicate inspection record');
+        if (typeof records.sections === 'string')
+            Object.assign(records, await sharedSections(records.sections));
+        return restoreInspection(header.sha, records, paths, 5);
+    }
+    async function chainedInspection(path) {
         const first = await files(path);
         const chain = first.chain ?? [];
-        const deriveDirectories = first.schema !== wholePathDeltaSchema;
-        const fieldChanges = first.schema === inspectionDeltaSchema;
+        const deriveDirectories = first.version >= 3;
         const ownSections = deriveDirectories && chain.length === 0 && typeof first.set.sections === 'string'
             ? sharedSections(first.set.sections) : undefined;
-        const [paths, ancestors, frameSections] = await Promise.all([
+        const [paths, ancestors, frameSections, parts] = await Promise.all([
             path.startsWith('inspection/') ? new InspectionPaths(first.index) : indexes(first.index),
             Promise.all(chain.map(files)),
             ownSections,
+            frameRows(chain[0] ?? path),
         ]);
-        for (const [position, ancestor] of ancestors.entries()) {
-            if (ancestor.index !== first.index || ancestor.schema !== first.schema)
-                throw new Error('Inspection index changed within a chain');
-            const prefix = ancestor.chain ?? [];
-            if (prefix.length !== position || prefix.some((link, index) => link !== chain[index])) {
-                throw new Error('Inconsistent inspection change chain');
-            }
-        }
+        checkInspectionChain(first, ancestors);
         const records = Object.create(null);
+        for (const part of parts)
+            assignNew(records, part, 'Duplicate inspection path record');
+        const fieldChanges = first.version >= 4;
         for (const next of [...ancestors, first])
             applyInspectionChanges(records, next.set, next.drop, fieldChanges && next.chain !== undefined);
         if (deriveDirectories && records.sections !== undefined) {
             if (typeof records.sections !== 'string')
                 throw new Error('Invalid inspection sections reference');
-            const shared = frameSections ?? await sharedSections(records.sections);
-            for (const [key, value] of Object.entries(shared)) {
-                if (Object.hasOwn(records, key))
-                    throw new Error('Duplicate inspection section');
-                records[key] = value;
-            }
+            assignNew(records, frameSections ?? await sharedSections(records.sections), 'Duplicate inspection section');
         }
-        return restoreInspection(first.sha, records, paths, deriveDirectories, fieldChanges);
+        return restoreInspection(first.sha, records, paths, first.version);
+    }
+    return async (path) => {
+        const header = await headers(path);
+        if (header.local)
+            return restoreInspection(header.sha, header.local(0), header.paths, 5);
+        return header.legacy ? chainedInspection(path) : pagedInspection(header);
     };
+}
+function base64Bytes(text) {
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++)
+        bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+function assignNew(records, source, duplicate) {
+    for (const [key, value] of Object.entries(source)) {
+        if (Object.hasOwn(records, key))
+            throw new Error(duplicate);
+        records[key] = value;
+    }
 }

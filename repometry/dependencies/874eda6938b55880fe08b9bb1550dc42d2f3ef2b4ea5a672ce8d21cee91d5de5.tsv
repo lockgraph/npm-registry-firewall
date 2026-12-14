@@ -1,0 +1,15 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	1
+dev
+licenses	2
+ISC	osi
+MIT	osi
+packages	2
+fflate	0.8.4	0	0	1	7		7
+semver	7.8.5	0	0	0	7		13
+extras	2
+0		1	
+1		2	
+edges	0

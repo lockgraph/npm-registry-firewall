@@ -1,6 +1,6 @@
 import { quantity, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { clauseLabel, parseWord, pluginMeasureList, sameClause } from './viewer-filter.js?v=46f545a606efbd0c2a5e3fb0b788ffda8682f55f10443482ac4ee3e905b909f8';
-import { isIgnored, isLockfile, languageColor, languageOf, lockfilesLabel } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
+import { clauseLabel, parseWord, pluginMeasureList, sameClause } from './viewer-filter.js?v=a163f40b40bc7cd4005578b3946baee5b1f150dc838fdff75f2cf689786ee3b6';
+import { isIgnored, isLockfile, languageColor, languageOf, lockfilesLabel } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
 /** Ready-made conditions offered before anything is typed: the questions people ask of a codebase most. */
 const presets = [
     { text: 'complexity>10', label: 'Complex functions' },
@@ -33,7 +33,7 @@ function categorySuggestions(files, typing) {
         && words.some(phrase => phrase.startsWith(query) || (phrase.includes(' ') && phrase.includes(query)));
     const categories = [
         { label: 'Ignored files', clause: { kind: 'analysed', value: 'no' }, total: files.filter(isIgnored).length,
-            words: ['ignored files', 'ignored:yes', 'not analysed', 'analysed:no'] },
+            words: ['ignored files', 'ignored:yes', 'not analyzed', 'analyzed:no', 'not analysed', 'analysed:no'] },
         { label: lockfilesLabel, clause: { kind: 'lockfile', value: 'yes' }, total: files.filter(file => isLockfile(file.path)).length,
             words: ['lockfiles', 'lockfile:yes'] },
     ];

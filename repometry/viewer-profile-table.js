@@ -1,8 +1,8 @@
 // A list that may run to tens of thousands of rows, as a profile's rules and patterns do in a monorepo.
 import { multiChoice, pager, searchField } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
 import { compareValues, count, element, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { pageSize } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { markSort, sortableTable } from './viewer-table-cells.js?v=283f941fd581618700c48f85c522f18f169ba91e45cfc26b5308c32045a9ac37';
+import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { markSort, sortableTable } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /** Orders by a column: numbers by value, anything else as people read it. */
 function byColumn(sort, ascending) {

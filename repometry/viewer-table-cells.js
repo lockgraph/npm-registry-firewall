@@ -1,7 +1,7 @@
 import { basename, count, element, link, parentPath, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { duplicationContext } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { isLockfile, languageColor, languageOf } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { partialNote } from './viewer-totals.js?v=c9324050fe8d28440228dfac13b6293e8135647a6861db1dc2124b6735fac55a';
+import { duplicationContext } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { isLockfile, languageColor, languageOf } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { partialNote } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
 const icons = { file: 'fx-file-icon', folder: 'fx-folder-icon', component: 'fx-component-icon' };
 /** In the flat list the folder is context and the file name is the subject; a long folder wraps after a slash. */
 function flatLabel(path) {

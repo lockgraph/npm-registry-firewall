@@ -1,0 +1,96 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	1
+dev
+licenses	0
+packages	34
+ansi-styles	4.3.0	0	0		5		15
+balanced-match	1.0.2	0	0		5		6
+brace-expansion	1.1.11	0	0		5		10
+c8	8.0.1	0	0		7		26
+cliui	8.0.1	0	0		5		14
+color-convert	2.0.1	0	0		5		12
+color-name	1.1.4	0	0		5		6
+concat-map	0.0.1	0	0		5		6
+convert-source-map	1.9.0	0	0		5		6
+cross-spawn	7.0.3	0	0		5		14
+emoji-regex	8.0.0	0	0		5		6
+escalade	3.1.1	0	0		5		9
+fflate	0.8.1	0	0		7		6
+find-up	5.0.0	0	0		5		16
+foreground-child	2.0.0	0	0		5		13
+fs.realpath	1.0.0	0	0		5		6
+get-caller-file	2.0.5	0	0		5		9
+glob	7.2.3	0	0		5		20
+has-flag	4.0.0	0	0		5		9
+html-escaper	2.0.2	0	0		5		6
+inflight	1.0.6	0	0		5		10
+inherits	2.0.4	0	0		5		6
+is-fullwidth-code-point	3.0.0	0	0		5		9
+isexe	2.0.0	0	0		5		6
+istanbul-lib-coverage	3.2.0	0	0		5		9
+istanbul-lib-report	3.0.1	0	0		5		14
+istanbul-reports	3.1.6	0	0		5		13
+locate-path	6.0.0	0	0		5		15
+lru-cache	6.0.0	0	0		5		12
+make-dir	4.0.0	0	0		5		15
+minimatch	3.1.2	0	0		5		12
+once	1.4.0	0	0		5		9
+p-limit	3.1.0	0	0		5		15
+p-locate	5.0.0	0	0		5		15
+extras	34
+0		8	
+1		9	
+2		a	
+3		b	
+4		c	
+5		d	
+6		e	
+7		f	
+8		g	
+9		h	
+10		i	
+11		j	
+12		k	
+13		l	
+14		m	
+15		n	
+16		o	
+17		p	
+18		q	
+19		r	
+20		s	
+21		t	
+22		u	
+23		v	
+24		w	
+25		x	
+26		y	
+27		z	
+28		10	
+29	1	1	
+30	1	2	
+31	1	3	
+32	1	4	
+33	1	5	
+edges	19
+0	=color-convert
+2	=balanced-match	=concat-map
+3	=@bcoe/v8-coverage	=@istanbuljs/schema	=find-up	=foreground-child	=istanbul-lib-coverage	=istanbul-lib-report	=istanbul-reports	=rimraf	=test-exclude	=v8-to-istanbul	=yargs	=yargs-parser
+4	=string-width	=strip-ansi	=wrap-ansi
+5	=color-name
+9	=path-key	=shebang-command	=which
+13	=locate-path	=path-exists
+14	=cross-spawn	=signal-exit
+17	=fs.realpath	=inflight	=inherits	=minimatch	=once	=path-is-absolute
+20	=once	=wrappy
+25	=istanbul-lib-coverage	=make-dir	=supports-color
+26	=html-escaper	=istanbul-lib-report
+27	=p-locate
+28	=yallist
+29	=semver
+30	=brace-expansion
+31	=wrappy
+32	=yocto-queue
+33	=p-limit

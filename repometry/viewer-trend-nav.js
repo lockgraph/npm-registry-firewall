@@ -1,6 +1,6 @@
-import { element, link } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { coverageGrade, findingGrade, formatMetric, gradeScope } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { groups, trendValue, viewLabel, viewMetric } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
+import { element, link, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { coverageGrade, findingGrade, formatMetric, gradeScope } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { groups, trendValue, viewLabel, viewMetric } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
 /** A reading in its grade's colour; a grade alone reads as itself. Nothing where there is no reading. */
 function gradeLabel(text, grade) {
     if (!text)
@@ -84,7 +84,7 @@ export function periodControl(data, sha, view, period) {
         if (Number(option) < total)
             select.append(new Option(`Last ${option} inspections`, option, false, option === period));
     }
-    select.append(new Option(`All ${total} inspections`, 'all', false, period === 'all' || Number(period) >= total));
+    select.append(new Option(`All ${quantity(total, 'inspection')}`, 'all', false, period === 'all' || Number(period) >= total));
     select.addEventListener('change', () => { location.hash = data.link(sha, view, select.value); });
     label.append(select);
     return label;

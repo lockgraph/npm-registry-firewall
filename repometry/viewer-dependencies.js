@@ -1,14 +1,14 @@
-import { columnsDropdown, columnToggle } from './viewer-columns.js?v=f0da06bc9f56399bf53a40fd3227f4a21f0a064607639448190beed6c0345309';
+import { columnsDropdown, columnToggle } from './viewer-columns.js?v=c13596a0e49389b92edd6b2d2fe5b4dc4a818602e144f1a3003da44173ca019e';
 import { multiChoice, pager, searchField, segmented } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
-import { offersAdvisories } from './viewer-advisory-rows.js?v=ee31c86d5044da4d609bb7f7ee2b4e6ddda858538ca61f7cba0ebacaa04a0b36';
-import { advisoriesView, viewSwitch } from './viewer-dependency-advisories.js?v=caed2249eee261cb6deda96bbc4f58a92acf14994941850dd29779b06b0284df';
-import { emptyDependencies, packagePanel, totalsPanel } from './viewer-dependency-aside.js?v=7ef95c95836f662ea928215ca62542c84964d90bf370c3a86b0c11570ed54778';
-import { dependencyColumns } from './viewer-dependency-cells.js?v=b758f6448ae4f4f76a78be75cf298c40aaa12d32c4d2dde1a7f9f08873c00c2f';
-import { dependencyRows, ecosystemOf, filterRows, findRow, groupOptions, groupsLabel, packageRoute, recordsDirect, showOptions, unlabelled } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
+import { offersAdvisories } from './viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482';
+import { advisoriesView, viewSwitch } from './viewer-dependency-advisories.js?v=25bb33504e32b93c55b170c88e4244ed92397e10274eb07ef0af64440e8642cf';
+import { emptyDependencies, packagePanel, totalsPanel } from './viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31';
+import { dependencyColumns } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
+import { dependencyRows, ecosystemOf, filterRows, findRow, groupOptions, groupsLabel, packageRoute, recordsDirect, showOptions, unlabelled } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
 import { collator, compareValues, count, element, link, quantity, scrollableTable } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { pageSize } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
+import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
 import { splitView } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { markSort, sortableTable, spokenList } from './viewer-table-cells.js?v=283f941fd581618700c48f85c522f18f169ba91e45cfc26b5308c32045a9ac37';
+import { markSort, sortableTable, spokenList } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
 /**
  * The reader's choices while the viewer stays open, from commit to commit: the sort, the columns and the groups.
  * They stay out of the URL and out of storage, as the Metrics page's columns do.
@@ -33,7 +33,7 @@ function packageLabel(name) {
     label.append(element('span', 'fx-entry-name', name.slice(slash + 1)));
     return label;
 }
-function tableRow(row, columns, shown, target, selected, several) {
+function tableRow(row, { columns, shown, lockfileUnderName }, target, selected) {
     const result = element('tr');
     const name = element('th', 'fx-path-column');
     name.scope = 'row';
@@ -50,8 +50,7 @@ function tableRow(row, columns, shown, target, selected, several) {
         if (tag)
             name.append(element('span', 'fx-entry-tag', tag));
     }
-    // With several lockfiles, the package's own one sits under its name, as the Overview lists it, unless its column is on.
-    if (several && !shown.some(column => column.id === 'lockfile'))
+    if (lockfileUnderName)
         name.append(element('span', 'deps-name-lockfile', row.input.path));
     result.append(name, ...shown.map(column => {
         const cell = element('td', column.numeric ? 'numeric' : '');
@@ -102,6 +101,14 @@ function unlistedNote(inventory) {
         unread.length ? `Repometry does not read ${spokenList(unread)} yet, so ${unread.length > 1 ? 'their' : 'its'} packages are not listed.` : '',
         none.length ? `${spokenList(none)} ${none.length > 1 ? 'list' : 'lists'} no packages.` : '',
     ].filter(Boolean).join(' ');
+}
+/** How many packages the filters leave, and which of them this page of the list shows. */
+function resultText(listed, total, first, visible) {
+    if (!listed)
+        return 'No packages match these filters.';
+    if (listed > pageSize)
+        return `${count(first + 1)}–${count(first + visible)} of ${quantity(listed, 'package')}`;
+    return listed === total ? quantity(listed, 'package') : `${quantity(listed, 'package')} of ${count(total)}`;
 }
 /**
  * The Dependencies page for an inspection's inventory; links keep the page's commit. The summary's counts at the commit
@@ -185,11 +192,9 @@ export function dependenciesView(details, inventory, route, links, counts) {
         markSort(table.headers, index => index === 0 || isShown(columns[index - 1]), settings);
         const visible = pages.slice(list, pageSize);
         const first = pages.page * pageSize;
-        table.body.replaceChildren(...visible.map(row => tableRow(row, columns, shown, rowLink(row), row === selected, inventory.inputs.length > 1)));
-        const filtering = list.length !== rows.length;
-        pages.result.textContent = !list.length ? 'No packages match these filters.'
-            : list.length > pageSize ? `${count(first + 1)}–${count(first + visible.length)} of ${quantity(list.length, 'package')}`
-                : filtering ? `${quantity(list.length, 'package')} of ${count(rows.length)}` : quantity(list.length, 'package');
+        const layout = { columns, shown, lockfileUnderName: inventory.inputs.length > 1 && !shown.some(column => column.id === 'lockfile') };
+        table.body.replaceChildren(...visible.map(row => tableRow(row, layout, rowLink(row), row === selected)));
+        pages.result.textContent = resultText(list.length, rows.length, first, visible.length);
         tableWrap.hidden = list.length === 0;
         showAside(selected ? packagePanel(selected, links, pageLink()) : totalsPanel(list, inventory.inputs, links, counts));
     }

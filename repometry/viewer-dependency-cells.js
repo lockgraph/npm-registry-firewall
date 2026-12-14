@@ -1,9 +1,9 @@
 // The Dependencies table's columns: what each cell shows, how it sorts, and the tag a lockfile fact leaves on the name.
 import { count, element, link, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { columnSpecs, directness, ecosystemOf, findingLevels, findingsSort, recordsFact } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
-import { issueLevels } from './viewer-issue-group.js?v=b167c11d828c03d99360433f9804022fe79c43811f01aece6966f0d83210c282';
+import { columnSpecs, directness, ecosystemOf, findingLevels, findingsSort, recordsFact } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
+import { issueLevels } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
 export const kindNames = { osi: 'OSI-approved', other: 'Other license', unknown: 'Unknown' };
-export const sourceNames = {
+const sourceNames = {
     registry: 'Registry', git: 'Git', url: 'URL', file: 'File', workspace: 'Workspace',
 };
 /** A value the lockfile does not record, or an absence, in the table's quiet tone. */
@@ -30,7 +30,7 @@ export function levelState(item) {
  * side panel lists them by kind. Empty where it has none. A package with advisories leads to them in the Advisories
  * view, where the page offers it.
  */
-export function findingsValue(row, advisoriesLink) {
+function findingsValue(row, advisoriesLink) {
     const levels = findingLevels(row);
     const cell = advisoriesLink !== undefined && row.advisories.length ? link(advisoriesLink, '', 'deps-finding-cell')
         : element('span', 'deps-finding-cell');
@@ -48,7 +48,7 @@ export function groupsValue(item) {
     return element('span', 'deps-groups-cell', item.groups.join(', '));
 }
 /** Direct, the direct dependency that brings the package in, or why neither is known. */
-export function directValue(row) {
+function directValue(row) {
     const known = directness(row);
     if (known.kind === 'direct')
         return element('span', '', 'Direct');

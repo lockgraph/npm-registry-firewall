@@ -1,9 +1,9 @@
-export const inspectionPathSchema = 'urn:repometry:schema:viewer-inspection-paths:1';
+const inspectionPathSchema = 'urn:repometry:schema:viewer-inspection-paths:1';
 export const inspectionPathRoute = /^details\/paths-[a-f0-9]{64}\.txt$/;
 const escapes = { '\\': '\\', t: '\t', n: '\n', r: '\r', '.': '.' };
 const quoted = { '\\': '\\\\', '\t': '\\t', '\n': '\\n', '\r': '\\r' };
 export function compareInspectionPaths(left, right) {
-    return left < right ? -1 : left > right ? 1 : 0;
+    return Number(left > right) - Number(left < right);
 }
 function quote(path) {
     return path.replace(/[\\\t\n\r]/g, character => quoted[character]).replace(/^\.\//, '\\./');
@@ -29,12 +29,7 @@ export class InspectionPathCollector {
         for (const row of inspection.diagnostics)
             if (row.path !== undefined)
                 files.add(row.path);
-        for (const row of inspection.findings ?? []) {
-            if (row.path !== undefined)
-                files.add(row.path);
-            for (const location of row.related ?? [])
-                files.add(location.path);
-        }
+        addFindingPaths(files, inspection.findings ?? []);
         for (const row of inspection.licenseInputs ?? [])
             files.add(row.path);
         for (const { paths } of inspection.components ?? [])
@@ -43,8 +38,25 @@ export class InspectionPathCollector {
         for (const path of Object.keys(inspection.lineCoverage ?? {}))
             files.add(path);
     }
+    snapshot() {
+        return { files: this.files, directories: this.directories };
+    }
+    merge(paths) {
+        for (const path of paths.files)
+            this.files.add(path);
+        for (const path of paths.directories)
+            this.directories.add(path);
+    }
     text() {
-        return encodePaths({ files: this.files, directories: this.directories });
+        return encodePaths(this.snapshot());
+    }
+}
+function addFindingPaths(files, findings) {
+    for (const row of findings) {
+        if (row.path !== undefined)
+            files.add(row.path);
+        for (const location of row.related ?? [])
+            files.add(location.path);
     }
 }
 export function inspectionPathIndex(assets) {
@@ -79,6 +91,16 @@ function encodePaths({ files, directories }) {
     entries.sort((left, right) => compareInspectionPaths(left.sort, right.sort));
     return [inspectionPathSchema, ...entries.flatMap(entry => entry.lines), ''].join('\n');
 }
+/** A directory line starts with "./" and a line under it with a tab; any other line holds a file's complete path. */
+function rowPath(row, directory, child, parent) {
+    if (directory)
+        return unquote(row.slice(2));
+    if (!child)
+        return unquote(row);
+    if (!parent)
+        throw new Error('Invalid inspection path child');
+    return parent + '/' + unquote(row.slice(1));
+}
 export class InspectionPaths {
     entries = [];
     files = new Map();
@@ -91,19 +113,22 @@ export class InspectionPaths {
         for (const row of rows) {
             const directory = row.startsWith('./');
             const child = row.startsWith('\t');
-            if (child && !parent)
-                throw new Error('Invalid inspection path child');
-            const path = directory ? unquote(row.slice(2)) : child ? parent + '/' + unquote(row.slice(1)) : unquote(row);
+            const path = rowPath(row, directory, child, parent);
             if (directory)
                 parent = path;
             else if (!child)
                 parent = undefined;
             const ids = directory ? this.directories : this.files;
-            if ((!directory && !row) || ids.has(path))
+            // A directory line is never empty.
+            if (!row || ids.has(path))
                 throw new Error('Invalid duplicate or empty inspection path');
             ids.set(path, this.entries.length);
             this.entries.push({ path, directory });
         }
+    }
+    /** How many positions the index has. */
+    get size() {
+        return this.entries.length;
     }
     id(path, directory = false) {
         const index = (directory ? this.directories : this.files).get(path);
@@ -112,7 +137,7 @@ export class InspectionPaths {
         return index;
     }
     path(index, directory = false) {
-        const entry = typeof index === 'number' && Number.isSafeInteger(index) ? this.entries[index] : undefined;
+        const entry = Number.isSafeInteger(index) ? this.entries[index] : undefined;
         if (entry === undefined || entry.directory !== directory)
             throw new Error('Invalid inspection path position');
         return entry.path;

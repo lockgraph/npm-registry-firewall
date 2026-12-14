@@ -1,10 +1,10 @@
-import { dependencyCounts } from './viewer-dependency-data.js?v=ee0d0ca644bd7183daf6877c533c7f5a73b9a85d6b5bb0e1a93d9c656a015953';
-import { count } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { dependencyCounts } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
+import { count, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import * as metricFormat from './viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e';
-import * as registry from './viewer-metric-registry.js?v=e5595675fa7e0ca1d94c6598fd1b8ade3d032a45591e4bcf676610b907a88faf';
+import * as registry from './viewer-metric-registry.js?v=aa072f13eb819d5391e8cba0c84b81a1dc0e4f9ecb34e1d752a5e6c9a1026d18';
 /** One name per metric, for every page: Trends, the Overview figures, the Metrics and Issues summaries and columns. */
 export const metricLabels = {
-    coverage: 'Line coverage', lines: 'Physical lines', files: 'Analysed files', functions: 'Functions',
+    coverage: 'Line coverage', lines: 'Physical lines', files: 'Analyzed files', functions: 'Functions',
     complexity: 'Peak cyclomatic', cognitive: 'Cognitive complexity', duplication: 'Duplication',
     debt: 'Technical debt ratio', effort: 'Remediation time', smells: 'Code smells', 'code-lines': 'Code lines',
     classes: 'Classes', comments: 'Comment lines', security: 'Security findings', legal: 'Legal findings',
@@ -31,12 +31,12 @@ export function coverageGrade(ratio) {
 export function findingGrade(counts) {
     return counts.critical ? 'F' : counts.high ? 'D' : counts.medium ? 'C' : counts.low || counts.unknown ? 'B' : 'A';
 }
-export const metricDefinitions = {
+const metricDefinitions = {
     coverage: 'Share of measured lines executed by tests, read from LCOV.',
     lines: 'All lines in inspected source files, including blanks and comments.',
     commits: 'Commits in the history up to the inspected commit.',
     contributors: 'Authors of those commits, by name and email after .mailmap.',
-    files: 'Files in the inspection scope that a plugin analysed.',
+    files: 'Files in the inspection scope that a plugin analyzed.',
     functions: 'Functions and methods found in inspected source files.',
     complexity: 'Highest cyclomatic complexity of any single function.',
     cognitive: 'Sum of cognitive complexity over all functions.',
@@ -59,7 +59,7 @@ export const metricDefinitions = {
     'other-licenses': 'Checked dependencies under a known license the Open Source Initiative has not approved.',
     'unknown-licenses': 'Checked dependencies whose license is missing or could not be identified.',
     dependencies: 'Packages the lockfiles and imported SBOMs list.',
-    'direct-dependencies': 'Packages the project requires itself, where the lockfile records it.',
+    'direct-dependencies': 'Packages the repo requires itself, where the lockfile records it.',
     lockfiles: 'Lockfiles and imported SBOMs that list packages.',
     'dependencies-with-findings': 'Packages with a finding from the dependency license policy check.',
 };
@@ -153,7 +153,7 @@ const readers = {
 /** Where the maintainability grade covers only some files, as in a repository some plugins cannot measure, it says so. */
 export function gradeScope(quality) {
     const scope = quality?.maintainability?.gradeCoverage;
-    return scope && scope.measuredFiles < scope.totalFiles ? `Graded on ${count(scope.measuredFiles)} of ${count(scope.totalFiles)} files` : undefined;
+    return scope && scope.measuredFiles < scope.totalFiles ? `Graded on ${count(scope.measuredFiles)} of ${quantity(scope.totalFiles, 'file')}` : undefined;
 }
 /** A metric's value at a commit; null where the commit has no such measurement. */
 export function metricValue(report, metric, quality, context) {

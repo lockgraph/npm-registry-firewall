@@ -1,0 +1,27 @@
+urn:repometry:schema:viewer-dependency-index:1
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+package-lock.json	npm			0	0	61
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+losses	0
+group-counts	1
+dev	61
+graph	1
+npm-2	npm
+roots	1
+0
+root-edges	1
+0	=c8	=fflate
+parts	4
+93e727e039bb75d26703cb1de6b21f005bde6f2991412e009298eedeb854790e	22
+06d0062f2fc70283a095ba81e84d3a3c320ade1ead57ab050f52f9a7c4507252	37
+63222b5c63fe22966b163e97e8226342acc647c73e3065612967bb28ef5ee0b0	77
+34adfddc9fe0e1ba14adbef7844d2f5a426f3820197c84b4482836dfd0207450	437
+advisory-links	0

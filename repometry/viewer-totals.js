@@ -1,7 +1,7 @@
 import { count } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { sized } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { localCatalog } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { rollUp } from './viewer-metric-registry.js?v=e5595675fa7e0ca1d94c6598fd1b8ade3d032a45591e4bcf676610b907a88faf';
+import { sized } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { localCatalog } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { rollUp } from './viewer-metric-registry.js?v=aa072f13eb819d5391e8cba0c84b81a1dc0e4f9ecb34e1d752a5e6c9a1026d18';
 /** The sum of what the files measured; null where none of them did. */
 export function sum(files, read) {
     let total = null;

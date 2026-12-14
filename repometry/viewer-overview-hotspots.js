@@ -1,17 +1,17 @@
-import { renderSunburst } from './viewer-code-map.js?v=3d0d689a9ac9a04e9949ee60e532f68831118a22969b1d48151533e7ad92e5f2';
-import { dependencyRing } from './viewer-dependency-ring.js?v=531f2f3a92e280e7a4ee4435c43b505e69534b2b8002b2eeaf72f9b340808d6a';
-import { codeByLanguage, languageRing } from './viewer-language-ring.js?v=42fcc136e42873f200774bf314cc66ae09424a8a791947f96d200aa41e4c3ed7';
-import { levelState } from './viewer-dependency-cells.js?v=b758f6448ae4f4f76a78be75cf298c40aaa12d32c4d2dde1a7f9f08873c00c2f';
-import { loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=ee0d0ca644bd7183daf6877c533c7f5a73b9a85d6b5bb0e1a93d9c656a015953';
-import { dependencyRows, findingLevels, findingsSort, hasFindings, packageRoute, worstFinding } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
+import { renderSunburst } from './viewer-code-map.js?v=5671c758e54d0194bd14b7da6cc3a91d3bf09dfff2733bd8a4e2e02036451de1';
+import { dependencyRing } from './viewer-dependency-ring.js?v=697ca9585191a9adbde3516d572098b7a62cabe3dceb503e5ca2fcd07b7e8b42';
+import { codeByLanguage, languageRing } from './viewer-language-ring.js?v=d5c2390cea6b935e2a76412e4a8ba0d0026f859ff5fc8536bda884701afebd5a';
+import { levelState } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
+import { loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
+import { dependencyRows, findingLevels, findingsSort, hasFindings, packageRoute, worstFinding } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
 import { basename, byId, count, element, link, notice, parentPath, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { hotspotScore, scorePeak } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { licenseRing } from './viewer-license-ring.js?v=1084cc938c75184b7b6dd76b2a2b0fd67d7f3fc53a35d4146bc55d64a7b798da';
-import { securityCategories } from './viewer-files.js?v=d4f3af3719114b60d68b186596288a871f98323c0ac2b7fa3918d580ecdeec2c';
-import { band, bandLimits } from './viewer-map-scale.js?v=ff5219add17091927dd37e5618bbf67bd8fb06368ba8fdb952a8b5088fb290b1';
+import { hotspotScore, scorePeak } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { licenseRing } from './viewer-license-ring.js?v=71ac038d4ed91156d65b21af912acce01d08542180cf3ae7ebedb93e919e38d4';
+import { securityCategories } from './viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b';
+import { band, bandLimits } from './viewer-map-scale.js?v=18ac17e12262a457ccb56c3e178e1c24f3a135ea59f148205c9ec7e43cc20d4f';
 import { mapStub } from './viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5';
-import { securityGrades, securityRisks } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { href } from './viewer-route.js?v=3677624681c6b00c1c8e1001f53bdbbc0d3a5e947cbb855882363633b357d2b4';
+import { securityGrades, securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { href } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
 const titles = {
     complexity: 'Maintainability hotspots',
     cognitive: 'Cognitive complexity hotspots',

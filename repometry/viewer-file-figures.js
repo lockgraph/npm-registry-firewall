@@ -1,6 +1,6 @@
-import { collator, compareValues, count, parentPath, percent } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { localValue } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { duration, pluginSpec } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { collator, compareValues, count, parentPath, percent, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { localValue } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { duration, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 /** How a file's or a folder's figures read: ratios as percentages, a dash for what was not measured. */
 export function coverageRatio(entry) {
     const coverage = entry.lineCoverage;
@@ -11,7 +11,7 @@ export function coverageText(entry) {
 }
 export function coverageContext(entry) {
     const value = entry.lineCoverage;
-    return value && value.total > 0 ? `${count(value.covered)} of ${count(value.total)} lines` : undefined;
+    return value && value.total > 0 ? `${count(value.covered)} of ${quantity(value.total, 'line')}` : undefined;
 }
 export function duplicationRatio(entry) {
     const value = entry.quality?.duplication;

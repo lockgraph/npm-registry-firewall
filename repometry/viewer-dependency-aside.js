@@ -1,12 +1,12 @@
 // The Dependencies page's side panel: totals over the packages in view, or the details of the package chosen.
 import { advisoryLink, withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
-import { checksumValue, groupsValue, kindNames, levelState, licenseValue, notRecorded, quiet, sourceValue } from './viewer-dependency-cells.js?v=b758f6448ae4f4f76a78be75cf298c40aaa12d32c4d2dde1a7f9f08873c00c2f';
+import { checksumValue, groupsValue, kindNames, levelState, licenseValue, notRecorded, quiet, sourceValue } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
 import { count, element, externalLink, fact, facts, link, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { asidePanel, asideSection } from './viewer-file-aside.js?v=97617e131bb761b47043bd8ae01dc2d3e0d65d53155b9c59520e430819742428';
-import { advisoryLabel, advisoryNote, dependencyTotals, directness, recordsDirect, recordsFact } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
-import { advisoryTotals } from './viewer-advisory-rows.js?v=ee31c86d5044da4d609bb7f7ee2b4e6ddda858538ca61f7cba0ebacaa04a0b36';
-import { issueLevels } from './viewer-issue-group.js?v=b167c11d828c03d99360433f9804022fe79c43811f01aece6966f0d83210c282';
-import { spokenList } from './viewer-table-cells.js?v=283f941fd581618700c48f85c522f18f169ba91e45cfc26b5308c32045a9ac37';
+import { asidePanel, asideSection } from './viewer-file-aside.js?v=c15026e7947bb1a6653d672dbfa1924e1db028ff8fceb0f77b18b138693dff28';
+import { advisoryLabel, advisoryNote, dependencyTotals, directness, recordsDirect, recordsFact } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
+import { advisoryTotals } from './viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482';
+import { issueLevels } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
+import { spokenList } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
 const licenseSourceLabels = {
     'go-module-cache': 'Identified from the license text in the local Go module cache',
     'package-store-declaration': 'Declared by the locally installed package',
@@ -55,7 +55,7 @@ export function advisoryTotalsPanel(list, inputs, counts) {
     return aside;
 }
 /**
- * The chain from the project down to the package. Without dependency links in this inspection there is no section:
+ * The chain from the repo down to the package. Without dependency links in this inspection there is no section:
  * the viewer cannot tell a lockfile that lacks them from an inspection made before they were read, so it blames neither.
  */
 function chainSection(row) {
@@ -63,11 +63,11 @@ function chainSection(row) {
         return [];
     const known = directness(row);
     if (known.kind === 'direct')
-        return [asideSection('Chain', element('p', 'fx-note', 'Required by the project itself.'))];
+        return [asideSection('Chain', element('p', 'fx-note', 'Required by the repo itself.'))];
     if (known.kind !== 'via')
         return [];
     const chain = element('ol', 'deps-chain');
-    chain.append(element('li', '', 'Project'), ...row.chain.map(name => element('li', '', name)));
+    chain.append(element('li', '', 'repo'), ...row.chain.map(name => element('li', '', name)));
     return [asideSection('Chain', chain)];
 }
 /** The package's advisories, the most severe first: each leads to its own page, with what it says and where it is fixed. */

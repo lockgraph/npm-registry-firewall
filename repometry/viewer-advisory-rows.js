@@ -1,7 +1,7 @@
 // The Dependencies page's Advisories view: one row per known advisory, joined to the packages it affects.
-import { advisoryLabel, directness } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
+import { advisoryLabel, directness } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
 import { collator, compareValues, contains } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { levelOrder } from './viewer-issue-group.js?v=b167c11d828c03d99360433f9804022fe79c43811f01aece6966f0d83210c282';
+import { levelOrder } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
 /**
  * Whether the page offers its Advisories view: only where the advisories were checked at the commit and some package
  * links to a known one. Otherwise the switch is not drawn at all, since the view would have nothing to show.
@@ -12,7 +12,7 @@ export function offersAdvisories(counts, inventory) {
         && inventory.inputs.some(input => input.packages.some(item => item.advisories?.some(index => known[index] !== undefined)));
 }
 /** The level first (critical first), then the higher CVSS score, then the label. */
-export function advisoryOrder(a, b) {
+function advisoryOrder(a, b) {
     return levelOrder[a.advisory.level] - levelOrder[b.advisory.level] || (b.advisory.cvss ?? -1) - (a.advisory.cvss ?? -1)
         || collator.compare(a.label, b.label);
 }

@@ -1,10 +1,10 @@
 import { collator, count, element, inside, parentPath, svgElement } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { coverageText, duplicationText, fileHref, hotspotScore } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { band, bandLimits, levelLegend, meaningOf, palette, relativePeaks, scoreLabel, spreadLevels, sunburstLegend } from './viewer-map-scale.js?v=ff5219add17091927dd37e5618bbf67bd8fb06368ba8fdb952a8b5088fb290b1';
+import { coverageText, duplicationText, fileHref, hotspotScore } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { band, bandLimits, levelLegend, meaningOf, palette, relativePeaks, scoreLabel, spreadLevels, sunburstLegend } from './viewer-map-scale.js?v=18ac17e12262a457ccb56c3e178e1c24f3a135ea59f148205c9ec7e43cc20d4f';
 import { fullCircle, mapShape, readout, shapeSwitch, startAngle } from './viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5';
-import { securityRisks } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 import { centerLabel, drawRings } from './viewer-sunburst.js?v=0c138b469b1cfee0eb7587bde2c0b16f298b40afbae3a03b1bca22075151afaa';
-import { unreadFolders } from './viewer-totals.js?v=c9324050fe8d28440228dfac13b6293e8135647a6861db1dc2124b6735fac55a';
+import { unreadFolders } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
 import { drawTiles } from './viewer-treemap.js?v=3f73938a572dc2d46b3fca614c72ed56ecc29da152c7327988bf92e7c6d01744';
 /** The files and folders under the map's folder, by parent, sized by code lines where the folder has them. */
 function mapTree(metrics, directory, metric, useCodeLines, levels) {
@@ -149,7 +149,7 @@ export function renderSunburst(details, options) {
     const reading = (branch) => security ? securityRisks[branch.score]
         : branch.score === null ? 'Not measured' : `${count(branch.score)} ${scoreLabel(metric)}`;
     // What the map encodes is said to assistive technology; on screen the legend's scale carries it.
-    const meaning = security ? 'Colour shows the worst security finding.' : meaningOf(metric);
+    const meaning = security ? 'Color shows the worst security finding.' : meaningOf(metric);
     const description = `${shape === 'tiles' ? 'Tile' : 'Wedge'} size shows ${units}. ${meaning}`;
     if (!compact)
         panel.append(mapLegend(metric, limits, security, grey));

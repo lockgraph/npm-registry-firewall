@@ -1,8 +1,6 @@
-import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { languageIdOf, syntaxOf } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-const form = (kind, start, end, multiline = false, raw = false) => ({ kind, start, end, multiline, raw });
+export const form = (kind, start, end, multiline = false, raw = false) => ({ kind, start, end, multiline, raw });
 /** The syntax data in the shape the scanner reads: forms longest marker first, words as sets. */
-function grammarOf({ lineComments = [], blockComments = [], strings = [], stringPrefixes = [], keywords, regexAfter, nestedBlockComments }) {
+export function grammarOf({ lineComments = [], blockComments = [], strings = [], stringPrefixes = [], keywords, regexAfter, nestedBlockComments }) {
     const forms = [
         ...lineComments.map(start => form('c', start, '', false, true)),
         ...blockComments.map(([start, end]) => ({ ...form('c', start, end, true, true), nested: nestedBlockComments })),
@@ -28,13 +26,15 @@ function closeAt(line, from, open) {
                 return [next, true];
             at = next + open.end.length;
         }
+        else if (!open.raw && line[at] === '\\')
+            at += 2;
         else
-            at += !open.raw && line[at] === '\\' ? 2 : 1;
+            at += 1;
     }
     return [line.length, false];
 }
 /** Takes the run up to `stop` as one token. */
-function take(cursor, kind, stop) {
+export function take(cursor, kind, stop) {
     cursor.push(kind, cursor.line.slice(cursor.at, stop));
     cursor.at = stop;
 }
@@ -78,36 +78,19 @@ function begin(cursor, opened, prefix) {
     else
         close(cursor.state, opened);
 }
+// A regular expression literal: escapes, and character classes, in which a slash does not end it; then its flags.
+const regexLiteral = /\/(?:[^\\/[]|\\[^]|\[(?:[^\\\]]|\\[^])*\])*\/[a-z]*/iy;
 /**
- * The end of a regular expression literal that starts at `at`, its flags included, honouring escapes and character
- * classes; -1 where the line has no closing slash, so the slash divides after all.
+ * The end of a regular expression literal that starts at `at`, its flags included; -1 where the line has no closing
+ * slash, so the slash divides after all.
  */
 function regexEnd(line, at) {
-    let end = at + 1;
-    let inClass = false;
-    while (end < line.length) {
-        const current = line[end];
-        if (current === '\\') {
-            end += 2;
-            continue;
-        }
-        if (current === '/' && !inClass)
-            break;
-        if (current === '[')
-            inClass = true;
-        else if (current === ']')
-            inClass = false;
-        end += 1;
-    }
-    if (end >= line.length)
-        return -1;
-    end += 1;
-    while (end < line.length && /[a-z]/i.test(line[end]))
-        end += 1;
-    return end;
+    regexLiteral.lastIndex = at;
+    return regexLiteral.test(line) ? regexLiteral.lastIndex : -1;
 }
-const char = (cursor, offset = 0) => cursor.line[cursor.at + offset];
-function marked(cursor) {
+export const char = (cursor, offset = 0) => cursor.line[cursor.at + offset];
+/** Takes a comment or string form that starts where the cursor stands, and says whether one did. */
+export function marked(cursor) {
     const found = cursor.grammar.forms.find(candidate => cursor.line.startsWith(candidate.start, cursor.at));
     if (!found)
         return false;
@@ -161,7 +144,7 @@ const starts = [
     },
 ];
 /** Adds a run to a line's runs, joining plain text into one run between coloured ones. */
-function pushRun(result, kind, value) {
+export function pushRun(result, kind, value) {
     if (!value)
         return;
     const last = result.at(-1);
@@ -189,67 +172,12 @@ function scanLine(cursor) {
             starts.find(start => start(cursor));
     }
 }
-function scanLines(grammar, scan) {
+/** A tokenizer that scans each line by `scan`, with the state the grammar's forms carry from line to line. */
+export function scanLines(grammar, scan) {
     const state = { open: undefined, commentDepth: 0, regexAllowed: true };
     return line => {
         const result = [];
         scan({ line, grammar, at: 0, state, push: (kind, value) => pushRun(result, kind, value) });
         return result;
     };
-}
-// Bash Reference Manual §§3.1.2, 3.1.3 and 3.2.1. Colour complete unquoted words without parsing their command position.
-const shellGrammar = {
-    ...grammarOf({ keywords: ['case', 'coproc', 'do', 'done', 'elif', 'else', 'esac', 'fi', 'for', 'function',
-            'if', 'in', 'select', 'then', 'time', 'until', 'while'] }),
-    forms: [
-        form('s', "$'", "'"), form('s', '$"', '"'),
-        form('s', "'", "'", false, true), form('s', '"', '"'),
-    ],
-};
-const shellBoundary = /^[ \t;|&()<>]$/;
-const shellWord = /^(?:[^ \t;|&()<>'"\\$]|\$(?!['"]))+/;
-function scanShellLine(cursor) {
-    let wordStart = true;
-    while (cursor.at < cursor.line.length)
-        wordStart = scanShellPart(cursor, wordStart);
-}
-/** Returns whether the next token begins a shell word. */
-function scanShellPart(cursor, wordStart) {
-    if (marked(cursor))
-        return false;
-    const current = char(cursor);
-    if (wordStart && current === '#') {
-        take(cursor, 'c', cursor.line.length);
-        return false;
-    }
-    if (shellBoundary.test(current)) {
-        take(cursor, '', cursor.at + 1);
-        return true;
-    }
-    if (current === '\\') {
-        take(cursor, '', Math.min(cursor.at + 2, cursor.line.length));
-        return false;
-    }
-    const word = shellWord.exec(cursor.line.slice(cursor.at))[0];
-    const next = char(cursor, word.length);
-    const keyword = wordStart && (next === undefined || shellBoundary.test(next)) && cursor.grammar.keywords.has(word);
-    take(cursor, keyword ? 'k' : '', cursor.at + word.length);
-    return false;
-}
-export function sourceTokenizer(path) {
-    const syntax = syntaxOf(path);
-    const language = languageIdOf(path);
-    if (syntax === undefined && (language === 'shell' || language === 'bash') && /\.(?:sh|bash)$/i.test(path)) {
-        return scanLines(shellGrammar, scanShellLine);
-    }
-    return tokenizer(syntax);
-}
-/** A line's runs as nodes: coloured spans and plain text. */
-export function runNodes(lineRuns) {
-    return lineRuns.map(([kind, value]) => kind ? element('span', `tok-${kind}`, value) : document.createTextNode(value));
-}
-/** Highlights a file's lines, or a snippet of them, by the syntax of the file's language. */
-export function highlighter(path) {
-    const tokenize = sourceTokenizer(path);
-    return line => runNodes(tokenize(line));
 }

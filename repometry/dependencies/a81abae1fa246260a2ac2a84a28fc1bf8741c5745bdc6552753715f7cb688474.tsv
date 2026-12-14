@@ -1,0 +1,64 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	1
+dev
+licenses	0
+packages	22
+path-exists	4.0.0	0	0		5		9
+path-is-absolute	1.0.1	0	0		5		9
+path-key	3.1.1	0	0		5		9
+require-directory	2.1.1	0	0		5		9
+rimraf	3.0.2	0	0		5		15
+semver	7.5.4	0	0		5		15
+shebang-command	2.0.0	0	0		5		12
+shebang-regex	3.0.0	0	0		5		9
+signal-exit	3.0.7	0	0		5		6
+string-width	4.2.3	0	0		5		14
+strip-ansi	6.0.1	0	0		5		12
+supports-color	7.2.0	0	0		5		12
+test-exclude	6.0.0	0	0		5		14
+v8-to-istanbul	9.0.1	0	0		5		14
+which	2.0.2	0	0		5		15
+wrap-ansi	7.0.0	0	0		5		17
+wrappy	1.0.2	0	0		5		6
+y18n	5.0.8	0	0		5		9
+yallist	4.0.0	0	0		5		6
+yargs	17.7.2	0	0		5		18
+yargs-parser	21.1.1	0	0		5		9
+yocto-queue	0.1.0	0	0		5		12
+extras	22
+0		16	
+1	1	7	
+2	1	8	
+3	1	9	
+4	1	a	
+5	1	b	
+6	1	c	
+7	1	d	
+8	1	e	
+9	1	f	
+10	1	g	
+11	1	h	
+12	1	i	
+13	1	j	
+14	1	k	
+15	1	l	
+16	1	m	
+17	1	n	
+18	1	o	
+19	1	p	
+20	1	q	
+21	1	r	
+edges	11
+4	=glob
+5	=lru-cache
+6	=shebang-regex
+9	=emoji-regex	=is-fullwidth-code-point	=strip-ansi
+10	=ansi-regex
+11	=has-flag
+12	=@istanbuljs/schema	=glob	=minimatch
+13	=@jridgewell/trace-mapping	=@types/istanbul-lib-coverage	=convert-source-map
+14	=isexe
+15	=ansi-styles	=string-width	=strip-ansi
+19	=cliui	=escalade	=get-caller-file	=require-directory	=string-width	=y18n	=yargs-parser

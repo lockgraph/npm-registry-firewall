@@ -1,13 +1,13 @@
 import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { bandLabels as pluginBandLabels, bandOf, bandScale } from './viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e';
-import { labelOf, pluginSpec } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { ancestors } from './viewer-totals.js?v=c9324050fe8d28440228dfac13b6293e8135647a6861db1dc2124b6735fac55a';
+import { labelOf, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { ancestors } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
 const bandMeaning = {
-    complexity: 'Colour shows the most complex function.',
-    cognitive: 'Colour shows cognitive complexity relative to the highest file, or folder at the same depth.',
-    missedLines: 'Colour shows the share of uncovered lines.',
-    duplication: 'Colour shows the share of duplicated code lines.',
-    churn: 'Colour shows Git changes relative to the busiest file, or folder at the same depth.',
+    complexity: 'Color shows the most complex function.',
+    cognitive: 'Color shows cognitive complexity relative to the highest file, or folder at the same depth.',
+    missedLines: 'Color shows the share of uncovered lines.',
+    duplication: 'Color shows the share of duplicated code lines.',
+    churn: 'Color shows Git changes relative to the busiest file, or folder at the same depth.',
 };
 /**
  * The band limits used when the profile sets none. Coverage steps by the coverage grades (A from 90% covered, F under
@@ -54,7 +54,7 @@ export function meaningOf(metric) {
     const plugin = pluginSpec(metric);
     if (!plugin)
         return bandMeaning[metric];
-    return `Colour shows ${plugin.label.toLowerCase()}${plugin.descriptor.bands ? '' : ' relative to the highest file, or folder at the same depth'}.`;
+    return `Color shows ${plugin.label.toLowerCase()}${plugin.descriptor.bands ? '' : ' relative to the highest file, or folder at the same depth'}.`;
 }
 function step(value, bounds) {
     const index = bounds.findIndex(limit => value <= limit);

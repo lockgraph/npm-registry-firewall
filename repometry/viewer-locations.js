@@ -5,7 +5,7 @@ export function allLocations(finding) {
     ];
 }
 /** The distinct files a finding touches. */
-export function locationPaths(finding) {
+function locationPaths(finding) {
     return new Set(allLocations(finding).map(location => location.path));
 }
 export function atPath(finding, path) {

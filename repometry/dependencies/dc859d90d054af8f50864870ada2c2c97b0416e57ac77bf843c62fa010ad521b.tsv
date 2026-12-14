@@ -1,0 +1,58 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	0
+licenses	0
+packages	22
+path-exists	4.0.0	0			5		4
+path-is-absolute	1.0.1	0			5	1	4
+path-key	2.0.1	0			5		4
+path-type	4.0.0	0			5		4
+picocolors	1.0.0	0			5		4
+picomatch	2.3.1	0			5		4
+pseudomap	1.0.2	0			5		4
+queue-microtask	1.2.3	0			5		4
+readdirp	3.6.0	0			5		6
+reusify	1.0.4	0			5		4
+run-parallel	1.2.0	0			5		6
+shebang-command	1.2.0	0			5		6
+shebang-regex	1.0.0	0			5		4
+signal-exit	3.0.7	0			5		4
+size-limit	7.0.8	0			5		13
+slash	3.0.0	0			5		4
+strip-eof	1.0.0	0			5		4
+to-regex-range	5.0.1	0			5		6
+tslib	2.3.1	0			5		4
+which	1.3.1	0			5		6
+yallist	2.1.2	0			5		4
+yocto-queue	0.1.0	0			5		4
+extras	22
+0		pkg:npm/path-exists@4.0.0	
+1	13	is-absolute@1.0.1	
+2	13	key@2.0.1	
+3	13	type@4.0.0	
+4	9	icocolors@1.0.0	
+5	12	match@2.3.1	
+6	9	seudomap@1.0.2	
+7	8	queue-microtask@1.2.3	
+8	8	readdirp@3.6.0	
+9	10	usify@1.0.4	
+10	9	un-parallel@1.2.0	
+11	8	shebang-command@1.2.0	
+12	16	regex@1.0.0	
+13	9	ignal-exit@3.0.7	
+14	10	ze-limit@7.0.8	
+15	9	lash@3.0.0	
+16	9	trip-eof@1.0.0	
+17	8	to-regex-range@5.0.1	
+18	9	slib@2.3.1	
+19	8	which@1.3.1	
+20	8	yallist@2.1.2	
+21	9	octo-queue@0.1.0	
+edges	6
+8	=picomatch
+10	=queue-microtask
+11	=shebang-regex
+14	=bytes-iec	=chokidar	=ci-job-number	=globby	=lilconfig	=mkdirp	=nanospinner	=picocolors
+17	=is-number
+19	=isexe

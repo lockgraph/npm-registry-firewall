@@ -1,15 +1,15 @@
 // The Dependencies page's Advisories view: the known advisories as a table, each with the packages it affects, and their totals.
 import { advisoryLink, withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
-import { advisoryColumns, advisoryRows, chainText, filterAdvisories, packageVersion, sortAdvisories } from './viewer-advisory-rows.js?v=ee31c86d5044da4d609bb7f7ee2b4e6ddda858538ca61f7cba0ebacaa04a0b36';
+import { advisoryColumns, advisoryRows, chainText, filterAdvisories, packageVersion, sortAdvisories } from './viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482';
 import { pager, searchField, segmented } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
-import { advisoryTotalsPanel } from './viewer-dependency-aside.js?v=7ef95c95836f662ea928215ca62542c84964d90bf370c3a86b0c11570ed54778';
-import { levelState } from './viewer-dependency-cells.js?v=b758f6448ae4f4f76a78be75cf298c40aaa12d32c4d2dde1a7f9f08873c00c2f';
-import { packageRoute } from './viewer-dependency-rows.js?v=314cffc30a98b31429c9c23dc4a23a6a0e33afb9fd3feb3ded9f79a18492556c';
+import { advisoryTotalsPanel } from './viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31';
+import { levelState } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
+import { packageRoute } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
 import { element, link, scrollableTable } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { pageSize } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { tableSummary } from './viewer-profile-table.js?v=7b5b2eabc029887cc182898656002c5d38deb032524a2371bc56ce57535cf982';
+import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { tableSummary } from './viewer-profile-table.js?v=b041aa128ec17481b951060551b45c292b5d615375616944e98c12d29165fbfc';
 import { splitView } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { markSort, sortableTable } from './viewer-table-cells.js?v=283f941fd581618700c48f85c522f18f169ba91e45cfc26b5308c32045a9ac37';
+import { markSort, sortableTable } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
 /** The reader's sort while the viewer stays open, by column, so it survives a commit whose table lacks a column. */
 const settings = { sort: 'level', ascending: true };
 /** The page's two views; a switch leaves the other view's search behind, since a CVE matches no package. */

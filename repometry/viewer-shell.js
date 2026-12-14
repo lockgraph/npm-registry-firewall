@@ -1,8 +1,8 @@
-import { byId, count } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { labelOf } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { href, pages } from './viewer-route.js?v=3677624681c6b00c1c8e1001f53bdbbc0d3a5e947cbb855882363633b357d2b4';
-import { charted, stableWindow } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
-import { renderSeries } from './viewer-trend-series.js?v=d96c0bc61333964a54b67712c1a96edc0234fdf0fc1fa83e39decc19958bb417';
+import { byId, count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { labelOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { href, pages } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
+import { charted, stableWindow } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
+import { renderSeries } from './viewer-trend-series.js?v=bc80a00e10c5a3b6ab863c3649d43926565472bac97fe632facdcee5000a2f18';
 /** The metric each quality area charts, and back: the URL names the area, the tabs name its metric. */
 export const areaMetrics = {
     digest: 'code-lines', maintainability: 'debt', coverage: 'coverage', security: 'security', legal: 'legal', dependencies: 'dependencies',
@@ -111,11 +111,17 @@ export async function readOptional(path) {
         return null;
     }
 }
-/** The project's name, where the export gives one, in the tab and the header. */
+/** The report's title, where the export gives one, in the tab and the header. A repo's full name has a gap around each slash. */
 export function showTitle() {
-    const title = document.querySelector('meta[name="repometry-project"]')?.content.trim();
+    const meta = document.querySelector('meta[name="repometry-project"]');
+    const title = meta.content.trim();
     if (!title)
         return;
     document.title = `${title} · Repometry`;
-    byId('project-name').textContent = title;
+    const owners = title.split('/');
+    const name = owners.pop();
+    // The gap around a slash is a margin: copied text and the accessible name keep the plain "owner/repo".
+    byId('project-name').replaceChildren(...owners.flatMap(owner => [
+        owner, meta.dataset.repository === undefined ? '/' : element('span', 'topbar-slash', '/'), element('wbr'),
+    ]), name);
 }

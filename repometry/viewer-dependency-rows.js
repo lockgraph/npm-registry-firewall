@@ -1,6 +1,6 @@
 import { chosenLabel } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
 import { collator, contains, quantity, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { levelOrder } from './viewer-issue-group.js?v=b167c11d828c03d99360433f9804022fe79c43811f01aece6966f0d83210c282';
+import { levelOrder } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
 /** What the Groups filter calls a package its package manager gave no label. */
 export const unlabelled = 'no label';
 /** The input's ecosystem: inputs name it themselves, older assets only inside the lockfile's graph. */
@@ -145,8 +145,13 @@ export function groupsLabel(chosen, several) {
 export function filterRows(rows, { show, query, groups }) {
     const text = query.trim().toLowerCase();
     const grouped = inGroups(groups);
-    return rows.filter(row => (show !== 'direct' || directness(row).kind === 'direct') && (show !== 'findings' || hasFindings(row))
-        && grouped(row) && contains(text, [row.item.name, row.item.version, row.item.license]));
+    return rows.filter(row => inView(row, show) && grouped(row) && contains(text, [row.item.name, row.item.version, row.item.license]));
+}
+/** Whether the view switch lets a row through: every row, the direct ones, or those with findings. */
+function inView(row, show) {
+    if (show === 'direct')
+        return directness(row).kind === 'direct';
+    return show !== 'findings' || hasFindings(row);
 }
 /** A package as a link names it: name@version where the lockfile records a version, else the name. */
 function packageKey(item) {
@@ -224,14 +229,17 @@ const checkDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'sh
  * run and why, where the inspection says. Nothing where the inspection records no check; never a count it did not make.
  */
 export function advisoryNote(counts) {
-    if (counts?.advisoryStatus === 'checked') {
-        const time = counts.advisoryCheckedAt === undefined ? Number.NaN : Date.parse(counts.advisoryCheckedAt);
-        const unchecked = counts.advisoryUnchecked ?? 0;
-        return `Advisories checked${Number.isNaN(time) ? '' : ` on ${checkDay.format(time)}`}${unchecked > 0
-            ? `, ${quantity(unchecked, 'package')} not checked` : ''}.`;
-    }
+    if (counts?.advisoryStatus === 'checked')
+        return checkedNote(counts);
     if (counts?.advisoryStatus !== 'not-checked')
         return undefined;
     const reason = counts.advisoryReason?.trim().replace(/\.$/, '');
     return reason ? `Advisories not checked: ${reason}.` : 'Advisories not checked.';
+}
+function checkedNote({ advisoryCheckedAt, advisoryUnchecked }) {
+    // A check without a time, or with one that does not parse, says no day.
+    const time = Date.parse(advisoryCheckedAt ?? '');
+    const unchecked = advisoryUnchecked ?? 0;
+    const day = Number.isNaN(time) ? '' : ` on ${checkDay.format(time)}`;
+    return `Advisories checked${day}${unchecked > 0 ? `, ${quantity(unchecked, 'package')} not checked` : ''}.`;
 }

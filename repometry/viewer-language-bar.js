@@ -1,7 +1,7 @@
 import { element, percent, swatch } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { sameClause } from './viewer-filter.js?v=46f545a606efbd0c2a5e3fb0b788ffda8682f55f10443482ac4ee3e905b909f8';
-import { ignoredLabel, languageColor, languageShares, lockfilesLabel } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { labelOf } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { sameClause } from './viewer-filter.js?v=a163f40b40bc7cd4005578b3946baee5b1f150dc838fdff75f2cf689786ee3b6';
+import { ignoredLabel, languageColor, languageShares, lockfilesLabel } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { labelOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 /** Lockfiles and the files no plugin read stand at the end in muted tones: categories, not languages. */
 const categories = new Map([
     [lockfilesLabel, { clause: { kind: 'lockfile', value: 'yes' }, color: 'var(--lockfile)', className: 'fx-language-lockfile' }],

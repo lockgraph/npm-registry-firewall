@@ -1,5 +1,5 @@
-import { isIgnored, isLockfile, languageOf } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { labelOf } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { isIgnored, isLockfile, languageOf } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { labelOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 function byKind(table, clause) {
     return table[clause.kind](clause);
 }
@@ -26,7 +26,7 @@ export function usePluginMeasures(entries) {
 export function pluginMeasureList() {
     return [...pluginMeasures];
 }
-export function measureOf(name) {
+function measureOf(name) {
     return name in measures ? measures[name] : pluginMeasures.get(name);
 }
 /** Splits the query into clauses; a word that names nothing known becomes a path fragment. */

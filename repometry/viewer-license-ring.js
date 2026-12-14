@@ -1,6 +1,6 @@
 import { count, element, percent, svgElement } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { fullCircle, innerRadius, outerRadius, sectorPath, startAngle } from './viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5';
-import { licenseKinds } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
+import { licenseKinds } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
 /** A ring's wedge in a band of the panel's palette, named on hover. */
 export function wedge(outline, band, title) {
     const group = svgElement('g');

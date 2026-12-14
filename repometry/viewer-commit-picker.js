@@ -1,4 +1,4 @@
-import { authorLabel, commitIndex, dayTime, hit, marked, searchCommits, typedWords, when } from './viewer-commits.js?v=da8106cc79e376c84cab13fd466540ef4cbf0d35c3e19940970ca485a4fa7e05';
+import { commitIndex, dayTime, hit, marked, searchCommits, typedWords, when } from './viewer-commits.js?v=42972411df9ecb1cb3254707cdc14d0bab25794cf713eeef17ec3b266005b6e8';
 import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 /** What a commit is called in the list: its subject, or its date where the history has no messages. */
 function commitTitle(entry) {
@@ -19,7 +19,7 @@ export function pickerStatus(total, listed, typed, branch) {
  */
 function metaLine(entry, words) {
     const time = when(entry);
-    const meta = [authorLabel(entry.author, words), entry.subject && time !== null ? dayTime.format(new Date(time)) : null].filter(Boolean).join(' · ');
+    const meta = [entry.author?.name, entry.subject && time !== null ? dayTime.format(new Date(time)) : null].filter(Boolean).join(' · ');
     const tags = [...entry.tags ?? []].sort((a, b) => Number(hit(b, words)) - Number(hit(a, words)));
     if (!meta && !tags.length)
         return [];
@@ -68,7 +68,7 @@ const pages = new Map([['PageDown', 8], ['PageUp', -8]]);
  * one, heads the field: the commits are that branch's history.
  */
 export function createCommitPicker(slot, entries, pick, branch) {
-    const index = commitIndex(entries);
+    let index = commitIndex(entries);
     const bySha = new Map(entries.map(entry => [entry.sha, entry]));
     let current = entries[0].sha;
     let active = 0;
@@ -210,6 +210,15 @@ export function createCommitPicker(slot, entries, pick, branch) {
     });
     label();
     return {
+        add(older) {
+            index = [...index, ...commitIndex(older)];
+            for (const entry of older)
+                bySha.set(entry.sha, entry);
+            if (older.some(entry => entry.subject || entry.author || entry.tags?.length))
+                input.placeholder = 'Message, tag, author, date or hash';
+            if (isOpen())
+                update();
+        },
         set(sha) {
             if (!bySha.has(sha))
                 return;

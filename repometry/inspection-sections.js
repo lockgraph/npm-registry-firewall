@@ -1,5 +1,5 @@
-import { unpackJson } from './compact-json.js?v=24eb9d730f40d1071a5aba9bce38160c079d815ae01e693ef3ba64d80f515bd4';
-import { isInspectionRecord } from './inspection-records.js?v=82c01ba5d7f77d39eed159d616f9ffeb97b672f08ec46eff20c238bae43d1380';
+import { unpackJson } from './compact-json.js?v=337a9c336078c6fa875b4149d5a4b0f879ec1c6c90127dd7e946f8d1223f22f6';
+import { isInspectionRecord } from './inspection-records.js?v=f976b44ce9ca1cb6b487a16b865f52898aea1baa4ce5b2ec5a4a97dd7814014d';
 export const inspectionSectionsSchema = 'urn:repometry:schema:viewer-inspection-sections:1';
 export const inspectionSectionsRoute = /^details\/sections-[a-f0-9]{64}\.json$/;
 const sectionNames = new Set(['inspection.profile', 'inspection.components', 'metrics.catalog', 'metrics.languages']);

@@ -1,31 +1,40 @@
-import { isInspectionPathKey, isInspectionRecord } from './inspection-records.js?v=82c01ba5d7f77d39eed159d616f9ffeb97b672f08ec46eff20c238bae43d1380';
-const pathFields = new Set(['m', 'd', 'f', 'x', 'c']);
-/** Path rows are full records in frames. In a change, null removes just one field. */
-export function recordChanges(previous, current) {
+import { isInspectionPathKey, isInspectionRecord } from './inspection-records.js?v=f976b44ce9ca1cb6b487a16b865f52898aea1baa4ce5b2ec5a4a97dd7814014d';
+const pathFields = new Set(['m', 'd', 'f', 'x', 'c', 'g', 'go', 'xo']);
+/**
+ * Path rows are full records in frames. In a change, null removes just one field. `candidates`, when given, holds every
+ * key whose record may differ; the others are known to be equal, and the result is the same as without it.
+ */
+export function recordChanges(previous, current, stringify = JSON.stringify, candidates) {
     const set = {};
     for (const [key, value] of Object.entries(current)) {
+        if (candidates !== undefined && !candidates.has(key))
+            continue;
         const before = previous[key];
         if (isInspectionPathKey(key) && isInspectionRecord(value) && isInspectionRecord(before)) {
-            const fields = {};
-            for (const [field, next] of Object.entries(value)) {
-                if (changed(before[field], next))
-                    fields[field] = next;
-            }
-            for (const field of Object.keys(before))
-                if (!Object.hasOwn(value, field))
-                    fields[field] = null;
-            if (Object.keys(fields).length)
+            const fields = fieldChanges(before, value, stringify);
+            if (fields)
                 set[key] = fields;
         }
-        else if (changed(before, value)) {
+        else if (changed(before, value, stringify)) {
             set[key] = value;
         }
     }
-    const drop = Object.keys(previous).filter(key => !Object.hasOwn(current, key));
+    const drop = Object.keys(previous).filter(key => (candidates === undefined || candidates.has(key)) && !Object.hasOwn(current, key));
     return { set, drop };
 }
-function changed(before, after) {
-    return before !== after && JSON.stringify(before) !== JSON.stringify(after);
+/** The fields of a path record that differ, with null for each one removed; undefined when none does. */
+function fieldChanges(before, after, stringify) {
+    const fields = {};
+    for (const [field, next] of Object.entries(after))
+        if (changed(before[field], next, stringify))
+            fields[field] = next;
+    for (const field of Object.keys(before))
+        if (!Object.hasOwn(after, field))
+            fields[field] = null;
+    return Object.keys(fields).length ? fields : undefined;
+}
+function changed(before, after, stringify) {
+    return before !== after && stringify(before) !== stringify(after);
 }
 export function applyInspectionChanges(records, set, drop, fieldChanges) {
     for (const key of drop ?? []) {

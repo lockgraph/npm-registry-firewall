@@ -7,10 +7,119 @@
     <meta name="repometry-project" content="npm-registry-firewall">
     <title>Repometry</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 32 32'%3E%3Cstyle%3E.f%7Bfill:%231f6b35%7D.s%7Bfill:%235fae6a%7D@media (prefers-color-scheme:dark)%7B.f%7Bfill:%238fe08f%7D.s%7Bfill:%233f8a4c%7D%7D%3C/style%3E%3Cpath class='f' d='M3 4 29 3 3 15z'/%3E%3Cpath class='s' d='M3 19 9 16.23V29H3zM13 14.38l6-2.77V29h-6zM23 9.77 29 7v22h-6z'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="./styles.css?v=fb910dee1d3f1694917263c49b547a64da01e01b696fc661169d0ff3ba450bda">
-    <link rel="stylesheet" href="./files.css?v=62715c9283521303c594a672619830e66c06c13df6ecf04d13eb6e1db881ac40">
-    <link rel="stylesheet" href="./viewer-pulls.css?v=6df1aa8bd66c49c41ff9c5dd63823e1f3bbfcdbb078732799882a06bb8bd2b0b">
-    <script type="module" src="./viewer.js?v=3d12a3b4b4fed591e388246ac6ae176d4538390a202b9f517d0777b419376b15"></script>
+    <link rel="stylesheet" href="./styles.css?v=4757dccb1e144fe04d12d727c4942e864247d221e78ee617cb3ff017fa1b9b74">
+    <link rel="stylesheet" href="./files.css?v=75504203fbacacab9dafae4c524be26028b72196890772c78b13b7a7f5dc988d">
+    <link rel="stylesheet" href="./changes.css?v=8f834e51d5765e6da25fef97fb74a4a28a1ce4605abc9d7dda24dca6524b9d52">
+    <link rel="modulepreload" href="./viewer-changes.js?v=ac401a3929229be7feea6ce92f211c6b6f68730176e34fa53ec29b3f23097321">
+    <link rel="modulepreload" href="./change-model.js?v=0a9c91e5337b39285f1f56dae3f8f5755d6bc417b6f5855d52c02fb5c66dc5bb">
+    <link rel="modulepreload" href="./viewer-summary.js?v=ec302a60e8e8d73d6fe446eafdeac1056dd88da970e956e7981fe0e622f22a6d">
+    <link rel="modulepreload" href="./compact-json.js?v=337a9c336078c6fa875b4149d5a4b0f879ec1c6c90127dd7e946f8d1223f22f6">
+    <link rel="modulepreload" href="./summary-model.js?v=1e3682ec4c1e5d727491683d526f81058f7e382b0eb43d3f8dfa5d1ab2321acd">
+    <link rel="modulepreload" href="./viewer-change-sections.js?v=dc6839a54402d5d3ba02b0bc9aa7a98031282916ea2cca3e752981fdcf94d67e">
+    <link rel="modulepreload" href="./viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a">
+    <link rel="modulepreload" href="./viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd">
+    <link rel="modulepreload" href="./viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551">
+    <link rel="modulepreload" href="./viewer-source.js?v=3ca0ee329a874f30010057bfb8454884676624c89e3df8914ae4e6829cd82208">
+    <link rel="modulepreload" href="./viewer-asset-cache.js?v=075adb896008569ca35ee24cea877dd6f6b541bd3fdb139ed541d509802f487a">
+    <link rel="modulepreload" href="./viewer-source-view.js?v=d14c330ba6f4107fd21b8628b917b3705577c1c93a67806a990525f9b734e911">
+    <link rel="modulepreload" href="./viewer-line-coverage.js?v=3d677cb814c494a35a2a14b06deea8db52fdb482d6ecd5423d0cdc4d8a5d7a52">
+    <link rel="modulepreload" href="./viewer-highlight.js?v=e05a263cd351caf1d199e900b3a4479f5fbf107cae3fc4ba70fa33765e475899">
+    <link rel="modulepreload" href="./viewer-format-scanners.js?v=c94ce3bbabda2f20df485ff0809653c027053945fc52edf5f3ca7640cd5f3c01">
+    <link rel="modulepreload" href="./viewer-data-scanners.js?v=c2a1d7bcd8afeb6d6be6a95c535b2f8e1c638b98c844935d4d2e35c37a1d0b87">
+    <link rel="modulepreload" href="./viewer-markup-scanner.js?v=83c8eb9ce8ca54acf0e7fb6cbbcf182a0243f8aabb8af8ee1c01952caf17caf1">
+    <link rel="modulepreload" href="./viewer-tokenizer.js?v=8c7c091a36596e3c3011005710aba986a99b68fb9efe081ffd6f7b18c9b63f97">
+    <link rel="modulepreload" href="./viewer-yaml-scanner.js?v=5d464436fdc1c7e58909a7db8fccedeeb931fe57302ecfe4b38db747aebc5b18">
+    <link rel="modulepreload" href="./viewer-commit-picker.js?v=fa198f932ab5a235803fc9b0f18b90ebd83900367b7ed9b516792ed51ceea195">
+    <link rel="modulepreload" href="./viewer-commits.js?v=42972411df9ecb1cb3254707cdc14d0bab25794cf713eeef17ec3b266005b6e8">
+    <link rel="modulepreload" href="./viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31">
+    <link rel="modulepreload" href="./viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852">
+    <link rel="modulepreload" href="./viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2">
+    <link rel="modulepreload" href="./viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042">
+    <link rel="modulepreload" href="./viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235">
+    <link rel="modulepreload" href="./viewer-copy.js?v=92f370a13601c2a3c05d3b9dee3986b7f8403dd3c3a91a4bfc690290812dcbdc">
+    <link rel="modulepreload" href="./viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66">
+    <link rel="modulepreload" href="./viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f">
+    <link rel="modulepreload" href="./viewer-filter.js?v=a163f40b40bc7cd4005578b3946baee5b1f150dc838fdff75f2cf689786ee3b6">
+    <link rel="modulepreload" href="./viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997">
+    <link rel="modulepreload" href="./viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197">
+    <link rel="modulepreload" href="./dependency-table.js?v=bad3f5ed20c793050cbc4ee9678749d43b65f2ea138dfc076751ea7df1bb4fa2">
+    <link rel="modulepreload" href="./inspection-details-model.js?v=031a336c2b5102fd1ef4f3ca9df332d599f21bfcc78c881da32130af5003c3cc">
+    <link rel="modulepreload" href="./dependency-table-format.js?v=d0685679c1b273f397cb3b59a718fd690dc53a689e45c28fe599a2cbbbb99cef">
+    <link rel="modulepreload" href="./dependency-table-reader.js?v=bebe9732848da26fa3fc0287dee41187aee6af41019d5869a44e3a82b2a52b59">
+    <link rel="modulepreload" href="./decode-dependency-part.js?v=c19e66a2e232220bf95ab7ce69fef9ca0aa19c82bd782d75d9bcdd0bafd2d397">
+    <link rel="modulepreload" href="./viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e">
+    <link rel="modulepreload" href="./viewer-metric-registry.js?v=aa072f13eb819d5391e8cba0c84b81a1dc0e4f9ecb34e1d752a5e6c9a1026d18">
+    <link rel="modulepreload" href="./viewer-locations.js?v=4ec8e32abae63e505a22dc0fb190d7f0738ae1affd2f982cb18a7c737a5dcea2">
+    <link rel="modulepreload" href="./viewer-file-aside.js?v=c15026e7947bb1a6653d672dbfa1924e1db028ff8fceb0f77b18b138693dff28">
+    <link rel="modulepreload" href="./viewer-columns.js?v=c13596a0e49389b92edd6b2d2fe5b4dc4a818602e144f1a3003da44173ca019e">
+    <link rel="modulepreload" href="./viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5">
+    <link rel="modulepreload" href="./viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482">
+    <link rel="modulepreload" href="./viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b">
+    <link rel="modulepreload" href="./viewer-dependencies.js?v=3b66a8c9b0ee9d9e7c3577dd208fdbaadf3b75745c587e7bef5858219bef652b">
+    <link rel="modulepreload" href="./viewer-dependency-advisories.js?v=25bb33504e32b93c55b170c88e4244ed92397e10274eb07ef0af64440e8642cf">
+    <link rel="modulepreload" href="./viewer-profile-table.js?v=b041aa128ec17481b951060551b45c292b5d615375616944e98c12d29165fbfc">
+    <link rel="modulepreload" href="./viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c">
+    <link rel="modulepreload" href="./viewer-data.js?v=828af979b95394cc1c9cd8c76675ed553d2fedaa60132f432dccf4df15de1a3c">
+    <link rel="modulepreload" href="./inspection-delta.js?v=c53e7d4a97d42cee300a26565433ce9e80784f315c2e5592822ea838ec59d9c9">
+    <link rel="modulepreload" href="./inspection-pages.js?v=a4b2a9fe5832a7758ea71d8ec469bb047e9ae899e2553f5223ef22434d238d24">
+    <link rel="modulepreload" href="./inspection-columns.js?v=2e439ed69209fd9d6854b8e77bf3151f824bd233a0de6c448587a189fe193557">
+    <link rel="modulepreload" href="./inspection-records.js?v=f976b44ce9ca1cb6b487a16b865f52898aea1baa4ce5b2ec5a4a97dd7814014d">
+    <link rel="modulepreload" href="./inspection-coverage.js?v=01c5e82fa732838aa023a20fa67dc903f67cfa001447623a287a0d98fd42547a">
+    <link rel="modulepreload" href="./directory-metrics.js?v=7d7d3ed050913141805be90b24ae8150df4181aa9d378589fe177378cd3e5454">
+    <link rel="modulepreload" href="./inspection-record-order.js?v=c1a35234e93def60a5bad6c54f25709b8196f98279b8a8d25854a0141fd6c2b2">
+    <link rel="modulepreload" href="./inspection-record-format.js?v=749573af85aa42eb1837c6931918b70a24886b6929069cf60642faa41821ec98">
+    <link rel="modulepreload" href="./inspection-path-index.js?v=62f3d211838d35b6bef4e5189bc6a74eab1756edba9028e1e9ef4bc0a1216af0">
+    <link rel="modulepreload" href="./restore-inspection.js?v=c8609e279f0e4d461a70f85a85bc0d883701fb840b4e28d6ff241b73d41a3e55">
+    <link rel="modulepreload" href="./inspection-hotspots.js?v=7b4f9e9012dfcb482aa8ca248a1f74833e6abd419797c270173347c595962e3e">
+    <link rel="modulepreload" href="./inspection-changes.js?v=38cc7a7abbfc845b3b496be46cc189ae1929bc5fe62ce53614057156202d549c">
+    <link rel="modulepreload" href="./sha256.js?v=79f9e8344b10ef4cb79816ed8091d0aa7426f04e60c1a5d242db405c8be48c9d">
+    <link rel="modulepreload" href="./inspection-parts.js?v=50c5a38a634b0a83c4f11ac210d5d0258de0e5301c1e4c2af736f13bb639ac77">
+    <link rel="modulepreload" href="./inspection-delta-header.js?v=060b405b2424bce5fb7e6bb01fc87d69f3e6f2a4cd7afec7caa9bdcb44b5725c">
+    <link rel="modulepreload" href="./inspection-sections.js?v=090472e52f15d45aaacb48217800617cd31c2ce6d549b6a3e6f27ec7a894c013">
+    <link rel="modulepreload" href="./inspection-strings.js?v=bd61023c14e08d8d910ed01a7ff01923232d160c0c282aff656ee076a0eb37af">
+    <link rel="modulepreload" href="./viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b">
+    <link rel="modulepreload" href="./viewer-diagnostics.js?v=e87be1ca672f683d59817a502a96880ab8e1cc3c3192217685f9e0b87ccaddcf">
+    <link rel="modulepreload" href="./viewer-file-source.js?v=50f71a5accc30bdaa2736b2f4916481564b1db62f95a10077bc8c0db47f39744">
+    <link rel="modulepreload" href="./viewer-hotspots.js?v=acafc040b8082f59446c971f7a4fc2e9ffdc896cf3f23de3dce3b6da7899bf4b">
+    <link rel="modulepreload" href="./viewer-code-map.js?v=5671c758e54d0194bd14b7da6cc3a91d3bf09dfff2733bd8a4e2e02036451de1">
+    <link rel="modulepreload" href="./viewer-map-scale.js?v=18ac17e12262a457ccb56c3e178e1c24f3a135ea59f148205c9ec7e43cc20d4f">
+    <link rel="modulepreload" href="./viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5">
+    <link rel="modulepreload" href="./viewer-sunburst.js?v=0c138b469b1cfee0eb7587bde2c0b16f298b40afbae3a03b1bca22075151afaa">
+    <link rel="modulepreload" href="./viewer-treemap.js?v=3f73938a572dc2d46b3fca614c72ed56ecc29da152c7327988bf92e7c6d01744">
+    <link rel="modulepreload" href="./viewer-issues.js?v=1589fa396c7ae52f8850ada5e8dd193d6cfb33d75d9664f3334be600eb753340">
+    <link rel="modulepreload" href="./viewer-metrics-view.js?v=b1f0e3978af3c534398672884fb5506e1538ef56cfe871780221018e6ca873b5">
+    <link rel="modulepreload" href="./viewer-language-bar.js?v=680494e4f50476cee75c08262530a4e17c687414809a60284f67f957de491ec6">
+    <link rel="modulepreload" href="./viewer-query-field.js?v=05bef8e989ae7f9782108954481acaa56bd7cceaa7d37feb6f5a3654f207a894">
+    <link rel="modulepreload" href="./viewer-suggest.js?v=29c7d7a3eddd51e25da43080f311f34c7f9486c97dec944617c78cf5bc23cb96">
+    <link rel="modulepreload" href="./viewer-table-rows.js?v=81173f35f7dab4881cecac70dd9765491bcc115218742c1c9ee9ccbc31f16dfe">
+    <link rel="modulepreload" href="./viewer-overview-cards.js?v=cccd8c0ec4a279e5112fe456e4c980dc01448d3abf689eba2782edffb0fca424">
+    <link rel="modulepreload" href="./viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb">
+    <link rel="modulepreload" href="./viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325">
+    <link rel="modulepreload" href="./viewer-overview-hotspots.js?v=41edc0c0761ef1f7eeead5d9cbf09766edf139d34f7881ee2197905d7fd53c47">
+    <link rel="modulepreload" href="./viewer-dependency-ring.js?v=697ca9585191a9adbde3516d572098b7a62cabe3dceb503e5ca2fcd07b7e8b42">
+    <link rel="modulepreload" href="./viewer-chart-svg.js?v=f5214bf7ced3fce72ef9b6f7ae59d54149264291c465a60226d1e3b6d646d76f">
+    <link rel="modulepreload" href="./viewer-license-ring.js?v=71ac038d4ed91156d65b21af912acce01d08542180cf3ae7ebedb93e919e38d4">
+    <link rel="modulepreload" href="./viewer-language-ring.js?v=d5c2390cea6b935e2a76412e4a8ba0d0026f859ff5fc8536bda884701afebd5a">
+    <link rel="modulepreload" href="./viewer-overview-lead.js?v=0abecba1bd3d8b4a389499d774a3590a4965c617370923d5ba19e05f01fc0937">
+    <link rel="modulepreload" href="./viewer-profile.js?v=dded7ea8f286894feff044b70c42039c0faa32beabb8be2b36cd04b95fa7f882">
+    <link rel="modulepreload" href="./viewer-profile-badges.js?v=fe9fb811f5ac1af219babe9d6f4bd33be836f17b6f23996738145d9316f6e0b8">
+    <link rel="modulepreload" href="./viewer-shell.js?v=cbf6cdc93892999022298b80c30d86765e16815567bc85456e88a36ef2467a70">
+    <link rel="modulepreload" href="./viewer-trend-series.js?v=bc80a00e10c5a3b6ab863c3649d43926565472bac97fe632facdcee5000a2f18">
+    <link rel="modulepreload" href="./viewer-chart.js?v=1675feeafd8ae63cff14541c258fb1d9de9834679ea7277a3dd1783f4774d857">
+    <link rel="modulepreload" href="./viewer-chart-bars.js?v=7b51beeafd9c7fe8a9cfec9be479a6f0e578e99adc43dd4148ba92c855d1ab70">
+    <link rel="modulepreload" href="./viewer-chart-points.js?v=f0211161edec4ddecb0578a8a7ea04329e53ea8ae1c0ee6da16583d153c1dde4">
+    <link rel="modulepreload" href="./viewer-chart-scale.js?v=b9b7028f054075955e0c00d53c97dbf30cafa3de1845f799c7c9129aba6cedb1">
+    <link rel="modulepreload" href="./viewer-chart-x.js?v=993ad443e73fe528e671ccdf59ada66cbdc542868dd0e450f99c1de8a27917b8">
+    <link rel="modulepreload" href="./viewer-chart-time.js?v=1b21ad35bbc1ccef70ee7f42d5f71b4d4fed7debd16c720e989e18a4a1079077">
+    <link rel="modulepreload" href="./viewer-chart-line.js?v=4753c6e9b097a9a6cd9e41d553b3967d8616d599e4305df7ae44b969ff008b23">
+    <link rel="modulepreload" href="./viewer-chart-label.js?v=03e9adbd04bc3d167e71115442dd4093fbb5a4467937adc67f7f50a0b26b3f65">
+    <link rel="modulepreload" href="./viewer-chart-kinds.js?v=d1851e72e9e5030bd376fa9c20cdd57d7aede46c07cb535f8149dcbe83653b81">
+    <link rel="modulepreload" href="./viewer-chart-tip.js?v=0af0ab295595db49478eb7f74a46653c6c83dc2f34c63a2a28a3050caf1eb37e">
+    <link rel="modulepreload" href="./viewer-trend-points.js?v=bb9ac817a173ee3be3430ecae7cf9f2f940a96cabb0e9672043622cc17476b96">
+    <link rel="modulepreload" href="./viewer-trends.js?v=df753394ecfd7415323c4ad9cc3a19493d77f3b2ae503a3cfe13ca11aed76425">
+    <link rel="modulepreload" href="./viewer-trend-nav.js?v=3fe69265302eef262a5fda71f95a36e1cfe2c44cd2d59ca19474a12d62b5e374">
+    <link rel="preload" href="./summary.json?v=c1e239d4edb7d275e78c7504a89fb5fa6c909ecac9a6b8de23c741989c82e7ce" as="fetch" crossorigin="anonymous">
+    <script type="module" src="./viewer.js?v=9b99b63bac6565cf7c34a10458b2dceb241a6be0649af0f3b6171d12fb499291"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to report</a>
@@ -28,7 +137,6 @@
           <a data-page="metrics" href="#metrics" data-loaded hidden>Metrics</a>
           <a data-page="dependencies" href="#dependencies" data-loaded hidden>Dependencies</a>
           <a data-page="trends" href="#trends">Trends</a>
-          <a data-page="pulls" href="#pulls" data-loaded hidden>Pull requests</a>
           <a data-page="settings" href="#settings" data-loaded hidden>Profile</a>
           <a data-page="diagnostics" href="#diagnostics" data-loaded hidden>Diagnostics<span class="tab-count" id="diagnostics-count"></span></a>
         </nav>
@@ -108,7 +216,6 @@
         <h2 id="hotspots-title">Hotspots</h2>
         <div id="hotspots-content"></div>
       </section>
-      <section id="pulls" aria-label="Pull requests" hidden></section>
       <section id="diagnostics" aria-labelledby="diagnostics-title" hidden>
         <h2 id="diagnostics-title">Diagnostics</h2>
         <div id="diagnostics-content"></div>

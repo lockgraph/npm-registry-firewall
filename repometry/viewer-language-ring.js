@@ -1,6 +1,6 @@
 import { element, percent, swatch } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { isLockfile, languageColor, languageOf, useLanguages } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { ringCanvas, ringWedges } from './viewer-license-ring.js?v=1084cc938c75184b7b6dd76b2a2b0fd67d7f3fc53a35d4146bc55d64a7b798da';
+import { isLockfile, languageColor, languageOf, useLanguages } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { ringCanvas, ringWedges } from './viewer-license-ring.js?v=71ac038d4ed91156d65b21af912acce01d08542180cf3ae7ebedb93e919e38d4';
 /**
  * The code lines of every analysed file by its language, largest first. Lockfiles and files no plugin read carry no
  * code lines of their own, so they stay out: the ring is the code, not the tree.

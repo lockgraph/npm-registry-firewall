@@ -1,14 +1,13 @@
-import { renderBarChart, renderKindChart } from './viewer-chart.js?v=dec16cc252048e511d3913c0173be2ae12e3fec8d4038d6932aae9ae70c45c75';
+import { renderBarChart, renderKindChart } from './viewer-chart.js?v=1675feeafd8ae63cff14541c258fb1d9de9834679ea7277a3dd1783f4774d857';
 import { count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { splitter } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { definitionOf } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { availableViews, charted, currentView, defaultPeriod, licenseKinds, licenseKindsAt, viewLabel, windowOf } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
-import { periodControl, viewNavigation } from './viewer-trend-nav.js?v=db969a4c059d79358e0971252d99f388e5d721aa7724b8770d49dd04d3cac790';
-import { debtChanges, seriesPoints, signedDuration, tickUnit, trendLegend } from './viewer-trend-points.js?v=f3bd9b0e126528869e658e64605dcd4333ce49701fca91a99739222c74fd905f';
-import { profileLines, profileSwitch, renderSeries } from './viewer-trend-series.js?v=d96c0bc61333964a54b67712c1a96edc0234fdf0fc1fa83e39decc19958bb417';
+import { definitionOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { availableViews, charted, currentView, defaultPeriod, licenseKinds, licenseKindsAt, viewLabel, windowOf } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
+import { periodControl, viewNavigation } from './viewer-trend-nav.js?v=3fe69265302eef262a5fda71f95a36e1cfe2c44cd2d59ca19474a12d62b5e374';
+import { debtChanges, seriesPoints, signedDuration, tickUnit, trendLegend } from './viewer-trend-points.js?v=bb9ac817a173ee3be3430ecae7cf9f2f940a96cabb0e9672043622cc17476b96';
+import { profileLines, profileSwitch, renderSeries } from './viewer-trend-series.js?v=bc80a00e10c5a3b6ab863c3649d43926565472bac97fe632facdcee5000a2f18';
 const definitions = {
     'debt-changes': 'Change in estimated remediation time from the previous inspection.',
-    'diff-coverage': 'Coverage of added lines in saved pull request reviews, against each review threshold.',
     'license-kinds': 'Checked dependencies by license kind: OSI-approved, other licenses, and licenses that could not be identified.',
 };
 /** The series the page opens on: the one asked for, else technical debt, else the first this history has. */
@@ -99,11 +98,11 @@ function drawSeries({ data, selected, shown, view, frame, link }) {
     }
     return note;
 }
-/** Renders the whole page; returns the slot for the changed-line coverage history when that view is chosen. */
+/** Renders the chosen series and its controls. */
 export function renderTrendsPage(container, data, selected, requested, requestedPeriod) {
     const views = availableViews(data);
     const view = chosenView(views, requested);
-    const period = requestedPeriod ?? defaultPeriod(data.reports.length);
+    const period = requestedPeriod ?? defaultPeriod(data.total ?? data.reports.length);
     const shown = charted(windowOf(data.reports, selected, period));
     const link = (sha) => data.link(sha, view, period);
     // The chart is the page; the series list is its sidebar, behind the same draggable separator as everywhere.
@@ -118,14 +117,10 @@ export function renderTrendsPage(container, data, selected, requested, requested
     frame.append(tools);
     main.append(element('h2', 'trend-headline', viewLabel(view)), frame);
     const page = { data, selected, shown, view, frame, link };
-    const slot = view === 'diff-coverage' ? element('div', 'trend-slot') : null;
-    if (slot)
-        frame.append(slot);
     const draw = view === 'debt-changes' ? drawDebtChanges : view === 'license-kinds' ? drawLicenseKinds : drawSeries;
-    const legend = slot ? null : draw(page);
+    const legend = draw(page);
     frame.append(element('p', 'detail', definitions[view] ?? definitionOf(view)));
     if (legend)
         frame.append(legend);
     container.replaceChildren(layout);
-    return slot;
 }

@@ -41,8 +41,11 @@ export function quality(metrics) {
     return metrics.quality ??= {};
 }
 function addQuality(target, source) {
-    for (const key of qualityCounts.filter(key => source[key] !== undefined))
-        target[key] = plus(target[key], source[key]);
+    for (const key of qualityCounts) {
+        const value = source[key];
+        if (value !== undefined)
+            target[key] = plus(target[key], value);
+    }
     if (source.duplication) {
         target.duplication = {
             duplicatedLines: plus(target.duplication?.duplicatedLines, source.duplication.duplicatedLines),
@@ -75,14 +78,18 @@ export function addComplexity(left, right) {
 export function reconstructDirectories(files, catalog = []) {
     const directories = new Map();
     const rollups = new Map();
+    const ancestors = new Map();
     for (const file of files) {
-        rollUpFile(directories, file);
-        if (file.values)
-            for (const path of parentDirectories(file.path)) {
-                const metrics = rollups.get(path) ?? new Map();
-                addFileValues(metrics, file.values);
-                rollups.set(path, metrics);
-            }
+        const parent = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/')));
+        let chain = ancestors.get(parent);
+        if (!chain)
+            ancestors.set(parent, chain = ancestorChain(file.path, directories, rollups));
+        const values = file.values && Object.entries(file.values);
+        for (const { directory, rollup } of chain) {
+            addToDirectory(directory, file);
+            if (values)
+                addFileValues(rollup, values);
+        }
     }
     const indexes = new Map(catalog.map(({ id }, index) => [id, index]));
     for (const [path, directory] of directories) {
@@ -92,17 +99,29 @@ export function reconstructDirectories(files, catalog = []) {
     }
     return directories;
 }
+/** The directories above a file, nearest first, each with the rollup of its values. */
+function ancestorChain(path, directories, rollups) {
+    const chain = [];
+    for (const directory of parentDirectories(path)) {
+        chain.push({ directory: entry(directories, directory, emptyDirectory), rollup: entry(rollups, directory, emptyRollup) });
+    }
+    return chain;
+}
+function emptyRollup() {
+    return new Map();
+}
 function addFileValues(metrics, values) {
-    for (const [key, value] of Object.entries(values)) {
+    for (const [key, value] of values) {
         const metric = Number(key);
-        const total = metrics.get(metric) ?? { sum: 0, max: undefined, sawNull: false };
+        let total = metrics.get(metric);
+        if (!total)
+            metrics.set(metric, total = { sum: 0, max: undefined, sawNull: false });
         if (value === null)
             total.sawNull = true;
         else {
             total.sum += value;
             total.max = Math.max(total.max ?? value, value);
         }
-        metrics.set(metric, total);
     }
 }
 function directoryValues(catalog, indexes, rollups) {
@@ -110,20 +129,21 @@ function directoryValues(catalog, indexes, rollups) {
     for (const [index, metric] of catalog.entries()) {
         if (metric.scope === 'repository')
             continue;
-        let value;
-        if (metric.ratio) {
-            const numerator = sumMetric(rollups?.get(indexes.get(metric.ratio.of) ?? -1));
-            const denominator = sumMetric(rollups?.get(indexes.get(metric.ratio.over) ?? -1));
-            value = denominator && numerator !== null ? numerator / denominator : null;
-        }
-        else if (metric.aggregate === 'sum')
-            value = sumMetric(rollups?.get(index));
-        else
-            value = metric.aggregate === 'max' ? rollups?.get(index)?.max ?? null : null;
+        const value = directoryValue(metric, index, indexes, rollups);
         if (value !== 0)
             values[index] = value;
     }
     return values;
+}
+function directoryValue(metric, index, indexes, rollups) {
+    if (metric.ratio) {
+        const numerator = sumMetric(rollups?.get(indexes.get(metric.ratio.of) ?? -1));
+        const denominator = sumMetric(rollups?.get(indexes.get(metric.ratio.over) ?? -1));
+        return denominator && numerator !== null ? numerator / denominator : null;
+    }
+    if (metric.aggregate === 'sum')
+        return sumMetric(rollups?.get(index));
+    return metric.aggregate === 'max' ? rollups?.get(index)?.max ?? null : null;
 }
 function sumMetric(total) {
     if (total?.max !== undefined)

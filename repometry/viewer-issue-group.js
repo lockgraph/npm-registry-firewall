@@ -1,11 +1,11 @@
 import { withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
 import { copyIcon, copyOnClick } from './viewer-copy.js?v=92f370a13601c2a3c05d3b9dee3986b7f8403dd3c3a91a4bfc690290812dcbdc';
 import { element, externalLink, link, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { fileHref } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { allLocations, formatLocation } from './viewer-locations.js?v=b93879c434896e8fb3b94038d4257898b76c56029d967bfc4eb9da6bf6b158b8';
-import { duration } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { lineSnippet, renderExcerpt } from './viewer-source-view.js?v=f9783166b3acf4ff29b52721200b7ed9240bdc1007dc9918c493e01b65e3fb34';
-import { highlighter } from './viewer-tokenizer.js?v=767c0b9e24c2dff749a1ed0de50747758ee36dd7e28b834561d2f852e52c3a27';
+import { fileHref } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { allLocations, formatLocation } from './viewer-locations.js?v=4ec8e32abae63e505a22dc0fb190d7f0738ae1affd2f982cb18a7c737a5dcea2';
+import { duration } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { lineSnippet, renderExcerpt } from './viewer-source-view.js?v=d14c330ba6f4107fd21b8628b917b3705577c1c93a67806a990525f9b734e911';
+import { highlighter } from './viewer-highlight.js?v=e05a263cd351caf1d199e900b3a4479f5fbf107cae3fc4ba70fa33765e475899';
 export const issueCategories = {
     structure: 'Structure', duplication: 'Duplication', lint: 'Lint', security: 'Security', legal: 'Legal',
     dependency: 'Dependencies', secret: 'Secrets', infrastructure: 'Infrastructure',

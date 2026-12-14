@@ -1,7 +1,7 @@
-import { count, inside, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { compareEntries } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { pageSize } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { aggregate } from './viewer-totals.js?v=c9324050fe8d28440228dfac13b6293e8135647a6861db1dc2124b6735fac55a';
+import { count, inside, parentPath, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { compareEntries } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { aggregate } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
 /** The component row for the files no component claims: it cannot be opened as a filter. */
 export const notInComponent = 'Not in a component';
 export function isGroup(value) {
@@ -90,11 +90,11 @@ export function listSummary(group, counts, filtering, hinted) {
     const [one, many] = nouns[group];
     const paged = counts.display > pageSize;
     const listsFiles = group === 'files' && counts.rows === counts.files;
-    const of = filtering && (paged || !listsFiles) ? ` · ${count(counts.files)} of ${count(counts.scope)} files selected` : '';
+    const of = filtering && (paged || !listsFiles) ? ` · ${count(counts.files)} of ${quantity(counts.scope, 'file')} selected` : '';
     const total = `${count(counts.rows)} ${many}${of}`;
     if (paged)
         return counts.range ? `${count(counts.range[0])}–${count(counts.range[1])} of ${total}` : total;
     if (filtering && listsFiles)
-        return `${count(counts.rows)} of ${count(counts.scope)} files`;
+        return `${count(counts.rows)} of ${quantity(counts.scope, 'file')}`;
     return `${count(counts.rows)} ${counts.rows === 1 ? one : many}${of}`;
 }

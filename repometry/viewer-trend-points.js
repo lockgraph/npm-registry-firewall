@@ -1,5 +1,5 @@
-import { betterOf, difference, formatMetric, pluginSpec } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { commitTime, trendValue } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
+import { betterOf, difference, formatMetric, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { commitTime, trendValue } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 /** When the commit was made, or else when it was inspected. */

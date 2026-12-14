@@ -1,0 +1,20 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	1
+dev
+licenses	0
+packages	5
+@jridgewell/resolve-uri	3.1.0	0	0		5		9
+@jridgewell/sourcemap-codec	1.4.14	0	0		5		6
+@jridgewell/trace-mapping	0.3.17	0	0		5		10
+@types/istanbul-lib-coverage	2.0.4	0	0		5		6
+ansi-regex	5.0.1	0	0		5		9
+extras	5
+0		3	
+1		4	
+2		5	
+3		6	
+4		7	
+edges	1
+2	=@jridgewell/resolve-uri	=@jridgewell/sourcemap-codec

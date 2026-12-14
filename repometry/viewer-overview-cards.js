@@ -1,8 +1,8 @@
-import { dependencyCounts } from './viewer-dependency-data.js?v=ee0d0ca644bd7183daf6877c533c7f5a73b9a85d6b5bb0e1a93d9c656a015953';
+import { dependencyCounts } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
 import { byId, count, element, link, percent, quantity, svgElement } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { codeSmellCategories, securityCategories } from './viewer-files.js?v=d4f3af3719114b60d68b186596288a871f98323c0ac2b7fa3918d580ecdeec2c';
-import { coverageGrade, legalFindings, securityGrades, securityRisks } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { href } from './viewer-route.js?v=3677624681c6b00c1c8e1001f53bdbbc0d3a5e947cbb855882363633b357d2b4';
+import { codeSmellCategories, securityCategories } from './viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b';
+import { coverageGrade, findingGrade, legalFindings, securityGrades, securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { href } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
 /** A detail that counts something leads to exactly what it counts, where the report has a page for it. */
 export function detailText(id, text, target) {
     if (target === undefined)
@@ -67,7 +67,7 @@ export function renderInspection(report) {
     if (coverage === null)
         detailText('coverage-detail', 'No coverage report');
     else
-        detailText('coverage-detail', `${percent(coverage)} of ${count(lines.total)} lines`, coverage < 1 ? uncoveredLink(report.sha) : undefined);
+        detailText('coverage-detail', `${percent(coverage)} of ${quantity(lines.total, 'line')}`, coverage < 1 ? uncoveredLink(report.sha) : undefined);
     const mark = byId('coverage-mark');
     mark.replaceChildren(coverage === null ? '–' : ring(coverage));
     mark.dataset.grade = coverage === null ? 'none' : coverageGrade(coverage);
@@ -106,23 +106,21 @@ function renderLegal(sha, legal) {
     }
     const findings = legalFindings(legal);
     const { unknownLicenses = 0, deniedLicenses = 0 } = legal;
-    const other = findings - unknownLicenses - deniedLicenses;
-    const detail = unknownLicenses || deniedLicenses ? [
-        ...(unknownLicenses ? [`${count(unknownLicenses)} without a known license`] : []),
-        ...(deniedLicenses ? [`${count(deniedLicenses)} denied`] : []),
+    detailText('legal-detail', legalDetail(findings, unknownLicenses, deniedLicenses), findings ? legalLink(sha) : undefined);
+}
+/** The Legal card's line: the packages without a known license and those denied by name, else the findings. */
+function legalDetail(findings, unknown, denied) {
+    if (!unknown && !denied)
+        return findings ? quantity(findings, 'finding') : 'No findings';
+    const other = findings - unknown - denied;
+    return [
+        ...(unknown ? [`${count(unknown)} without a known license`] : []),
+        ...(denied ? [`${count(denied)} denied`] : []),
         ...(other > 0 ? [quantity(other, 'other finding')] : []),
-    ].join(', ') : findings ? quantity(findings, 'finding') : 'No findings';
-    detailText('legal-detail', detail, findings ? legalLink(sha) : undefined);
+    ].join(', ');
 }
 /** The words of the five steps, as every grade has them: clear A, low B, medium C, high D, critical F. */
 const severities = ['clear', 'low', 'medium', 'high', 'critical'];
-/** A grade like maintainability's, by the worst finding: 4 critical, 3 high, 2 medium, 1 anything else, 0 none. */
-function securityStep(security) {
-    const worst = [security.critical ?? 0, security.high, security.medium].findIndex(amount => amount > 0);
-    if (worst >= 0)
-        return 4 - worst;
-    return security.low + security.unknown > 0 ? 1 : 0;
-}
 function securityText(security) {
     if (!security)
         return { text: 'No scanner report', counted: false };
@@ -139,10 +137,11 @@ function securityText(security) {
 export function renderScannerContext(context, sha, advisories) {
     const security = context?.security;
     const mark = byId('security-mark');
-    const step = security ? securityStep(security) : null;
-    mark.textContent = step === null ? '–' : securityGrades[step];
-    mark.title = step === null ? '' : `Security ${securityGrades[step]}: ${securityRisks[step].toLowerCase()}`;
-    mark.dataset.severity = step === null ? 'none' : severities[step];
+    const grade = security === undefined ? undefined : findingGrade(security);
+    const step = grade === undefined ? undefined : securityGrades.indexOf(grade);
+    mark.textContent = grade ?? '–';
+    mark.title = step === undefined ? '' : `Security ${grade}: ${securityRisks[step].toLowerCase()}`;
+    mark.dataset.severity = step === undefined ? 'none' : severities[step];
     // The mark carries the level; the text gives the counts by severity.
     const { text, counted } = securityText(security);
     const target = advisoriesOnly(advisories?.counts, advisories?.findings) ? advisoriesLink(sha) : securityLink(sha);

@@ -1,7 +1,7 @@
-import { usePluginMeasures } from './viewer-filter.js?v=46f545a606efbd0c2a5e3fb0b788ffda8682f55f10443482ac4ee3e905b909f8';
-import { useLanguages } from './viewer-languages.js?v=8dda1cfa0ff464e93be30ce8df8dcaeb8db1bce0c7f96d4eab499290a7bc112c';
-import { catalogIndex, entryValue } from './viewer-metric-registry.js?v=e5595675fa7e0ca1d94c6598fd1b8ade3d032a45591e4bcf676610b907a88faf';
-import { extendCatalog, pluginMetrics } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { usePluginMeasures } from './viewer-filter.js?v=a163f40b40bc7cd4005578b3946baee5b1f150dc838fdff75f2cf689786ee3b6';
+import { useLanguages } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
+import { catalogIndex, entryValue } from './viewer-metric-registry.js?v=aa072f13eb819d5391e8cba0c84b81a1dc0e4f9ecb34e1d752a5e6c9a1026d18';
+import { extendCatalog, pluginMetrics } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 /** How many rows a page of any list holds. */
 export const pageSize = 50;
 /** The inspection's own catalog: its file and folder values are indexed by it, not by the history's. */

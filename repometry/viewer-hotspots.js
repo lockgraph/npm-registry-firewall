@@ -1,12 +1,12 @@
-import { renderSunburst } from './viewer-code-map.js?v=3d0d689a9ac9a04e9949ee60e532f68831118a22969b1d48151533e7ad92e5f2';
+import { renderSunburst } from './viewer-code-map.js?v=5671c758e54d0194bd14b7da6cc3a91d3bf09dfff2733bd8a4e2e02036451de1';
 import { choice, pager } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
-import { basename, collator, count, element, inside, link, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { fileHref, hotspotScore, scorePeak } from './viewer-file-figures.js?v=d1f5e1e571756e08fa9ce130f83b057d8e9c58ba6199ed66867b629491db2b1f';
-import { localValue, measured } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
+import { basename, collator, count, element, inside, link, parentPath, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { fileHref, hotspotScore, scorePeak } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { localValue, measured } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
 import { breadcrumbs, liftToTitle } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { band, bandLimits, rankTitle } from './viewer-map-scale.js?v=ff5219add17091927dd37e5618bbf67bd8fb06368ba8fdb952a8b5088fb290b1';
+import { band, bandLimits, rankTitle } from './viewer-map-scale.js?v=18ac17e12262a457ccb56c3e178e1c24f3a135ea59f148205c9ec7e43cc20d4f';
 import { bandScale, compareValues, firstSortAscending } from './viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e';
-import { labelOf, pluginMetrics, pluginSpec } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
+import { labelOf, pluginMetrics, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
 const maxRanked = 10;
 const hotspotChoices = [
     ['complexity', labelOf('complexity')],
@@ -21,7 +21,7 @@ const hotspotChoices = [
  */
 function rankChoices(days) {
     return [
-        ...hotspotChoices.map(([value, name]) => [value, value === 'churn' && days ? `Changes in ${count(days)} days` : name]),
+        ...hotspotChoices.map(([value, name]) => [value, value === 'churn' && days ? `Changes in ${quantity(days, 'day')}` : name]),
         ...pluginMetrics().filter(spec => spec.hotspot && measured(spec.descriptor)).map(spec => [spec.key, spec.label]),
     ];
 }
@@ -30,7 +30,7 @@ function churnCaveat(window) {
     if (!window)
         return 'Git history is unavailable for this inspection.';
     return [window.shallow ? 'The checkout is shallow, so older changes are missing.' : '',
-        window.capReached ? `Only the latest ${count(window.maxCommits)} commits were scanned.` : ''].filter(Boolean).join(' ');
+        window.capReached ? `Only the latest ${quantity(window.maxCommits, 'commit')} were scanned.` : ''].filter(Boolean).join(' ');
 }
 /**
  * Files by another plugin's metric, worst first. Where lower is better a zero is nothing to fix and stays off the list,

@@ -1,21 +1,20 @@
-import { createCommitPicker } from './viewer-commit-picker.js?v=66cbe0df0a191389be54d59e6d2588182389d9e5421085df6cc53b279e9fafb4';
-import { emptyDependencies } from './viewer-dependency-aside.js?v=7ef95c95836f662ea928215ca62542c84964d90bf370c3a86b0c11570ed54778';
-import { dependencyCounts, loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=ee0d0ca644bd7183daf6877c533c7f5a73b9a85d6b5bb0e1a93d9c656a015953';
-import { dependenciesView } from './viewer-dependencies.js?v=076a26a667b77a12f82caa3a3b4bf50bb6188ed22ebaae83d779cedb41a3c0dc';
-import { loadViewerData, ViewerSummaryChanged } from './viewer-data.js?v=0ff65910ea695154fe241642063c664777337d0bb810608875a2fd68db702de7';
+import { showChange } from './viewer-changes.js?v=ac401a3929229be7feea6ce92f211c6b6f68730176e34fa53ec29b3f23097321';
+import { createCommitPicker } from './viewer-commit-picker.js?v=fa198f932ab5a235803fc9b0f18b90ebd83900367b7ed9b516792ed51ceea195';
+import { emptyDependencies } from './viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31';
+import { dependencyCounts, loadDependencies, loadedDependencies } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
+import { dependenciesView } from './viewer-dependencies.js?v=3b66a8c9b0ee9d9e7c3577dd208fdbaadf3b75745c587e7bef5858219bef652b';
+import { loadViewerData, ViewerSummaryChanged } from './viewer-data.js?v=828af979b95394cc1c9cd8c76675ed553d2fedaa60132f432dccf4df15de1a3c';
 import { byId, notice } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { renderFileView } from './viewer-files.js?v=d4f3af3719114b60d68b186596288a871f98323c0ac2b7fa3918d580ecdeec2c';
-import { useCatalog } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { renderInspection, renderQuality, renderRepository, renderScannerContext } from './viewer-overview-cards.js?v=7a7a793ca8530327abbebf13f3baea21917eaf179b7fc1a2e2b504e6f863e5bd';
-import { overviewStub, renderOverviewHotspots } from './viewer-overview-hotspots.js?v=8cc61722eb251b18f984a43af30ec8d3f52ca950b4a88d6d45085da4c3c3d062';
-import { renderLead } from './viewer-overview-lead.js?v=3c14e1cb3bd16b93f975d3fdf317f17530eaeb4d9bba7019e5881ba29660b55c';
-import { renderProfile } from './viewer-profile.js?v=2f790610a45bb09553ea68225f69277b5b14e8c67a09b6d8ab01306e0b467f5b';
-import { renderDiffCoverageTrend } from './viewer-pull-trend.js?v=65b4a0acd601814d83dd31c29fe704e0a1d7a5b975acc4e6f1da0990e4cfeeec';
-import { renderPulls } from './viewer-pulls.js?v=e80cbcb268dc1579525a0ec0575ebf098c270ecc8e00368a7a091a6d243f0d2f';
-import { areaHash, href, isFilePage, needsDetails, readRoute } from './viewer-route.js?v=3677624681c6b00c1c8e1001f53bdbbc0d3a5e947cbb855882363633b357d2b4';
-import { areaMetrics, areaOf, firstArea, readOptional, renderTrend, showPage, showTab, showTitle, updateDetailsTabs, updateTabs, verdictTabs } from './viewer-shell.js?v=a67d1bf24d7f4bec4980ecfe0d04bd7d01cad212105842e52b32e3fbbfc47848';
-import { loadSource, sourcePage, useSources } from './viewer-source.js?v=72ff9aabc797751938002621bac03fae535a5c7b5e67e21d3efa9fc4332571ba';
-import { renderTrendsPage } from './viewer-trends.js?v=e726d1a93085ffe6283e7b13d270df65d1f8c5e98a2c7e86038eee9b482c40c5';
+import { renderFileView } from './viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b';
+import { useCatalog } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { renderInspection, renderQuality, renderRepository, renderScannerContext } from './viewer-overview-cards.js?v=cccd8c0ec4a279e5112fe456e4c980dc01448d3abf689eba2782edffb0fca424';
+import { overviewStub, renderOverviewHotspots } from './viewer-overview-hotspots.js?v=41edc0c0761ef1f7eeead5d9cbf09766edf139d34f7881ee2197905d7fd53c47';
+import { renderLead } from './viewer-overview-lead.js?v=0abecba1bd3d8b4a389499d774a3590a4965c617370923d5ba19e05f01fc0937';
+import { renderProfile } from './viewer-profile.js?v=dded7ea8f286894feff044b70c42039c0faa32beabb8be2b36cd04b95fa7f882';
+import { areaHash, href, isFilePage, needsDetails, pages, readRoute } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
+import { areaMetrics, areaOf, firstArea, renderTrend, showPage, showTitle, updateDetailsTabs, updateTabs, verdictTabs } from './viewer-shell.js?v=cbf6cdc93892999022298b80c30d86765e16815567bc85456e88a36ef2467a70';
+import { loadSource, sourcePage, useSources } from './viewer-source.js?v=3ca0ee329a874f30010057bfb8454884676624c89e3df8914ae4e6829cd82208';
+import { renderTrendsPage } from './viewer-trends.js?v=df753394ecfd7415323c4ad9cc3a19493d77f3b2ae503a3cfe13ca11aed76425';
 const mode = document.querySelector('meta[name="repometry-view"]')?.content;
 showTitle();
 document.querySelector('.skip')?.addEventListener('click', (event) => {
@@ -23,18 +22,22 @@ document.querySelector('.skip')?.addEventListener('click', (event) => {
     byId('main').focus();
 });
 const message = byId('message');
-try {
-    const data = await loadViewerData(mode);
-    if (data.reports.length === 0)
-        message.textContent = 'No commit inspections yet.';
-    else
-        start(data);
-}
-catch {
-    message.textContent = 'Could not load inspection history.';
+if (mode === 'change')
+    await showChange();
+else {
+    try {
+        const data = await loadViewerData(mode);
+        if (data.reports.length === 0)
+            message.textContent = 'No commit inspections yet.';
+        else
+            start(data);
+    }
+    catch {
+        message.textContent = 'Could not load inspection history.';
+    }
 }
 function start(data) {
-    const { reports, quality, context, counts, pullReviewCount, branch, metrics, sources, loadDetails } = data;
+    const { reports, quality, context, counts, branch, metrics, sources, loadDetails } = data;
     useCatalog(metrics);
     useSources(sources);
     renderRepository(sources);
@@ -44,13 +47,20 @@ function start(data) {
     const pending = new Map();
     const compact = window.matchMedia('(max-width: 43rem)');
     const history = { quality, context };
-    let pulls;
     let revision = 0;
-    const route = () => readRoute(location.hash, commits, reports[0].sha);
+    let loading = data.loadOlder !== undefined;
+    let historyFailed = false;
+    const route = () => readRoute(location.hash, commits, reports[0].sha, loading || historyFailed);
     // A link to an area, as a badge's, opens the Overview on it.
     const linkedArea = route().area;
     let chartMetric = linkedArea ? areaMetrics[linkedArea] : firstArea(data);
     function selectedDetails(sha) {
+        const recent = cached.get(sha);
+        if (recent) {
+            cached.delete(sha);
+            cached.set(sha, recent);
+            return Promise.resolve(recent);
+        }
         const existing = pending.get(sha);
         if (existing)
             return existing;
@@ -59,15 +69,18 @@ function start(data) {
                 location.reload();
             return null;
         }).then(asset => {
-            if (!asset) {
-                pending.delete(sha);
+            if (!asset)
                 return null;
-            }
-            cached.set(sha, asset.inspection);
             if (asset.context)
                 context[sha] = { ...asset.context, boundary: context[sha]?.boundary ?? asset.context.boundary };
-            return asset;
-        });
+            cached.set(sha, asset.inspection);
+            // Keep the selected inspection and its recent neighbors. A late response cannot evict the selected one.
+            if (cached.size > 3) {
+                const selected = route().sha;
+                cached.delete([...cached.keys()].find(key => key !== selected));
+            }
+            return asset.inspection;
+        }).finally(() => pending.delete(sha));
         pending.set(sha, request);
         return request;
     }
@@ -82,8 +95,11 @@ function start(data) {
         if (area && route().page === 'overview')
             window.history.replaceState(window.history.state, '', areaHash(location.hash, area));
         const { sha } = route();
-        renderTrend(trendData(), bySha.get(sha), chartMetric, compact.matches);
-        renderLead(reports, bySha.get(sha), history, chartMetric, cached.get(sha));
+        const report = bySha.get(sha);
+        if (!report)
+            return;
+        renderTrend(trendData(), report, chartMetric, compact.matches);
+        renderLead(reports, report, history, chartMetric, cached.get(sha));
         const details = cached.get(sha);
         if (details)
             renderOverviewHotspots(details, sha, chartMetric, context[sha]?.security !== undefined, quality[sha]?.legal);
@@ -94,7 +110,7 @@ function start(data) {
         item.hidden = false;
     function trendData() {
         return {
-            reports, quality, context, compact: compact.matches, reviews: pullReviewCount,
+            reports, quality, context, total: data.total, compact: compact.matches,
             link: (sha, view, period) => href({ page: 'trends', sha, view, period }),
         };
     }
@@ -104,41 +120,11 @@ function start(data) {
             updateTabs(page, row.findingCount, row.diagnosticCount);
         else if (cached.has(sha))
             updateDetailsTabs(page, cached.get(sha));
-        showTab('pulls', pullReviewCount > 0 || page === 'pulls');
-        void detail?.then(asset => {
-            if (!asset || version !== revision)
+        void detail?.then(details => {
+            if (!details || version !== revision)
                 return;
-            updateDetailsTabs(page, asset.inspection);
-            renderScannerContext(context[sha], sha, { counts: dependencyCounts(bySha.get(sha)), findings: asset.inspection.findings });
-        });
-    }
-    /** Pull request reviews load once, on the first page that needs them. */
-    function withPulls(target, version, show) {
-        notice(target, 'Loading saved pull request reviews…');
-        pulls ??= readOptional('./pulls.json?v=31f43af0eb1a02bc39340aa58fd04b2a9a1b128b3403bbf40f75126b62b00f23').then(bundle => bundle?.schema === 'urn:repometry:schema:pull-reviews:1' ? bundle.reviews : null);
-        void pulls.then(records => {
-            if (version === revision)
-                show(records);
-        });
-    }
-    function showTrends(current, report, version) {
-        const slot = renderTrendsPage(byId('trends-content'), trendData(), report, current.view === 'advisories' ? undefined : current.view, current.period);
-        if (!slot)
-            return;
-        withPulls(slot, version, records => {
-            if (records?.length)
-                renderDiffCoverageTrend(slot, records);
-            else
-                notice(slot, 'No saved pull request reviews yet.');
-        });
-    }
-    function showPulls(version) {
-        const target = byId('pulls');
-        withPulls(target, version, records => {
-            if (records)
-                renderPulls(target, records);
-            else
-                notice(target, 'Could not load saved pull request reviews.');
+            updateDetailsTabs(page, details);
+            renderScannerContext(context[sha], sha, { counts: dependencyCounts(bySha.get(sha)), findings: details.findings });
         });
     }
     /** The profile draws at once from the summary, and again with the details: exclusions, rules and ignores. */
@@ -150,12 +136,12 @@ function start(data) {
         });
         draw(cached.get(report.sha));
         if (!cached.has(report.sha))
-            void detail?.then(asset => {
-                if (asset && version === revision)
-                    draw(asset.inspection);
+            void detail?.then(details => {
+                if (details && version === revision)
+                    draw(details);
             });
     }
-    /** The Dependencies page: the details name the package list, which loads only here, once per path. */
+    /** The Dependencies page: the details name the package list, loaded on demand and reused while cached. */
     function showDependencies(target, details, current, sha, version) {
         const path = details.dependencyAsset;
         // The summary's counts say whether the advisory check ran and whether the inspection looked for lockfiles at all.
@@ -171,13 +157,17 @@ function start(data) {
             return;
         }
         notice(target, 'Loading dependencies…');
-        void loadDependencies(path).then(inventory => {
+        whenLoaded(loadDependencies(path), version, draw, target, 'Could not load the dependency list.');
+    }
+    /** Draws what a request brings unless the reader has moved on meanwhile, or says that it brought nothing. */
+    function whenLoaded(request, version, draw, target, failure) {
+        void request?.then(value => {
             if (version !== revision)
                 return;
-            if (inventory)
-                draw(inventory);
+            if (value)
+                draw(value);
             else
-                notice(target, 'Could not load the dependency list.');
+                notice(target, failure);
         });
     }
     /** The Overview's hotspots, or a page that reads one inspection, drawn once its details are here. */
@@ -212,19 +202,21 @@ function start(data) {
             overviewStub(report.sha);
         else
             notice(target, 'Loading inspection details…');
-        void detail?.then(asset => {
-            if (version !== revision)
-                return;
-            if (asset)
-                display(asset.inspection);
-            else
-                notice(target, 'Could not load inspection details.');
-        });
+        whenLoaded(detail, version, display, target, 'Could not load inspection details.');
+    }
+    /** The selected commit is not among those loaded: older ones are still loading, or could not be loaded. */
+    function showMissing() {
+        message.textContent = historyFailed ? 'Could not load older inspections.' : 'Loading older inspections…';
+        for (const page of pages)
+            byId(page).hidden = true;
     }
     function render() {
         const current = route();
         const version = ++revision;
         const report = bySha.get(current.sha);
+        message.hidden = report !== undefined;
+        if (!report)
+            return showMissing();
         const { page } = current;
         const linked = current.area && areaMetrics[current.area];
         if (page === 'overview' && linked && linked !== chartMetric) {
@@ -232,7 +224,6 @@ function start(data) {
             markVerdict(chartMetric);
         }
         commit.set(report.sha);
-        commit.hidden = page === 'pulls';
         showPage(current);
         renderInspection(report);
         renderQuality(report, quality[report.sha]);
@@ -244,9 +235,7 @@ function start(data) {
         if (page === 'overview')
             renderTrend(trendData(), report, chartMetric, compact.matches);
         if (page === 'trends')
-            showTrends(current, report, version);
-        else if (page === 'pulls')
-            showPulls(version);
+            renderTrendsPage(byId('trends-content'), trendData(), report, current.view === 'advisories' ? undefined : current.view, current.period);
         else if (page === 'settings')
             showSettings(report, version, detail);
         else
@@ -254,6 +243,25 @@ function start(data) {
     }
     window.addEventListener('hashchange', render);
     compact.addEventListener('change', render);
-    message.hidden = true;
     render();
+    if (data.loadOlder)
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            void data.loadOlder().then(older => {
+                const awaitingSelection = !bySha.has(route().sha);
+                for (const report of older) {
+                    commits.add(report.sha);
+                    bySha.set(report.sha, report);
+                }
+                loading = false;
+                useCatalog(metrics);
+                commit.add(older);
+                if (awaitingSelection || route().page === 'trends')
+                    render();
+            }, () => {
+                loading = false;
+                historyFailed = true;
+                if (!bySha.has(route().sha))
+                    render();
+            });
+        }));
 }

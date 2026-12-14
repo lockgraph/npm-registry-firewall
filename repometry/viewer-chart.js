@@ -2,7 +2,7 @@
 // so labels keep their size on every screen. Colours come from CSS classes and theme tokens.
 import { barChart } from './viewer-chart-bars.js?v=7b51beeafd9c7fe8a9cfec9be479a6f0e578e99adc43dd4148ba92c855d1ab70';
 import { lineChart } from './viewer-chart-line.js?v=4753c6e9b097a9a6cd9e41d553b3967d8616d599e4305df7ae44b969ff008b23';
-import { kindChart } from './viewer-chart-kinds.js?v=e8dfcf5ffc0948367072a4e4e47224d6e3aa49153271777d766da135856d7c4a';
+import { kindChart } from './viewer-chart-kinds.js?v=d1851e72e9e5030bd376fa9c20cdd57d7aede46c07cb535f8149dcbe83653b81';
 import { plotBottom, plotTop, svgNode } from './viewer-chart-svg.js?v=f5214bf7ced3fce72ef9b6f7ae59d54149264291c465a60226d1e3b6d646d76f';
 import { interact } from './viewer-chart-tip.js?v=0af0ab295595db49478eb7f74a46653c6c83dc2f34c63a2a28a3050caf1eb37e';
 import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';

@@ -1,9 +1,7 @@
-// A file's source as numbered lines, lightly highlighted, with the inspection's findings and function complexity laid
-// on the lines they describe, or the tests' coverage in the gutter; and the short excerpt a finding shows.
 import { withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
 import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { bridgeStates, hitLabel } from './viewer-line-coverage.js?v=3d677cb814c494a35a2a14b06deea8db52fdb482d6ecd5423d0cdc4d8a5d7a52';
-import { highlighter, runNodes, sourceTokenizer } from './viewer-tokenizer.js?v=767c0b9e24c2dff749a1ed0de50747758ee36dd7e28b834561d2f852e52c3a27';
+import { highlighter, runNodes, sourceTokenizer } from './viewer-highlight.js?v=e05a263cd351caf1d199e900b3a4479f5fbf107cae3fc4ba70fa33765e475899';
 function sourceLines(text) {
     return text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
 }
@@ -89,8 +87,14 @@ export function renderSource(container, text, options) {
         row.append(mark, anchor, content);
         return row;
     }
+    let changed = 0;
     for (const [index, line] of lines.entries()) {
-        const row = lineRow(index + 1, tokenize(line));
+        const number = index + 1;
+        const row = lineRow(number, tokenize(line));
+        while (options.changed?.[changed] && options.changed[changed].last < number)
+            changed++;
+        if (options.changed?.[changed] && options.changed[changed].first <= number)
+            row.classList.add('src-changed');
         rows.push(row);
         code.append(row, ...(notes.get(index + 1) ?? []).map(noteBox));
     }

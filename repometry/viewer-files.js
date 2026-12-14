@@ -1,10 +1,10 @@
-import { diagnosticsView } from './viewer-diagnostics.js?v=3eb482c37b9991622649125a6551daeb0f10d956ee97ab681fd48f89126da9a5';
+import { diagnosticsView } from './viewer-diagnostics.js?v=e87be1ca672f683d59817a502a96880ab8e1cc3c3192217685f9e0b87ccaddcf';
 import { parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { fileView } from './viewer-file-source.js?v=5c9bfc430b1b748a9c9f17fbe2fb5a43cecd6dc22cf4d8e58e0adf840dbacc7d';
-import { hotspotView } from './viewer-hotspots.js?v=e86f045ca0f4182c136ab6c4a231e49ec9a80925f7289d3901b780957d11f196';
-import { useDetails } from './viewer-inspection.js?v=a0cac2f28dad113c6a6ad09168cb1ebc889cadae59e09718c9a7bd02ad90184a';
-import { issuesView } from './viewer-issues.js?v=551e1a21873d66929cf9bcc0e420db2a5b91aa5108be3ffe0e4f9602e763ba57';
-import { metricsView } from './viewer-metrics-view.js?v=d5c5df13fedfc94a87702bd32d0f97a6b4d6aab25a42b8f7cfcf240c1ae899d4';
+import { fileView } from './viewer-file-source.js?v=50f71a5accc30bdaa2736b2f4916481564b1db62f95a10077bc8c0db47f39744';
+import { hotspotView } from './viewer-hotspots.js?v=acafc040b8082f59446c971f7a4fc2e9ffdc896cf3f23de3dce3b6da7899bf4b';
+import { useDetails } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { issuesView } from './viewer-issues.js?v=1589fa396c7ae52f8850ada5e8dd193d6cfb33d75d9664f3334be600eb753340';
+import { metricsView } from './viewer-metrics-view.js?v=b1f0e3978af3c534398672884fb5506e1538ef56cfe871780221018e6ca873b5';
 /**
  * The finding categories Repometry counts as code smells, mirroring core's quality summary (structure and
  * duplication), so the Overview's smell count links to exactly the findings it counts.

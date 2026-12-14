@@ -18,14 +18,14 @@ try {
         const matches = data.projects.filter(project => project.name.toLowerCase().includes(query));
         matches.sort(compare);
         rows.replaceChildren(...matches.map(projectRow));
-        summary.textContent = matches.length === 0 ? 'No matching projects.' : `${matches.length} of ${data.projects.length} projects`;
+        summary.textContent = matches.length === 0 ? 'No matching repos.' : `${matches.length} of ${data.projects.length} repo${data.projects.length === 1 ? '' : 's'}`;
     };
     search.addEventListener('input', render);
     sort.addEventListener('change', render);
     render();
 }
 catch {
-    summary.textContent = 'Could not load project reports.';
+    summary.textContent = 'Could not load repo reports.';
 }
 function compare(a, b) {
     switch (sort.value) {

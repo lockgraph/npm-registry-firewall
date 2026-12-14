@@ -1,8 +1,8 @@
 import { byId, element, link, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { difference, formatMetric, labelOf, metricValue } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { legalLink, securityLink, smellsLink, uncoveredLink } from './viewer-overview-cards.js?v=7a7a793ca8530327abbebf13f3baea21917eaf179b7fc1a2e2b504e6f863e5bd';
-import { href } from './viewer-route.js?v=3677624681c6b00c1c8e1001f53bdbbc0d3a5e947cbb855882363633b357d2b4';
-import { commitTime } from './viewer-trend-data.js?v=1d0995017e15dfc84f48cda2598ab5762bb4e003e2f8ebbe78ae88fc77106957';
+import { difference, formatMetric, labelOf, metricValue } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { legalLink, securityLink, smellsLink, uncoveredLink } from './viewer-overview-cards.js?v=cccd8c0ec4a279e5112fe456e4c980dc01448d3abf689eba2782edffb0fca424';
+import { href } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
+import { commitTime } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 /**
  * Each quality area brings its own figures under the chart, and a second series drawn in grey behind the first:
@@ -93,7 +93,7 @@ function licenseFigure(details, sha) {
         return [];
     const file = project.licenseFile;
     const value = file ? link(href({ page: 'metrics', sha, file, directory: parentPath(file) }), project.license) : project.license;
-    return [figureNode('Project license', value, element('dd', 'figure-delta'))];
+    return [figureNode('Repo license', value, element('dd', 'figure-delta'))];
 }
 function figureValue({ metric, value }, sha, details) {
     if (value === null)

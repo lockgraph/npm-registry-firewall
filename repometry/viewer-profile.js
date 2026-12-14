@@ -1,8 +1,8 @@
-import { count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
+import { count, element, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { splitter } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { duration } from './viewer-metrics.js?v=dadd4383d45d6c92f2b1872ab12c9b9677a8da4e100674dd64f74ed98b073fde';
-import { badges } from './viewer-profile-badges.js?v=3ec825d12ec1273ec56ee061566be052b0f62c0e14589a0f7df065f778046270';
-import { pagedTable } from './viewer-profile-table.js?v=7b5b2eabc029887cc182898656002c5d38deb032524a2371bc56ce57535cf982';
+import { duration } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { badges } from './viewer-profile-badges.js?v=fe9fb811f5ac1af219babe9d6f4bd33be836f17b6f23996738145d9316f6e0b8';
+import { pagedTable } from './viewer-profile-table.js?v=b041aa128ec17481b951060551b45c292b5d615375616944e98c12d29165fbfc';
 /** What each structural rule measures, and in what unit its limit and its cost are counted. */
 const ruleNames = {
     'function-complexity': ['Cognitive complexity of a function', 'point'],
@@ -45,7 +45,7 @@ function identity(profile) {
         }))));
     }
     if (profile.churn) {
-        facts.append(row('Change window', element('span', '', `${count(profile.churn.lookbackDays)} days, at most ${count(profile.churn.maxCommits)} commits`)));
+        facts.append(row('Change window', element('span', '', `${quantity(profile.churn.lookbackDays, 'day')}, at most ${quantity(profile.churn.maxCommits, 'commit')}`)));
     }
     section.append(facts);
     return section;
@@ -65,7 +65,7 @@ function claims(languages) {
         const patterns = element('div', 'profile-claim-patterns');
         patterns.append(chips([...language.extensions.map(extension => `**/*${extension}`), ...language.globs]));
         if (language.unavailableReason)
-            patterns.append(none(`Not analysed: ${language.unavailableReason}`));
+            patterns.append(none(`Not analyzed: ${language.unavailableReason}`));
         item.append(element('span', 'profile-claim', language.label), patterns);
         return item;
     }));
@@ -93,7 +93,7 @@ function rules(profile) {
     const duplication = profile.duplication;
     if (duplication) {
         rows.push({ plugin: 'duplication', rule: 'identical-code', measure: 'Repeated code', limit: duplication.minCodeLines,
-            limitText: `${count(duplication.minCodeLines)} lines, ${count(duplication.minNodes)} nodes`,
+            limitText: `${quantity(duplication.minCodeLines, 'line')}, ${quantity(duplication.minNodes, 'node')}`,
             minutes: duplication.minutesPerRepeatedLine, cost: `${duration(duplication.minutesPerRepeatedLine)} per repeated line` });
     }
     rows.sort((a, b) => a.plugin.localeCompare(b.plugin) || order(a.rule) - order(b.rule) || a.rule.localeCompare(b.rule));

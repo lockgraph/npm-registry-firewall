@@ -1,0 +1,22 @@
+urn:repometry:schema:viewer-dependency-index:1
+urn:repometry:schema:viewer-dependencies:2
+inputs	1
+input	1
+yarn.lock	npm		1	0	0	73
+facts	3
+direct
+integrity
+edges
+losses	2
+groups
+licenses
+group-counts	0
+graph	1
+yarn	npm
+roots	1
+pkg:npm/npm-registry-firewall@0.0.0-pre.3
+root-edges	0
+parts	2
+3bc2ce83a04da64cd674f7fe04b6dd31fc8eeaa958ec4fb4bce88d16304d9ed9	5
+dc859d90d054af8f50864870ada2c2c97b0416e57ac77bf843c62fa010ad521b	365
+advisory-links	0
