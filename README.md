@@ -1,4 +1,4 @@
-# npm-registry-firewall
+# npm-registry-firewall   📦📦🔥
 
 [![CI](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/lockgraph/npm-registry-firewall/actions/workflows/ci.yaml)
 [![Maintainability](https://lockgraph.github.io/npm-registry-firewall/repometry/maintainability.svg)](https://lockgraph.github.io/npm-registry-firewall/repometry/#overview?area=maintainability)

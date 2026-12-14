@@ -110,7 +110,7 @@ See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 
 Set only the fields you need in the top-level `performance` object. Each app has its own limits
 and clears its semver caches on stop. All values are integers from 1 to 2,147,483,647.
-The first four options also accept zero. Unknown keys and invalid values fail at startup.
+Options with a documented zero behavior also accept zero. Unknown keys and invalid values fail at startup.
 
 | Option | Default | Effect |
 | --- | ---: | --- |
@@ -120,6 +120,10 @@ The first four options also accept zero. Unknown keys and invalid values fail at
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this many bytes. Zero streams all nonempty bodies. |
 | `inflateRatio` | 16 | Multiply compressed bytes by this value to estimate the output chunk size. |
 | `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
+| `auditConcurrency` | 10 | Concurrent outbound advisory batches across all registries in one app. |
+| `auditBatchSize` | 128 | Package names per advisory request. A full batch is ready immediately. |
+| `auditBatchDelay` | 5 | Milliseconds to collect names for one registry. Zero sends each lookup separately. |
+| `auditQueueSize` | 1024 | Names waiting for a batch or a slot. New lookups at capacity fail with HTTP 503. |
 | `warmupConcurrency` | 4 | Concurrent packages per startup or refresh pass. |
 | `prefetchConcurrency` | 4 | Active dependency prefetches across all routes. |
 | `prefetchQueueSize` | 128 | Additional dependency prefetches waiting for a slot. |
@@ -127,6 +131,14 @@ The first four options also accept zero. Unknown keys and invalid values fail at
 Native gunzip uses the smaller of the estimate and the cap, falling back to its default chunk
 when that result is smaller. This controls allocation per chunk. The decompressed body can span
 many chunks. Custom codecs keep their own settings.
+
+Audit batches share the queue across client requests, warmup and refresh. Each batch holds
+at most the smaller of `auditBatchSize` and `auditQueueSize`. Once dispatched, it occupies
+one concurrency slot and leaves the queue. Stopping an app cancels waiting batches and
+lets dispatched requests finish. A restart gets a fresh queue.
+
+Shorter delays reduce the wait on cache misses and can increase requests to the registry.
+Compare both with the [cold audit benchmark](development.md#local-http-benchmark).
 
 For large packages, measure both tail latency and peak RSS before increasing buffers or
 concurrency. Use the [local benchmark](development.md#local-http-benchmark) with your package

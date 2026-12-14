@@ -127,15 +127,15 @@ test('preserves public middleware and ambient context across asynchronous errors
 })
 
 test('attributes shared audit work to all contributing traces within one app', async ({registry}) => {
-  const {warmAudit} = await import('../../main/js/firewall/plugins/audit.js')
+  const {createAuditQueue, warmAudit} = await import('../../main/js/firewall/plugins/audit.js')
   const {createCacheScope} = await import('../../main/js/cache.js')
   const batches = []
   const logger = coreLogger({formatter: ({extra}) => {
     batches.push(extra)
     return 'audit batch'
   }})
-  const first = {logger, auditBatches: new Map(), cacheScope: createCacheScope({ttl: 10000})}
-  const second = {logger, auditBatches: new Map(), cacheScope: createCacheScope({ttl: 10000})}
+  const first = {logger, auditQueue: createAuditQueue(), cacheScope: createCacheScope({ttl: 10000})}
+  const second = {logger, auditQueue: createAuditQueue(), cacheScope: createCacheScope({ttl: 10000})}
   const audit = (app, appId, traceId, name) => warmAudit({
     ...app, logExtra: {appId, scope: 'request', traceId, clientIp: traceId}
   }, {name, registry})

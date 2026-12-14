@@ -1,10 +1,58 @@
 import {testFactory, assert} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {auditPlugin, checkAudit} from '../../main/js/firewall/plugins/audit.js'
+import {auditPlugin, checkAudit, createAuditQueue} from '../../main/js/firewall/plugins/audit.js'
+import {makeDeferred} from '../../main/js/util.js'
+import {defaults} from '../../main/js/performance.js'
 import {getDirective, getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {createCacheScope} from '../../main/js/cache.js'
 
 const test = testFactory('audit', import.meta, createRegistry)
+
+test('splits full batches immediately and resumes in order after an invalid response', async () => {
+  const batches = []
+  const {registry, close} = await createRegistry({advisories: names => {
+    batches.push(names)
+    return batches.length === 1 ? null : {}
+  }})
+  const queue = createAuditQueue({...defaults, auditConcurrency: 1, auditBatchSize: 2, auditBatchDelay: 60000})
+  try {
+    const results = await Promise.allSettled(['a', 'b', 'c', 'd'].map(name => queue.add({}, registry, name)))
+    assert.deepEqual(batches, [['a', 'b'], ['c', 'd']])
+    assert.deepEqual(results.map(r => r.status), ['rejected', 'rejected', 'fulfilled', 'fulfilled'])
+  } finally {
+    queue.stop()
+    await close()
+  }
+})
+
+test('bounds pending names and cancels both collecting and ready batches on stop', async () => {
+  const gate = makeDeferred(), entered = makeDeferred()
+  const batches = []
+  const {registry, close} = await createRegistry({advisories: async names => {
+    batches.push(names)
+    entered.resolve()
+    await gate.promise
+    return {}
+  }})
+  const queue = createAuditQueue({...defaults, auditConcurrency: 1, auditBatchSize: 2, auditQueueSize: 3, auditBatchDelay: 60000})
+  const add = name => queue.add({}, registry, name)
+  try {
+    const active = Promise.all([add('a'), add('b')])
+    await entered.promise
+    const waiting = [add('c'), add('d'), add('e')].map(p => assert.rejects(p, {statusCode: 503}))
+    assert.throws(() => add('overflow'), {statusCode: 503})
+    queue.stop()
+    await Promise.all(waiting)
+    assert.throws(() => add('late'), {statusCode: 503})
+    gate.resolve()
+    await active
+    assert.deepEqual(batches, [['a', 'b']])
+  } finally {
+    gate.resolve()
+    queue.stop()
+    await close()
+  }
+})
 
 test('shares the first audit lookup and respects earlier and later decisions', async () => {
   let reads = 0
