@@ -13,6 +13,9 @@ const host = '127.0.0.1'
 const concurrency = 32
 const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
+const bulk = process.argv.includes('--bulk')
+const cold = process.argv.includes('--cold')
+const prefetch = process.argv.includes('--prefetch')
 const many = process.argv.includes('--many')
 const policy = process.argv.includes('--policy')
 const memory = process.argv.includes('--memory')
@@ -31,9 +34,9 @@ async function serve(root, registry, mode, dir) {
   if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
-    : {policy: 'deny', name: /^pkg/, version: many ? '>=2' : '2.0.0'}
+    : {policy: 'deny', name: /^pkg/, version: many || bulk || cold ? '>=2' : '2.0.0'}
   const app = createApp({
-    server: {host, port: 0, transport}, log: {level: 'error'}, cache, warmup: false,
+    server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: {'/r': {registry, rules: [rule]}}
   })
   await app.start()
@@ -58,17 +61,11 @@ async function serve(root, registry, mode, dir) {
   process.disconnect()
 }
 
-async function measure(root, registry, path, count, check, gzip = false) {
+async function measure(root, registry, path, count, check, gzip = false, post) {
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
   const mode = process.argv.includes('--hybrid-cache') ? 'hybrid' : process.argv.includes('--file-cache') ? 'file' : 'memory'
   const dir = mode !== 'memory' && mkdtempSync(join(tmpdir(), 'nrf-bench-'))
-  const args = [root, registry, mode, dir || '']
-  if (filter) args.push('--filter')
-  if (audit) args.push('--audit')
-  if (many) args.push('--many')
-  if (memory) args.push('--memory')
-  if (transport === 'uws') args.push('--uws')
-  if (process.argv.includes('--core')) args.push('--core')
+  const args = [root, registry, mode, dir || '', ...process.argv.slice(2).filter(arg => arg.startsWith('--'))]
   const child = fork(fileURLToPath(import.meta.url), args, {execArgv: ['--expose-gc']})
   const exited = once(child, 'exit').then(([code]) => { throw Error(`Proxy exited early (${code})`) })
   const receive = () => Promise.race([once(child, 'message'), exited])
@@ -79,7 +76,7 @@ async function measure(root, registry, path, count, check, gzip = false) {
     let index = 0
     const get = collect => new Promise((resolve, reject) => {
       const target = path === '/r/pkg-*' ? '/r/pkg-' + String(index++ % 128).padStart(3, '0') : path
-      http.get({host, path: target, port, agent, headers, timeout: 10000}, res => {
+      http.request({host, path: target, port, agent, headers, method: post ? 'POST' : 'GET', timeout: 10000}, res => {
         let size = 0
         const data = []
         res.on('data', chunk => {
@@ -90,7 +87,7 @@ async function measure(root, registry, path, count, check, gzip = false) {
         res.on('end', () => (redirect ? res.statusCode === 302 && res.headers.location === redirect : res.statusCode === 200)
           ? resolve(collect ? Buffer.concat(data) : size)
           : reject(new Error(`HTTP ${res.statusCode}`)))
-      }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')) })
+      }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')) }).end(post)
     })
     const body = await get(true)
     check(gzip ? gunzipSync(body) : body)
@@ -116,7 +113,7 @@ async function measure(root, registry, path, count, check, gzip = false) {
     const [{cpu, ...usage}] = await receive()
     times.sort((a, b) => a - b)
     const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-    console.log(JSON.stringify({transport, path, gzip, filter, audit, many, cache: mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+    console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
       cpuUs: +(cpu / count).toFixed(1), ...usage}))
   } finally {
     agent.destroy()
@@ -141,17 +138,30 @@ async function benchmark(root = '.') {
   await once(server, 'listening')
   const registry = `http://${host}:${server.address().port}`
   const metadata = new Map()
-  const releases = Array.from({length: many ? 256 : filter || policy || audit ? 64 : 2}, (_, i) => (i + 1) + '.0.0')
+  const length = bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2
+  const releases = Array.from({length}, (_, i) => (i + 1) + '.0.0')
   for (let i = -1; i < 128; i++) {
     const name = i < 0 ? 'pkg' : 'pkg-' + String(i).padStart(3, '0')
     const versions = {}
     for (const version of releases) {
       versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
     }
+    if (prefetch && name === 'pkg') {
+      versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: 96}, (_, i) =>
+        ['pkg-' + String(i).padStart(3, '0'), '*']))
+    }
     metadata.set('/' + name, gzipSync(JSON.stringify({name, versions, time: {}, 'dist-tags': {latest: '2.0.0'}})))
   }
   const filtered = b => assert.deepEqual(Object.keys(JSON.parse(b).versions), ['1.0.0'])
   try {
+    if (bulk) {
+      const entries = releases.map((v, i) => many && !audit ? 'pkg-' + String(i).padStart(3, '0') + '@' + v : 'pkg@' + v)
+      const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
+      return await measure(root, registry, '/r/_check/bulk', audit ? 512 : 4096,
+        b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries))
+    }
+    if (cold) return await measure(root, registry, '/r/pkg-*', 2048, filtered)
+    if (prefetch) return await measure(root, registry, '/r/pkg', 24576, filtered)
     if (memory) return await measure(root, registry, '/r/-/large', 12 * 1024, b => assert.ok(b.equals(payload)))
     if (policy) {
       await measure(root, registry, '/r/pkg/-/pkg-1.0.0.tgz', 12800, b => assert.equal(b.length, 0))

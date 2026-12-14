@@ -16,6 +16,9 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --many` filters 256 versions per package with a standard version rule. It checks one hot package and 128 rotating packages.
 * `npm run bench:local -- --filter` exercises a custom filter on 64 versions of one cached package. Add `--core` to benchmark the same entry point as the CLI.
 * `npm run bench:local -- --audit` checks 64 versions against a local critical advisory and verifies that only version `1.0.0` remains.
+* `npm run bench:local -- --bulk` checks 64 versions of one package per POST. Add `--audit` to use the local advisory or `--many` to check 64 different packages with a standard rule. Throughput counts requests, each containing 64 checks.
+* `npm run bench:local -- --prefetch` repeatedly requests a package with 96 direct dependencies after warmup.
+* `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
 * `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--uws` for the optional transport.
 * `npm run bench:local -- --memory` streams 6 GiB after warmup and samples RSS, heap, external memory and array buffers every 500 ms. It samples again after shutdown, one second idle and garbage collection. Array buffers are included in external memory.
 * `npm run bench:local -- --file-cache` repeats the workload with a temporary file cache for each scenario.

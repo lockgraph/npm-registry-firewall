@@ -1,11 +1,12 @@
-import {httpError, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NOT_MODIFIED, OK, FOUND} from '../http/index.js'
+import {httpError, BAD_REQUEST, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NOT_MODIFIED, OK, FOUND} from '../http/index.js'
 import {getPackument, checkTarball, checkPolicy} from './engine/api.js'
+import {policyBatch} from './engine/packument.js'
 import {time} from '../util.js'
 import {gzip} from '../zip.js'
 import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
 import {bindLogger, log} from '../logger.js'
 import {isVersion} from '../semver.js'
-import {getBoundContext} from './engine/common.js'
+import {getBoundContext, getPipeline, isExtension} from './engine/common.js'
 import {createWarmupQueue, warmupPipeline} from './warmup.js'
 
 const acceptsGzip = encoding => {
@@ -25,7 +26,7 @@ const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen)
     if (seen.has(name)) continue
     seen.add(name)
     const key = packumentPrefix + name
-    if (hasHit(ctx, key) || hasLocalKey(ctx, key)) continue
+    if (hasLocalKey(ctx, key) || hasHit(ctx, key)) continue
     const accepted = queue.add(ctx, key, async ctx => {
       if (hasHit(ctx, key) || await hasKey(ctx, key)) return
       const org = name.startsWith('@') ? name.split(/\/|%2f/i, 1)[0] : null
@@ -43,6 +44,51 @@ const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen)
   }
 }
 
+// Bound outstanding packuments per request, including when the cache is disabled.
+const bulkConcurrency = 32
+const bulkEntry = /^((?:@[a-z0-9._-]+(?:%2f|\/))?([a-z0-9._-]+))@([^@/]+)$/i
+
+const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
+  if (!Array.isArray(data)) throw httpError(BAD_REQUEST)
+  const pipeline = ctx.pipelines?.get(rules) || await getPipeline(rules)
+  // Extensions see the requested version. Only built-ins can share a package lookup.
+  const shared = !pipeline.some(step => isExtension(step) || step[1]?.age)
+  const groups = new Map()
+  const items = data.map((entry, i) => {
+    const match = typeof entry === 'string' && bulkEntry.exec(entry)
+    if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
+    const [, name, , version] = match
+    const item = {entry, name, version}
+    const key = shared ? name : i
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+    return item
+  })
+
+  const apply = (group, {decisions}) => {
+    for (const item of group) item.policy = decisions.get(item.version)?.policy
+  }
+  const jobs = [...groups.values()]
+  for (let i = 0; i < jobs.length; i += bulkConcurrency) {
+    if (res.destroyed || res.writableEnded) return
+    const lookup = policyBatch(ctx, pipeline)
+    const pending = []
+    try {
+      for (const group of jobs.slice(i, i + bulkConcurrency)) {
+        const {name, version} = group[0]
+        const result = lookup(getBoundContext(ctx, {name, version, registry, rules, token}, pipeline))
+        if (result.then) pending.push(result.then(value => apply(group, value)))
+        else apply(group, result)
+      }
+    } finally {
+      if (pending.length) await Promise.all(pending)
+    }
+  }
+  const result = {}
+  for (const item of items) result[item.entry] = item.policy
+  return result
+}
+
 export const advisory = ({registry, rules, token}) => async (ctx, req, res, next) => {
   const {routeParams: {name, version}} = req
   if (version) {
@@ -50,15 +96,8 @@ export const advisory = ({registry, rules, token}) => async (ctx, req, res, next
     req.timed = true
     return res.json({[`${name}@${version}`]: policy})
   }
-  const data = await req.json()
-  const result = Object.fromEntries(await Promise.all(data.map(async entry => {
-    const atSepPos = entry.indexOf('@', 1)
-    const name = entry.slice(0, atSepPos)
-    const version = entry.slice(atSepPos + 1)
-
-    return [entry, await checkPolicy(ctx, {name, version, registry, rules, token})]
-  })))
-
+  const result = await checkBulk(ctx, res, await req.json(), {registry, rules, token})
+  if (res.destroyed || res.writableEnded) return
   req.timed = true
   res.json(result)
 }
@@ -111,7 +150,7 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, queu
     res.writeHead(NOT_MODIFIED, {etag, vary}).end()
     return
   }
-  if (deps.length) {
+  if (deps.length && !ctx.cacheScope?.views?.warm(boundContext, result, limit)) {
     const background = {...ctx, logExtra: {...ctx.logExtra, scope: 'prefetch'}}
     const parent = boundContext.logger ? {...boundContext, logger: bindLogger(background)} : boundContext
     warmupDepPackuments(background, queue, parent, deps, depth, depsLimit)
