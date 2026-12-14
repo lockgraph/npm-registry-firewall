@@ -2,7 +2,7 @@ import http from 'node:http'
 import {once} from 'node:events'
 import {assert, testFactory, transport, objectContaining, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {createApp, request} from '../../main/js/index.js'
+import {advisory, createApp, request, runInCtx} from '../../main/js/index.js'
 import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('app', import.meta, async () => {
@@ -43,7 +43,7 @@ const test = testFactory('app', import.meta, async () => {
   const base = `http://127.0.0.1:${app.server.address().port}`
   app.config.server.entrypoint = base
   return {
-    base,
+    base, registry,
     warmups,
     release,
     done,
@@ -194,6 +194,46 @@ test.smoke('provides check API', async ({send}) => {
   const res = await send('/registry/_check/bulk', {method: 'POST', body: '["eventsource@1.1.0"]'})
   assert.equal(res.statusCode, 200)
   assert.deepEqual(JSON.parse(res.body), {'eventsource@1.1.0': 'deny'})
+})
+
+test('handles scoped names, duplicates and invalid bulk inputs', async ({send}) => {
+  const entries = ['eventsource@1.1.1', '@antongolub/git-root@1.5.6', 'eventsource@1.1.0', 'eventsource@1.1.0', 'd@0.1.0']
+  const post = (route, values) => send(route + '/_check/bulk', {method: 'POST', body: JSON.stringify(values)})
+  assert.deepEqual(JSON.parse((await post('/registry', entries)).body), {'eventsource@1.1.0': 'deny'})
+  assert.deepEqual(JSON.parse((await post('/blocked', entries)).body), {'d@0.1.0': 'deny'})
+  assert.equal((await post('/blocked', [])).body, '{}')
+  for (const data of [{}, [null], ['unknown@1.0.0', 'bad'], ['@org/..@1.0.0']]) {
+    await assert.rejects(post('/registry', data), {statusCode: 400})
+  }
+})
+
+test('evaluates a package once per bulk request in input order', async ({registry}) => {
+  const denials = []
+  const logger = {
+    info(message) { if (message.startsWith('denied ')) denials.push(message) },
+    debug() {}, error() {}
+  }
+  const check = advisory({registry, rules: [{policy: 'deny', name: /./}]})
+  const entries = ['eventsource@1.1.1', 'plain@1.0.0', 'eventsource@1.1.0']
+  const req = {routeParams: {}, json: async () => entries}
+  let result
+  await runInCtx({logger}, check, req, {json: value => { result = value }})
+  assert.deepEqual(Object.keys(result), entries)
+  assert.equal(denials.length, 2)
+})
+
+test('keeps requested versions and stops scheduling bulk extensions after disconnect', async ({registry}) => {
+  const versions = Array.from({length: 65}, (_, i) => '0.' + i + '.0')
+  const seen = []
+  const res = {json: () => assert.fail('sent a response after disconnect')}
+  const filter = ({boundContext}) => {
+    seen.push(boundContext.version)
+    res.destroyed = true
+    return false
+  }
+  const check = advisory({registry, rules: [{policy: 'deny', filter}]})
+  await check({routeParams: {}, json: async () => versions.map(v => 'd@' + v)}, res)
+  assert.deepEqual(seen, versions.slice(0, 32))
 })
 
 if (transport === 'uws') test('bounds bulk advisory bodies and handles invalid JSON', async ({send}) => {

@@ -164,6 +164,7 @@ export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async sco
 export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinity}) => {
   const store = new Map()
   let totalByteLength = 0
+  let generation = 0
 
   const timer = setInterval(() => {
     const now = Date.now()
@@ -197,7 +198,27 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         const entry = lookup(key)
         if (!entry || entry.value !== source || entry[slot]) return
         const view = {id, result}
+        if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
         if (reserve(entry, view)) entry[slot] = view
+      },
+      // A warm dependency list stays warm until the earliest expiry or a removal.
+      warm({packumentPrefix, name}, result, limit) {
+        const view = store.get(packumentPrefix + name)?.view
+        if (view?.result !== result) return false
+        const now = Date.now()
+        if (view.generation === generation && view.warmUntil > now) return true
+        let until = Infinity
+        for (const dep of result.deps) {
+          if (dep === name) continue
+          if (limit === 0) break
+          limit--
+          const entry = store.get(packumentPrefix + dep)
+          if (!entry || entry.validTill <= now) return false
+          until = Math.min(until, entry.validTill)
+        }
+        view.generation = generation
+        view.warmUntil = until
+        return true
       },
       compress(key, result, gzip) {
         const entry = lookup(key)
@@ -211,8 +232,10 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     },
     add(key, value, _ttl) {
       const byteLength = getByteLength(value)
-      const nextByteLength = totalByteLength - (store.get(key)?.byteLength || 0) + byteLength
+      const previous = store.get(key)
+      const nextByteLength = totalByteLength - (previous?.byteLength || 0) + byteLength
       if (nextByteLength <= limit) {
+        if (previous) generation++
         totalByteLength = nextByteLength
         store.set(key, {
           key,
@@ -231,7 +254,7 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     },
     del(key) {
       totalByteLength -= store.get(key)?.byteLength || 0
-      store.delete(key)
+      if (store.delete(key)) generation++
     },
     size() {
       return store.size

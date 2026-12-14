@@ -22,6 +22,34 @@ test('sweeps expired entries even without reads', async ({cache}) => {
   assert.equal(cache.size(), 0)
 })
 
+test('only skips prefetch while all dependencies in budget are live in the same scope', async () => {
+  const cache = createCache({ttl: 60000, limit: 4096})
+  const parent = {name: 'root', packumentPrefix: 'private:'}
+  const result = {deps: ['root', 'a', 'b', 'outside']}
+  const warm = () => cache.views.warm(parent, result, 2)
+  try {
+    const raw = cache.add('private:root', {})
+    cache.views.set('private:root', raw, 'id', result)
+    cache.add('private:a', {})
+    cache.add('public:b', {})
+    assert.equal(warm(), false)
+    cache.add('private:b', {})
+    assert.equal(warm(), true)
+    assert.equal(warm(), true)
+    assert.equal(cache.views.warm(parent, {...result}, 2), false)
+    cache.del('private:a')
+    assert.equal(warm(), false)
+    cache.add('private:a', {})
+    assert.equal(warm(), true)
+    cache.add('private:b', {}, 20)
+    assert.equal(warm(), true)
+    await sleep(30)
+    assert.equal(warm(), false)
+  } finally {
+    cache.close()
+  }
+})
+
 test('expires reads and warmup hits before the next sweep', () => {
   const cacheScope = createCacheScope({ttl: 60000})
   const {cache} = cacheScope

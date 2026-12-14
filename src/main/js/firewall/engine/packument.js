@@ -48,11 +48,17 @@ const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
   return JSON.stringify(base === undefined ? policies : [base, entrypoint, depsLimit, policies])
 }
 
-export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}) => {
+// A synchronous batch shares the policy key. Source keys still include the registry and credentials.
+export const policyBatch = (ctx, pipeline) => {
+  const policyKey = viewKey({pipeline})
+  return boundContext => getPackument(ctx, {boundContext, depsLimit: 0, check: true}, policyKey)
+}
+
+export const getPackument = (ctx, {boundContext, depsLimit, base, check = false}, policyKey) => {
   const {name, packumentPrefix} = boundContext
   const key = packumentPrefix + name
   const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
-  const id = slot && viewKey(boundContext, base, depsLimit)
+  const id = policyKey || slot && viewKey(boundContext, base, depsLimit)
   const views = ctx.cacheScope?.views
   const report = result => {
     for (const message of result.denied) log(ctx, 'info', message)

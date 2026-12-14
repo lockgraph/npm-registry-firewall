@@ -19,6 +19,11 @@ An absent key can mean that the version is missing or that no rule matched it. C
 if you need to distinguish the two. A route token also applies to `_check`. This endpoint does not forward
 the client's authorization header.
 
+Bulk checks validate the array before contacting a registry. Malformed entries return HTTP 400.
+Within one request, built-in rules including audit evaluate each package once for all requested
+versions. Age rules, custom filters and external plugins retain separate evaluations per entry.
+Each request processes up to 32 package evaluations at a time.
+
 | Symptom | Check |
 | --- | --- |
 | A denied version still installs | Check the registry URL used by the client, scoped overrides, lockfile URLs and the client's local cache. |
@@ -115,6 +120,10 @@ one second for outstanding writes. You own the provider and its connection.
 more level. `prefetch: false` disables the walk. With a startup object it is off by default.
 `prefetch.limit` caps distinct names across the whole tree per request, including hits and
 excluding the root. It defaults to 128. Zero disables dependency loading.
+
+With a bounded memory cache, a cached response can skip the dependency walk when all direct
+dependencies within budget are already present. The proxy checks again at the earliest expiry
+or after a cache entry is removed or replaced.
 
 Existing configurations keep their behavior. A numeric `warmup` sets prefetch depth, `false`
 disables it, and `true` (the legacy default) allows any depth. `warmupLimit` remains the fallback
