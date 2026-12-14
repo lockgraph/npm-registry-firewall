@@ -158,6 +158,7 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
           .catch(error => failed(ctx, plugin, error))
           .then(value => decision(value) || evaluate(run, entry, i + 1))
       }
+      if (!result) continue
       const match = decision(result)
       if (match) return match
     } catch (error) {

@@ -44,7 +44,7 @@ const release = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 // Validation, comparison and advisory matching often read the same versions.
 export const createSemverCache = ({versionCacheSize, rangeCacheSize} = defaults) =>
-  ({versions: new Map(), ranges: new Map(), versionCacheSize, rangeCacheSize})
+  ({versions: new Map(), ranges: new Map(), configured: new Map(), versionCacheSize, rangeCacheSize})
 
 const standalone = createSemverCache()
 const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
@@ -156,9 +156,10 @@ export const isVersion = (value, cache) => typeof value === 'string' && (
 const withinLimit = range => typeof range === 'string' && range.length <= maxRangeLength
 export const policyRange = range => withinLimit(range) ? parseRange(range, true) : null
 
-const compile = (range, {ranges, rangeCacheSize} = standalone) => {
+const compile = (range, {ranges, configured, rangeCacheSize} = standalone) => {
   if (!withinLimit(range)) return null
-  if (ranges.has(range)) return ranges.get(range)
+  const hit = configured.get(range) || ranges.get(range)
+  if (hit) return hit
   const sets = parseRange(range, false)?.sets
   if (!sets) return null
   if (!rangeCacheSize) return sets
@@ -180,13 +181,15 @@ const matches = (v, set) => {
   return allowed
 }
 
+const matchSets = (v, sets) => !!v && !!sets && sets.some(set => matches(v, set))
+
 // Parse a package version once for all advisories in the response.
 export const versionMatcher = (version, cache) => {
   const v = parsedVersion(version, cache)
-  return sets => !!v && !!sets && sets.some(set => matches(v, set))
+  return sets => matchSets(v, sets)
 }
 
-const satisfies = (version, range, cache) => versionMatcher(version, cache)(compile(range, cache))
+const satisfies = (version, range, cache) => matchSets(parsedVersion(version, cache), compile(range, cache))
 
 const validRange = range => {
   const sets = compile(range)

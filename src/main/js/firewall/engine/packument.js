@@ -5,7 +5,7 @@ import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, httpError} from '../../http/error.js'
 import {log} from '../../logger.js'
 import {asArray, tryQueue, time, jsonBuffer, dropNullEntries} from '../../util.js'
-import {shareInFlight, cached} from '../../cache.js'
+import {prefixFor, shareInFlight, cached} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {inflatePackument} from '../../zip.js'
 
@@ -38,13 +38,19 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
   const raw = await cached(ctx, packumentPrefix + name, async () => {
     const limits = ctx.config?.performance
     const sources = asArray(registry)
-    const request = r => sendRequest(ctx, {
+    const fetch = r => sendRequest(ctx, {
       url: `${r}/${name}`,
       authorization,
       maxBytes: limits?.packumentMaxBytes,
       maxDecodedBytes: limits?.packumentMaxDecodedBytes,
       packument: true
     })
+    // Share individual reads across overlapping lists. Selection and storage stay ordered per route.
+    const request = r => {
+      if (sources.length === 1 && ctx.cacheScope?.mirrors === false) return fetch(r)
+      const prefix = sources.length === 1 ? packumentPrefix : prefixFor(ctx, 'packument', r, authorization)
+      return shareInFlight(ctx, 'GET ' + prefix + name, () => fetch(r))
+    }
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
     // Check decoded size before admission. Only the loader reuses this parsed object.
     if (validate || limits?.packumentMaxDecodedBytes) {

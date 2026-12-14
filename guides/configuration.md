@@ -115,15 +115,16 @@ See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 ### Performance
 
 Set only the fields you need in the top-level `performance` object. Each app has its own limits
-and clears its semver caches on stop. All values are integers from 1 to 2,147,483,647.
+and clears its semver caches on stop. Unless specified, values are integers from 1 to 2,147,483,647.
 Options with a documented zero behavior also accept zero. Unknown keys and invalid values fail at startup.
 
 | Option | Default | Effect |
 | --- | ---: | --- |
 | `versionCacheSize` | 256 | Parsed versions. Clears at capacity on the next miss. Zero disables reuse. |
-| `rangeCacheSize` | 64 | Parsed rule ranges. Evicts the oldest entry first. Zero disables reuse. |
+| `rangeCacheSize` | 64 | Additional ranges for runtime rule edits and ad hoc checks. Evicts the oldest first. Zero also disables precompilation of configured ranges. |
 | `packumentMaxBytes` | 0 | Maximum registry response body in bytes before decoding package metadata. Zero disables the limit. |
 | `packumentMaxDecodedBytes` | 0 | Maximum package metadata JSON in bytes after decompression. Zero disables the limit. |
+| `gzipLevel` | -1 | Native gzip level for client responses and outgoing compressed requests. Use -1 for the codec default, 0 for stored blocks or 1–9 for increasing compression effort. |
 | `inflateMaxChunkBytes` | 262144 | Maximum requested output chunk for native gunzip. Zero uses the native default. |
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this many bytes. Zero streams all nonempty bodies. |
 | `inflateRatio` | 16 | Multiply compressed bytes by this value to estimate the output chunk size. |

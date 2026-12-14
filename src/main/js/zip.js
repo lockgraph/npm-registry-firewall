@@ -19,7 +19,8 @@ const codec = method => {
   return (ctx, buffer, maxOutputLength) => {
     const provider = ctx.config?.zlib
     if (!provider || provider === 'node:zlib') {
-      return method === 'gunzip' ? native(buffer, inflateOptions(buffer, ctx.config?.performance, maxOutputLength)) : native(buffer)
+      const options = ctx.config?.performance
+      return native(buffer, method === 'gunzip' ? inflateOptions(buffer, options, maxOutputLength) : {level: options?.gzipLevel})
     }
 
     return invoke(ctx, async () => {

@@ -41,6 +41,12 @@ An immediate hit in the decision cache leaves that capacity available for other 
 
 ## Cache and warmup
 
+Concurrent requests can share work even with `cache: false`. Routes with overlapping
+registry lists share pending metadata reads for the same registry, package and upstream
+credentials. They also share pending tarball HEAD probes by URL. Each route keeps its own
+registry priority and filtering rules. Both success and failure release the pending entry.
+Startup and refresh runs use separate pending requests so cancellation cannot interrupt clients.
+
 Storage is off by default. Choose a shared cache or [separate providers](#per-entity-providers).
 Use these top-level options to warm a project's packages, prefetch direct dependencies on demand
 and refresh the selected packages every four minutes.

@@ -81,6 +81,7 @@ export const createCacheScope = (opts, app = {}) => {
   })
   return {
     caches, select, split,
+    mirrors: app.config?.firewall?.some(route => route.registry.length > 1),
     semver: createSemverCache(app.config?.performance),
     views: packument.custom ? undefined : packument.cache.views,
     cache: split ? combine(select, caches) : packument.cache,
@@ -91,6 +92,7 @@ export const createCacheScope = (opts, app = {}) => {
       this.prefixes.clear()
       this.semver.versions.clear()
       this.semver.ranges.clear()
+      this.semver.configured.clear()
       this.lastUrl = undefined
       this.views = undefined
       this.cache = voidCache

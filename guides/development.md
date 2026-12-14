@@ -79,15 +79,26 @@ update both `snapshot` and `matches` in [packument.js](../src/main/js/firewall/e
 Any rule that depends on the request, time or external
 state must bypass response reuse.
 
-An audit rule at the start of a pipeline can fetch advisories once before evaluating the
-versions of one package. Later rules run only for versions that still need a decision.
-The semver parser reuses up to 256 valid versions and 64 rule ranges per app by default. Neither cache stores policy decisions.
+Built-in rules share one advisory lookup per audit step for releases of the same package.
+The engine skips the lookup if earlier rules decided every release. Custom plugins keep
+their per-release execution order.
+At startup the app prepares each distinct standard rule range once, including ranges in
+`name@range`. This table scales with configuration size and never grows with traffic.
+By default the semver parser also reuses up to 256 versions and 64 additional ranges per app.
+Use `--ranges --rules=80` to exercise more active ranges than fit in that second table.
 
 The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
 
 Use `--cold` to disable the package and audit stores. Compare `registryReads` with `count`
 to detect concurrent requests that shared an upstream read. `registryBytes` counts metadata
 body bytes before decoding. Add `--identity` to test an uncompressed local registry.
+Use `--mirrors` to send paired requests through two routes with opposite registry priorities
+and disabled stores. Each pair can share both upstream reads if their lifetimes overlap.
+Use `--gzip` with cold metadata to request compressed responses. Compressed sizes vary
+by package, so `responseBytes` reports the mean wire size of the response body.
+Add `--memory` to sample memory during a scenario. Used alone, it exercises the large
+pass-through response. For uncached advisory traffic use `--audit --cold --memory` and
+check both `registryReads` and `auditRequests`.
 
 Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
 
@@ -102,6 +113,9 @@ from a JSON config. The driver always uses its own loopback registry and ports.
 
 ```sh
 npm run bench:local -- --core --cold --rules=32 --versions=128 --requests=2048 --idle=350
+npm run bench:local -- --core --ranges --rules=80 --versions=64 --requests=384 --idle=350
+npm run bench:local -- --core --mirrors --versions=64 --requests=3072 --idle=350
+npm run bench:local -- --core --latest --gzip --versions=128 --bytes=1024 --requests=1536 --idle=350
 npm run bench:local -- --core --cold --identity --versions=64 --requests=4096 --idle=350
 npm run bench:local -- --core --mixed --packages=64 --versions=512 --bytes=256 --requests=2048 --concurrency=16 --config=config.json
 npm run bench:local -- --core --memory --mixed --packages=64 --bytes=256 --requests=1024 --rounds=6 --idle=350 --config=config.json

@@ -1,7 +1,7 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
 import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
-import {getBoundContext, getDirectives} from '../../main/js/firewall/engine/common.js'
+import {getBoundContext, getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 
 const test = testFactory('cache', import.meta, () => {
   const cache = createCache({ttl: 1000, evictionTimeout: 200})
@@ -24,6 +24,35 @@ test('reuses only configured credentials and respects token and registry changes
   assert.notEqual(key('fixed'), fixed)
   cacheScope.stop()
   assert.equal(cacheScope.prefixes.size, 0)
+})
+
+test('prepares configured ranges once and keeps rule edits in the bounded cache', async () => {
+  const config = loadConfig({server: {}, performance: {rangeCacheSize: 1}, firewall: {
+    '/r': {registry: 'local', rules: [
+      {name: ['@org/pkg@^1', 'other@^1', /^other$/], policy: 'deny'},
+      {version: '2.x', policy: 'warn'}, {version: '3', policy: 'allow'}
+    ]}
+  }})
+  const cacheScope = createCacheScope(false, {config})
+  const {configured, ranges} = cacheScope.semver
+  const {rules} = config.firewall[0]
+  const pipeline = await getPipeline(rules, undefined, undefined, configured)
+  const name = '@org/pkg'
+  const versions = {}
+  for (const version of ['1.0.0', '2.1.0', '3.0.0']) versions[version] = {name, version}
+  const run = async () => Object.values(await getDirectives({cacheScope}, {
+    packument: {name, versions}, boundContext: {name, pipeline}
+  })).map(r => r?.policy)
+  assert.deepEqual(await run(), ['deny', 'warn', 'allow'])
+  assert.deepEqual([...configured.keys()], ['^1', '2.x', '3'])
+  assert.equal(ranges.size, 0)
+  rules[0].name[0] = '@org/pkg@4'
+  rules[1].version = '1.x'
+  assert.deepEqual(await run(), ['warn', undefined, 'allow'])
+  assert.equal(ranges.size, 1)
+  assert.equal(configured.size, 3)
+  cacheScope.stop()
+  assert.equal(configured.size, 0)
 })
 
 test('bounds semver caches independently and clears them on stop', async () => {
