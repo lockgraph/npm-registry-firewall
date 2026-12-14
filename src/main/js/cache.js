@@ -153,6 +153,15 @@ export const shareInFlight = (ctx, name, load) => {
 
 const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name) : null
 
+// A small slice can pin a whole allocator slab for the cache TTL.
+const detach = (value, key) => {
+  const bytes = value[key]
+  if (Buffer.isBuffer(bytes) && bytes.buffer.byteLength > bytes.length) {
+    value[key] = Buffer.alloc(bytes.length)
+    value[key].set(bytes)
+  }
+}
+
 export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
   const {cache, custom, file} = scope.select(name)
   const {round} = ctx
@@ -174,7 +183,10 @@ export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async sco
     // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
     if (custom) await invoke(ctx, () => cache.add(name, value, ttl))
     else if (file) await cache.write(ctx, name, value, scope.split ? undefined : ttl)
-    else cache.add(name, value, scope.split ? undefined : ttl)
+    else {
+      cache.add(name, value, scope.split ? undefined : ttl)
+      if (value?.buffer && cache.store.get(name)?.value === value) detach(value, 'buffer')
+    }
   }
   return value
 })
@@ -200,12 +212,7 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
   const reserve = (entry, value, response = value) => {
     const bytes = getByteLength(value)
     if (totalByteLength + bytes > limit) return false
-    // A small JSON or gzip slice can pin a whole allocator slab for the cache TTL.
-    const body = response.body
-    if (Buffer.isBuffer(body) && body.buffer.byteLength > body.length) {
-      response.body = Buffer.alloc(body.length)
-      response.body.set(body)
-    }
+    detach(response, 'body')
     entry.byteLength += bytes
     totalByteLength += bytes
     return true

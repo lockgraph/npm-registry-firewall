@@ -192,6 +192,8 @@ const stallFirstRequest = async partial => {
   const started = makeDeferred(), closed = makeDeferred()
   let first, reads = 0
   const server = createServer(socket => {
+    // Cancelling a partial response can reset the peer instead of sending FIN.
+    socket.on('error', error => assert.equal(error.code, 'ECONNRESET'))
     socket.once('data', () => {
       reads++
       if (first) return socket.end('HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}')

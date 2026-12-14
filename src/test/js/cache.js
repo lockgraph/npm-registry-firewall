@@ -233,6 +233,21 @@ test('reuses space on replacement and preserves the old value on overflow', () =
   }
 })
 
+test('detaches admitted metadata from pooled buffers without copying rejected entries', async () => {
+  const cacheScope = createCacheScope({ttl: 60000, limit: 64})
+  const slab = Buffer.alloc(65536, 42)
+  const load = name => cached({cacheScope}, name, async () => ({headers: {}, buffer: slab.subarray(0, 64)}))
+  try {
+    const raw = await load('packument:first')
+    assert.equal(cacheScope.cache.get('packument:first'), raw)
+    assert.deepEqual(raw.buffer, slab.subarray(0, 64))
+    assert.equal(raw.buffer.buffer.byteLength, 64)
+    assert.equal((await load('packument:next')).buffer.buffer, slab.buffer)
+  } finally {
+    await cacheScope.stop()
+  }
+})
+
 test('retains only the admitted JSON and gzip bytes from shared buffers', () => {
   const cache = createCache({ttl: 60000, limit: 1024})
   try {

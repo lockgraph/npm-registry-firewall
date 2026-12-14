@@ -140,7 +140,10 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, queu
   // Count the root once so a cycle back to it consumes no dependency slot.
   const depsLimit = prefetch && !version && limit ? limit + 1 : 0
   let result = getPackument(ctx, {boundContext, depsLimit, check: !!version, base: version ? undefined : base || ''})
-  if (result.then) result = await result
+  if (result.then) {
+    result = await result
+    if (res.destroyed || res.writableEnded) return
+  }
   if (version) {
     const decision = result.decisions.get(version)
     if (decision === undefined) return next(httpError(NOT_FOUND))

@@ -260,6 +260,90 @@ test('limits queued work per protocol and resumes after saturation', async () =>
   }
 })
 
+const withStalledRegistry = async (requestTimeout, check) => {
+  const started = makeDeferred()
+  let held, closed = false, reads = 0
+  const server = http.createServer((req, res) => {
+    if (req.url === '/-/ok') return res.end('ok')
+    if (++reads > 1) return res.writeHead(500).end()
+    held = res
+    res.once('close', () => { closed = true })
+    if (req.url === '/-/missing') res.writeHead(404)
+    else if (req.url === '/-/redirect') res.writeHead(302, {location: '/-/ok'})
+    else res.writeHead(200, {'content-length': 512})
+    res.write('x')
+    started.resolve()
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0, requestTimeout}, log: {level: 'error'},
+    agent: {keepAlive: true, maxSockets: 1}, firewall: {'/r': {registry}}
+  })
+  try {
+    await app.start()
+    const get = path => request({url: 'http://127.0.0.1:' + app.server.address().port + '/r/' + path})
+    await check(get, app, started.promise)
+    for (let i = 0; i < 100 && !closed; i++) await sleep(5)
+    assert.ok(closed)
+    assert.equal(reads, 1)
+  } finally {
+    held?.destroy()
+    await app.stop()
+    server.close()
+  }
+}
+
+for (const path of ['-/small', '-/missing', '-/redirect', 'pkg']) {
+  test('releases the only socket after an unfinished registry response for ' + path, () =>
+    withStalledRegistry(100, async get => {
+      if (path === '-/redirect') assert.equal((await get(path)).body, 'ok')
+      else await assert.rejects(get(path), {statusCode: path === '-/missing' ? 404 : 408})
+      assert.equal((await get('-/ok')).body, 'ok')
+    }))
+}
+
+test('cancels active and queued reads on stop even without a request deadline', () =>
+  withStalledRegistry(0, async (get, app, started) => {
+    const agent = agentFor(app, false)
+    const pending = Promise.allSettled([get('a'), get('b')])
+    await started
+    for (let i = 0; i < 100 && !Object.keys(agent.requests).length; i++) await sleep(5)
+    assert.equal(Object.keys(agent.requests).length, 1)
+    await app.stop()
+    await pending
+    assert.equal(Object.keys(agent.requests).length, 0)
+  }))
+
+test('keeps a shared metadata read alive when the first client disconnects', async () => {
+  const started = makeDeferred()
+  let reads = 0
+  const server = http.createServer((req, res) => {
+    if (++reads === 1) started.resolve(res)
+    else res.writeHead(500).end()
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({server: {transport, port: 0}, cache: false, firewall: {'/r': {registry}}})
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/d'
+    const first = http.get(url)
+    first.on('error', () => {})
+    const held = await started.promise
+    first.destroy()
+    const second = request({url, timeout: 1000})
+    await sleep(30)
+    const dist = {tarball: registry + '/d/-/d-1.0.0.tgz'}
+    held.end(JSON.stringify({name: 'd', time: {}, 'dist-tags': {}, versions: {'1.0.0': {name: 'd', version: '1.0.0', dist}}}))
+    assert.equal(JSON.parse((await second).body).name, 'd')
+    assert.equal(reads, 1)
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
 test('keeps the request deadline while a registry response is pending', async () => {
   const release = makeDeferred()
   const server = http.createServer(async (_, res) => {

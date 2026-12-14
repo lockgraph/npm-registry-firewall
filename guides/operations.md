@@ -47,6 +47,11 @@ credentials. They also share pending tarball HEAD probes by URL. Each route keep
 registry priority and filtering rules. Both success and failure release the pending entry.
 Startup and refresh runs use separate pending requests so cancellation cannot interrupt clients.
 
+Each shared registry read gets its own `server.requestTimeout` from dispatch, including time
+waiting for a socket. Joining a read leaves its deadline unchanged. A client disconnect
+ends its private download but lets shared reads finish for other clients. Setting the
+deadline to zero disables this timer. Stopping the app still cancels its pending reads.
+
 Storage is off by default. Choose a shared cache or [separate providers](#per-entity-providers).
 Use these top-level options to warm a project's packages, prefetch direct dependencies on demand
 and refresh the selected packages every four minutes.

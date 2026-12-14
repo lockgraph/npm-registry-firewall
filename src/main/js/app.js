@@ -48,7 +48,8 @@ export const createApp = (cfg, {
     const cacheScope = createCacheScope(cache || config.cache, app)
     const auditQueue = createAuditQueue(config.performance)
     const inflater = createInflater(config.performance)
-    Object.assign(app, {cacheScope, pipelines, auditQueue, inflater})
+    const upstream = {pending: new Set()}
+    Object.assign(app, {cacheScope, pipelines, auditQueue, inflater, upstream})
     const tuning = createTuning(app, queue)
     const snapshot = createSnapshot(app, queue, startup, tuning.status)
     const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
@@ -71,6 +72,9 @@ export const createApp = (cfg, {
       queue.stop()
       auditQueue.stop()
       inflater?.stop()
+      upstream.cancelled = true
+      for (const cancel of upstream.pending) cancel()
+      upstream.pending.clear()
       closeAgents(config)
       return Promise.all([cacheScope.stop(), ranking?.stop()])
     }
