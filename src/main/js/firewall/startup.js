@@ -53,7 +53,7 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking)
 
   const run = (app, periodicRun) => {
     // Separate in-flight work keeps a slow refresh off the client request path.
-    const round = {refresh: periodicRun, hits: new Map()}
+    const round = {refresh: periodicRun, hits: new Map(), pending: new Set()}
     const scope = periodicRun ? 'refresh' : 'warmup'
     const ctx = {...app, round, logExtra: {...app.logExtra, scope, traceId: genId()}}
     log(ctx, 'debug', scope, 'started')
@@ -74,7 +74,7 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking)
             await hooks
           }
         } catch (error) {
-          log(ctx, 'warn', scope, 'failed', name, error?.message || String(error))
+          if (!round.cancelled) log(ctx, 'warn', scope, 'failed', name, error?.message || String(error))
         }
       }
     }
@@ -83,6 +83,9 @@ export const createStartup = ({firewall, warmup, refresh, performance}, ranking)
         if (round.cancelled) return
         log(ctx, 'debug', scope, status)
         round.cancelled = true
+        ctx.auditQueue.cancel(round)
+        for (const abort of round.pending) abort()
+        round.pending.clear()
         cancel = undefined
         clearTimeout(timer)
         resolve()

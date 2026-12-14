@@ -54,6 +54,21 @@ test('bounds pending names and cancels both collecting and ready batches on stop
   }
 })
 
+test('cancels waiting warmup batches without dropping client advisories', async ({registry}) => {
+  const queue = createAuditQueue({...defaults, auditBatchSize: 2, auditBatchDelay: 60000, auditQueueSize: 2})
+  const round = {}
+  try {
+    const warm = assert.rejects(queue.add({round}, registry, 'eventsource'), {statusCode: 503})
+    const client = queue.add({}, registry, 'eventsource')
+    queue.cancel(round)
+    await warm
+    const [entries] = await Promise.all([client, queue.add({}, registry, 'another')])
+    assert.equal(entries[0].severity, 'critical')
+  } finally {
+    queue.stop()
+  }
+})
+
 test('shares the first audit lookup and respects earlier and later decisions', async () => {
   let reads = 0
   const cacheScope = createCacheScope({has: () => true, get: () => {

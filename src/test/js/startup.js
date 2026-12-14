@@ -1,4 +1,6 @@
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:net'
+import {once} from 'node:events'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {assert, sleep, testFactory} from '../test-utils.js'
@@ -116,6 +118,71 @@ test('bounds concurrent work and cancels outstanding startup on stop or timeout'
       gate.resolve(false)
       await app.stop()
     }
+  }
+})
+
+// Observe TCP close directly. Some HTTP adapters emit request close on the first chunk.
+const stallFirstRequest = async partial => {
+  const started = makeDeferred(), closed = makeDeferred()
+  let first
+  const server = createServer(socket => {
+    socket.once('data', () => {
+      if (first) return socket.end('HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}')
+      first = socket
+      socket.once('close', closed.resolve)
+      if (partial) socket.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{')
+      started.resolve()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    registry: 'http://127.0.0.1:' + server.address().port,
+    started: started.promise, closed: closed.promise,
+    close() {
+      first?.destroy()
+      server.close()
+    }
+  }
+}
+
+test('releases the only registry socket on warmup timeout', async () => {
+  const upstream = await stallFirstRequest(true)
+  const app = create(upstream.registry, {
+    agent: {keepAlive: true, maxSockets: 1},
+    warmup: {packages: ['d', 'plain'], timeout: 100, blocking: true}
+  })
+  try {
+    await app.start()
+    await upstream.started
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/-/live'
+    assert.equal((await request({url, timeout: 1000})).body, '{}')
+    await upstream.closed
+    assert.equal(app.cache.size(), 0)
+  } finally {
+    upstream.close()
+    await app.stop()
+  }
+})
+
+test('aborts a pending refresh audit on stop and starts again with a fresh queue', async () => {
+  const upstream = await stallFirstRequest(false)
+  const {registry} = upstream
+  const app = create(registry, {
+    firewall: {'/r': {registry, rules: [{plugin: 'npm-registry-firewall/audit'}]}},
+    cache: {audit: {ttl: 1}}, warmup: false, refresh: {packages: ['d'], interval: 10}
+  })
+  try {
+    await app.start()
+    await upstream.started
+    await app.stop()
+    await upstream.closed
+    await app.start()
+    for (let i = 0; i < 100 && !app.cache.size(); i++) await sleep(10)
+    assert.deepEqual(names(app.caches.audit), ['d'])
+  } finally {
+    upstream.close()
+    await app.stop()
   }
 })
 

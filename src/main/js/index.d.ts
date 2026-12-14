@@ -114,6 +114,8 @@ type TConfig = {
   performance?: {
     versionCacheSize?: number
     rangeCacheSize?: number
+    packumentMaxBytes?: number
+    packumentMaxDecodedBytes?: number
     inflateMaxChunkBytes?: number
     inflateRatio?: number
     inflateConcurrency?: number

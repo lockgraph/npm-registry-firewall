@@ -140,17 +140,29 @@ export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDe
   }
   const flush = batch => {
     clearTimeout(batch.timer)
-    open.delete(batch.registry)
+    open.delete(batch.key)
     ready.add(batch)
     drain()
   }
+  const cancel = round => {
+    for (const batch of [...open.values(), ...ready]) {
+      if (round && batch.ctx.round !== round) continue
+      clearTimeout(batch.timer)
+      if (!ready.delete(batch)) open.delete(batch.key)
+      queued -= batch.items.length
+      for (const item of batch.items) item.reject(httpError(SERVICE_UNAVAILABLE))
+    }
+  }
   return {
     add(ctx, registry, name) {
-      if (stopped || queued >= auditQueueSize) throw httpError(SERVICE_UNAVAILABLE)
-      let batch = open.get(registry)
+      const {round} = ctx
+      if (stopped || round?.cancelled || queued >= auditQueueSize) throw httpError(SERVICE_UNAVAILABLE)
+      // A warmup timeout must never cancel a client's advisory POST.
+      const key = round ? 'warmup:' + registry : registry
+      let batch = open.get(key)
       if (!batch) {
-        batch = {ctx, registry, items: []}
-        open.set(registry, batch)
+        batch = {ctx, key, registry, items: []}
+        open.set(key, batch)
       }
       const {promise, resolve, reject} = makeDeferred()
       batch.items.push({name, resolve, reject, traceId: ctx.logExtra?.traceId})
@@ -159,15 +171,10 @@ export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDe
       else if (!batch.timer) batch.timer = setTimeout(flush, auditBatchDelay, batch)
       return promise
     },
+    cancel,
     stop() {
       stopped = true
-      for (const batch of [...open.values(), ...ready]) {
-        clearTimeout(batch.timer)
-        for (const item of batch.items) item.reject(httpError(SERVICE_UNAVAILABLE))
-      }
-      open.clear()
-      ready.clear()
-      queued = 0
+      cancel()
     }
   }
 }

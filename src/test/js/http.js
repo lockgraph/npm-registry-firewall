@@ -253,6 +253,80 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
   }
 })
 
+test('bounds packuments before cache admission and releases the registry socket', async () => {
+  const pkg = Buffer.from(JSON.stringify({
+    name: 'd', time: {}, 'dist-tags': {latest: '1.0.0'},
+    versions: {'1.0.0': {name: 'd', version: '1.0.0', dist: {tarball: 'https://example.org/d.tgz'}}},
+    description: 'é'.repeat(32768)
+  }))
+  const gzip = gzipSync(pkg)
+  let body, chunked
+  const server = http.createServer((req, res) => {
+    if (req.url === '/-/large') return res.end(pkg)
+    if (body !== pkg) res.setHeader('content-encoding', 'gzip')
+    if (chunked) res.write(body)
+    else res.setHeader('content-length', body.length)
+    res.end(chunked ? undefined : body)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const run = async (packumentMaxBytes, packumentMaxDecodedBytes, zlib = 'node:zlib') => {
+    const app = createApp({
+      server: {transport, port: 0}, cache: {ttl: 1}, warmup: false, agent: {maxSockets: 1},
+      performance: {packumentMaxBytes, packumentMaxDecodedBytes, inflateConcurrency: 1},
+      zlib, firewall: {'/r': {registry}}
+    }, {logger: {debug() {}, info() {}, error() {}}})
+    try {
+      await app.start()
+      const url = 'http://127.0.0.1:' + app.server.address().port + '/r/'
+      body = packumentMaxBytes ? Buffer.concat([gzip, Buffer.alloc(1)]) : gzip
+      for (chunked of [false, true]) {
+        await assert.rejects(request({url: url + 'd'}), {statusCode: 502})
+        assert.equal(app.cache.size(), 0)
+      }
+      body = pkg
+      await assert.rejects(request({url: url + '_check/d/1.0.0'}), {statusCode: 502})
+      assert.equal(app.cache.size(), 0)
+      assert.deepEqual((await request({url: url + '-/large'})).buffer, pkg)
+      body = packumentMaxBytes ? gzip : gzipSync(pkg.toString().replace('é', 'x'))
+      assert.equal((await request({url: url + 'd'})).statusCode, 200)
+      assert.equal(app.cache.size(), 1)
+    } finally {
+      await app.stop()
+    }
+  }
+  try {
+    await run(gzip.length, pkg.length)
+    await run(0, pkg.length - 1)
+    if (!process.versions.bun && !process.versions.deno) await run(0, pkg.length - 1, 'fflate')
+  } finally {
+    server.close()
+  }
+})
+
+test('applies current packument limits to entries from a cache provider', async () => {
+  const json = Buffer.from(JSON.stringify({name: 'd', versions: {}, time: {}, 'dist-tags': {}, padding: 'x'.repeat(1024)}))
+  const gzip = gzipSync(json)
+  let entry
+  const cache = {has: () => true, get: () => entry}
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache, warmup: false,
+    performance: {packumentMaxBytes: gzip.length, packumentMaxDecodedBytes: json.length - 1},
+    firewall: {'/r': {registry: 'http://127.0.0.1'}}
+  })
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/d/1.0.0'
+    entry = {buffer: json, headers: {}}
+    await assert.rejects(request({url}), {statusCode: 502})
+    entry = {buffer: gzip, headers: {'content-encoding': 'gzip'}}
+    await assert.rejects(request({url}), {statusCode: 502})
+  } finally {
+    await app.stop()
+  }
+})
+
 test('keeps gunzip output intact across chunk sizes and rejects truncation', async () => {
   const body = randomBytes(96 * 1024)
   const input = gzipSync(body)
