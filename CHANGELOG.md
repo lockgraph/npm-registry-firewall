@@ -1,3 +1,8 @@
+## [2.14.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.1...v2.14.2) (2026-12-14)
+
+### Fixes & improvements
+* refactor: simplify policy evaluation, routing, caching and semver ([82e119a](https://github.com/lockgraph/npm-registry-firewall/commit/82e119aa29d2de39077b8d9ff7b92658d200c4d4))
+
 ## [2.14.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.0...v2.14.1) (2026-12-14)
 
 ### Fixes & improvements
