@@ -1,6 +1,6 @@
 {
   "name": "npm-registry-firewall",
-  "version": "2.13.3",
+  "version": "2.14.0",
   "description": "npm registry proxy with on-the-fly filtering",
   "main": "src/main/js/index.js",
   "bin": "src/main/js/cli.js",
@@ -57,7 +57,9 @@
     "uWebSockets.js": "^20.72.0"
   },
   "peerDependenciesMeta": {
-    "uWebSockets.js": {"optional": true}
+    "uWebSockets.js": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "fflate": "^0.8.4",

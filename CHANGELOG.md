@@ -1,3 +1,33 @@
+## [2.14.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.13.3...v2.14.0) (2026-12-14)
+
+### Fixes & improvements
+* fix(cache): avoid retaining oversized buffers for cached JSON and gzip responses ([f0d3f36](https://github.com/lockgraph/npm-registry-firewall/commit/f0d3f36729f094820a0a1f4d46391699d82a3db6))
+* perf: narrow policy checks, skip range misses and refill bulk slots independently ([2b0375b](https://github.com/lockgraph/npm-registry-firewall/commit/2b0375b6535f3bcb159386161fb953a605d27565))
+* perf: precompile policy ranges, share mirror reads and tune gzip ([032bced](https://github.com/lockgraph/npm-registry-firewall/commit/032bcedd5049e983889dc0c027166a460dc22570))
+* perf: batch built-in audit checks across unresolved releases ([f252bea](https://github.com/lockgraph/npm-registry-firewall/commit/f252beadaa4e47e70d717759dd607712d5007ff5))
+* perf: limit background contention and expose cached runtime metrics ([1880925](https://github.com/lockgraph/npm-registry-firewall/commit/18809252af94fdfcfa7c338cc7c89ca0c8b23a84))
+* fix: cancel expired warmup requests and bound packument processing ([b14648c](https://github.com/lockgraph/npm-registry-firewall/commit/b14648c285085582419e55bdec231c194150a7fa))
+* perf: stream bulk request decoding and support configurable body limits ([5820e8c](https://github.com/lockgraph/npm-registry-firewall/commit/5820e8c11e882e8dce12eb395cc1eb6d608a8f19))
+* perf: exclude cached decisions from bulk concurrency limits ([881689e](https://github.com/lockgraph/npm-registry-firewall/commit/881689ec196d39bf2f2761e95a0875cd3c97a2bd))
+* perf: reuse static policy fingerprints and bulk registry context ([fe2cc89](https://github.com/lockgraph/npm-registry-firewall/commit/fe2cc898bc25523bd1560190e2882dd33accf96c))
+* perf: streamline policy evaluation and latest tag resolution ([109b823](https://github.com/lockgraph/npm-registry-firewall/commit/109b8232e1c42ab161751ad4465cb4a2f0775895))
+* perf: bound packument decompression concurrency and memory usage ([8f03b67](https://github.com/lockgraph/npm-registry-firewall/commit/8f03b675744af4416d51332d30ea37eae02682f2))
+* fix: bound audit batches and isolate queues per application ([d1bc7d1](https://github.com/lockgraph/npm-registry-firewall/commit/d1bc7d1dd488bd8de5f9703ecb8cb39bb0b36aed))
+* perf: optimize packument processing and expose per-app performance settings ([33ed6b2](https://github.com/lockgraph/npm-registry-firewall/commit/33ed6b29bee7b830f290438b945be5c3684f0ea6))
+* perf: group bulk policy checks and skip redundant dependency prefetc ([b98cecf](https://github.com/lockgraph/npm-registry-firewall/commit/b98cecfa4e1cb6f8f026b97aed180e2d0749e5c2))
+* refactor: boost proxy performance ([a64f130](https://github.com/lockgraph/npm-registry-firewall/commit/a64f1301fbcfe53c76d824b80d14d96e62bf1687))
+* fix(warmup): bound transitive dependency traversal and prevent cycles ([6c61b4a](https://github.com/lockgraph/npm-registry-firewall/commit/6c61b4aeb88b6cb68436b3c61ba47bad6f87df92))
+* docs: reorganize documentation into task-oriented guides ([4275aa0](https://github.com/lockgraph/npm-registry-firewall/commit/4275aa029d5dc6ccba7ac7f723750b0964f947f4))
+* fix(cache): enforce TTL on reads and handle concurrent expiration ([6bce5bd](https://github.com/lockgraph/npm-registry-firewall/commit/6bce5bdbc072b1bb4ef0237eb533e9bc8fd507e8))
+
+### Features
+* feat: support live concurrency tuning and accelerate uncached filtering ([779dc83](https://github.com/lockgraph/npm-registry-firewall/commit/779dc83b8ac6f08e1f03077bb4aca82d53991b0a))
+* feat(cache): add pluggable package popularity tracking for warmup and refresh ([a41804b](https://github.com/lockgraph/npm-registry-firewall/commit/a41804b42a0d6d7145329ef31ace2632bcdde64e))
+* feat(cache): retain frequently read file entries in a bounded LRU cache ([48e2e6b](https://github.com/lockgraph/npm-registry-firewall/commit/48e2e6b8f70244ab0e0bbe636feb192d97c6e2dd))
+* feat(cache): add persistent file storage with TTL and integrity checks ([893f73d](https://github.com/lockgraph/npm-registry-firewall/commit/893f73d76312d7af0d3ead6dc5a55d7b0f5d06f1))
+* feat(audit): support per-rule CVE and GHSA exclusions ([6100202](https://github.com/lockgraph/npm-registry-firewall/commit/6100202be0de9c4bd97ff2c6d3b133c4d147d308))
+* feat(plugins): support external plugins and precompile rule pipelines ([e8267b8](https://github.com/lockgraph/npm-registry-firewall/commit/e8267b8d8ec59671400e9c36b9e40fceb0731cf1))
+
 ## [2.13.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.13.2...v2.13.3) (2026-12-13)
 
 ### Fixes & improvements
