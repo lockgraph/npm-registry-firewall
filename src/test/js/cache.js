@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer'
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
 import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
@@ -212,6 +213,25 @@ test('reuses space on replacement and preserves the old value on overflow', () =
     assert.equal(cache.byteLength(), 8)
   } finally {
     clearInterval(cache.timer)
+  }
+})
+
+test('retains only the admitted JSON and gzip bytes from shared buffers', () => {
+  const cache = createCache({ttl: 60000, limit: 1024})
+  try {
+    const source = Buffer.alloc(1), slab = Buffer.alloc(65536)
+    const body = slab.subarray(64, 128).fill(42)
+    const compressed = slab.subarray(128, 144).fill(7)
+    const result = {body}
+    cache.add('pkg', source)
+    cache.views.set('pkg', source, 'r', result)
+    cache.views.compress('pkg', result, {body: compressed})
+    assert.deepEqual(result.body, body)
+    assert.deepEqual(result.gzip.body, compressed)
+    assert.equal(result.body.buffer.byteLength, body.length)
+    assert.equal(result.gzip.body.buffer.byteLength, compressed.length)
+  } finally {
+    cache.close()
   }
 })
 

@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer'
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {asArray, getByteLength} from './util.js'
@@ -196,9 +197,15 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     cache.del(key)
   }
 
-  const reserve = (entry, value) => {
+  const reserve = (entry, value, response = value) => {
     const bytes = getByteLength(value)
     if (totalByteLength + bytes > limit) return false
+    // A small JSON or gzip slice can pin a whole allocator slab for the cache TTL.
+    const body = response.body
+    if (Buffer.isBuffer(body) && body.buffer.byteLength > body.length) {
+      response.body = Buffer.alloc(body.length)
+      response.body.set(body)
+    }
     entry.byteLength += bytes
     totalByteLength += bytes
     return true
@@ -216,7 +223,7 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         if (!entry || entry.value !== source || entry[slot]) return
         const view = {id, result}
         if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
-        if (reserve(entry, view)) entry[slot] = view
+        if (reserve(entry, view, result)) entry[slot] = view
       },
       // A warm dependency list stays warm until the earliest expiry or a removal.
       warm({packumentPrefix, name}, result, limit) {
