@@ -19,6 +19,8 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --bulk` checks 64 versions of one package per POST. Add `--audit` to use the local advisory or `--many` to check 64 different packages with a standard rule. Throughput counts requests, each containing 64 checks.
 * `npm run bench:local -- --prefetch` repeatedly requests a package with 96 direct dependencies after warmup.
 * `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
+* `npm run bench:local -- --latest` disables storage and denies only the newest of 512 versions to exercise tag replacement. Use `--mixed` for the same case with interleaved publication dates.
+* `npm run bench:local -- --diverse` runs the cold workload with different minor versions for every package. Combine it with `--latest` or `--mixed` to measure how much the parser benefits from repeated versions.
 * `npm run bench:local -- --policy` measures a tarball redirect and a denied version lookup on one cached package with 64 versions. Add `--uws` for the optional transport.
 * `npm run bench:local -- --memory` streams 6 GiB after warmup and samples RSS, heap, external memory and array buffers every 500 ms. It samples again after shutdown, one second idle and garbage collection. Array buffers are included in external memory.
 * `npm run bench:local -- --file-cache` repeats the workload with a temporary file cache for each scenario.
@@ -63,7 +65,7 @@ Run `npm test -- '^context$'` to check both entry points and trace isolation.
 
 ## Local HTTP benchmark
 
-The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds 16 KiB. Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
+The router prepares its route table at startup. The single-registry proxy streams GET and HEAD responses with backpressure when their size is unknown or exceeds `performance.proxyBufferBytes` (16 KiB by default). Smaller responses use one write. Package filtering and multi-registry selection still use buffered responses.
 
 Concurrent reads share decompression. Built-in rules can share parsing and version validation while
 the read is in progress. Rewriting tarball URLs copies the affected fields. Each custom filter or
@@ -74,11 +76,26 @@ state must bypass response reuse.
 
 An audit rule at the start of a pipeline can fetch advisories once before evaluating the
 versions of one package. Later rules run only for versions that still need a decision.
-The semver parser reuses up to 256 valid versions and 64 ranges. Neither cache stores policy decisions.
+The semver parser reuses up to 256 valid versions and 64 rule ranges per app by default. Neither cache stores policy decisions.
 
 The benchmark runs a fresh proxy process per scenario with 32 concurrent keep-alive requests. It exercises the health check, cached metadata with a deny rule (one hot package with and without gzip, or 128 rotating packages), and unfiltered 2-byte and 512 KiB responses. A warm-up run precedes measurement. The driver validates a sample body and checks status and length on every request.
 
 Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after shutdown and garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
+
+Use `--config=path.json` to read only the [performance settings](configuration.md#performance)
+from a JSON config. The driver always uses its own loopback registry and ports.
+
+```sh
+npm run bench:local -- --core --mixed --packages=64 --versions=512 --bytes=256 --requests=2048 --concurrency=16 --config=config.json
+npm run bench:local -- --core --prefetch --packages=50 --dependencies=20
+npm run bench:local -- --core --memory --payload=8192 --requests=8192
+```
+
+`--packages` sets the rotating pool size. `--versions` sets releases per package (minimum two).
+`--bytes` adds a repeated ASCII description of that size to each release before compression.
+`--dependencies` selects names from the pool for the prefetch root. `--payload` sizes the
+unfiltered large response in bytes. `--requests` sets the measured count per case, with an
+extra quarter for warmup. `--concurrency` controls the client pool.
 
 On macOS, if RSS remains high after heap and array buffers shrink, compare the default allocator
 with a process-local setting from [Apple's libmalloc](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c).

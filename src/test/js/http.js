@@ -2,6 +2,9 @@ import http from 'node:http'
 import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {connect} from 'node:net'
+import {randomBytes} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
+import {gunzip} from '../../main/js/zip.js'
 import {testFactory, transport, assert} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
@@ -14,9 +17,11 @@ const chunk = Buffer.alloc(32768, 0xab)
 const test = testFactory('http', import.meta, async () => {
   let finish
   const server = http.createServer((req, res) => {
-    if (req.url === '/-/stream') {
-      finish = () => res.end(chunk)
-      return res.write(chunk)
+    if (req.url === '/-/stream' || req.url === '/-/known') {
+      const part = req.url === '/-/known' ? chunk.subarray(0, 512) : chunk
+      if (part !== chunk) res.setHeader('content-length', 2 * part.length)
+      finish = () => res.end(part)
+      return res.write(part)
     }
     if (req.url === '/-/large') return res.end(chunk)
     if (req.url === '/-/small') return res.end('small')
@@ -30,7 +35,7 @@ const test = testFactory('http', import.meta, async () => {
   await once(server, 'listening')
   const base = `http://127.0.0.1:${server.address().port}`
   const agent = new http.Agent({keepAlive: true, maxSockets: 1})
-  const app = createApp({server: {transport, port: 0}, firewall: {'/r': {registry: base}}})
+  const app = createApp({server: {transport, port: 0}, performance: {proxyBufferBytes: 512}, firewall: {'/r': {registry: base}}})
   await app.start()
   return {
     url: 'http://127.0.0.1:' + app.server.address().port + '/r/-/',
@@ -190,13 +195,24 @@ test.smoke('relays small and large payloads intact', async ({url}) => {
   assert.deepEqual((await request({url: url + 'large'})).buffer, chunk)
 })
 
-test('delivers the first chunk before the registry finishes', async ({url, finish}) => {
-  const [res] = await once(http.get(url + 'stream'), 'response')
+test('keeps gunzip output intact across chunk sizes and rejects truncation', async () => {
+  const body = randomBytes(96 * 1024)
+  const input = gzipSync(body)
+  for (const inflateMaxChunkBytes of [0, 32768, 262144]) {
+    const ctx = {config: {performance: {inflateMaxChunkBytes, inflateRatio: 2}}}
+    assert.deepEqual(await gunzip(ctx, input), body)
+    await assert.rejects(gunzip(ctx, input.subarray(0, -4)))
+  }
+})
+
+for (const path of ['stream', 'known']) test('streams before upstream finishes /' + path, async ({url, finish}) => {
+  const [res] = await once(http.get(url + path), 'response')
   const chunks = []
   res.on('data', data => {
     chunks.push(data)
     if (chunks.length === 1) finish()
   })
   await once(res, 'end')
-  assert.deepEqual(Buffer.concat(chunks), Buffer.concat([chunk, chunk]))
+  const part = path === 'known' ? chunk.subarray(0, 512) : chunk
+  assert.deepEqual(Buffer.concat(chunks), Buffer.concat([part, part]))
 })

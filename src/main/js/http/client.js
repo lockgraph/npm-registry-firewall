@@ -9,6 +9,7 @@ import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIM
 import { agentFor, checkCapacity } from './agent.js'
 import { log } from '../logger.js'
 import { pushMetric } from '../metric.js'
+import {defaults} from '../performance.js'
 
 export const sendRequest = async (ctx, opts, redirects = 10) => {
   const {url, headers: _headers, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip, skipUnzip, followRedirects, timeout = 30_000, authorization = null} = opts
@@ -85,7 +86,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
       }
       // Small, known bodies fit in one write. Stream unknown or larger bodies with backpressure.
       const length = res.headers['content-length']
-      if (length === undefined || Number(length) > 16 * 1024) {
+      if (length === undefined || Number(length) > (ctx.config?.performance?.proxyBufferBytes ?? defaults.proxyBufferBytes)) {
         streamTo.writeHead(statusCode, res.headers)
         return pipeline(res, streamTo, err => err ? reject(err) : resolve())
       }

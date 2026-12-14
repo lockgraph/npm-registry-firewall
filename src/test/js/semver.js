@@ -1,10 +1,20 @@
 import {assert, testFactory} from '../test-utils.js'
-import {semver} from '../../main/js/semver.js'
+import {isVersion, semver} from '../../main/js/semver.js'
 
 // Load the reference implementation only when this suite runs.
 const test = testFactory('semver', import.meta, async () => (await import('semver')).default)
 const versions = ['0.0.0', '0.0.1', '0.0.2', '0.1.0', '0.2.0', '1.0.0', '1.2.0', '1.2.3', '1.2.4', '1.3.0', '2.0.0']
   .flatMap(v => [v + '-0', v + '-alpha.2', v + '-alpha.10', v + '-beta', v, 'v' + v + '+build.1'])
+
+test('keeps strict numeric validation on both sides of the short release path', () => {
+  for (const value of ['0.0.0', '12345.6789.1234', '12345.6789.12345', '9007199254740991.0.0']) {
+    assert.ok(isVersion(value))
+    assert.equal(semver.compare(value, 'v' + value), 0)
+  }
+  for (const value of ['01.2.3', '1.00.3', '1.2.03', '1.2.3\n', ' 1.2.3', '1.2.9007199254740992', ['1.2.3']]) {
+    assert.equal(isVersion(value), false)
+  }
+})
 
 test('orders releases, prereleases and build metadata like npm', reference => {
   for (const a of versions) for (const b of versions) {

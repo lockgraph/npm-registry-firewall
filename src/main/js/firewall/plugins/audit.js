@@ -81,12 +81,12 @@ export const checkAudit = async (ctx, {entry: {name, version}, options = {}, bou
     pending = loadChecks(ctx, name, boundContext.registry, options)
     audits?.set(options, pending)
   }
-  return auditPolicy(await pending, version, options)
+  return auditPolicy(await pending, version, options, ctx.cacheScope?.semver)
 }
 
-export const auditPolicy = (checks, version, options) => {
+export const auditPolicy = (checks, version, options, cache) => {
   if (!checks.length) return false
-  const matches = versionMatcher(version)
+  const matches = versionMatcher(version, cache)
   let worst = Infinity
   for (const {rank, sets} of checks) {
     if (rank < worst && matches(sets)) worst = rank

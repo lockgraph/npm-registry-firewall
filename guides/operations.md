@@ -22,7 +22,7 @@ the client's authorization header.
 Bulk checks validate the array before contacting a registry. Malformed entries return HTTP 400.
 Within one request, built-in rules including audit evaluate each package once for all requested
 versions. Age rules, custom filters and external plugins retain separate evaluations per entry.
-Each request processes up to 32 package evaluations at a time.
+Each request processes up to 32 package evaluations at a time by default (`performance.bulkConcurrency`).
 
 | Symptom | Check |
 | --- | --- |
@@ -67,8 +67,9 @@ and refresh the selected packages every four minutes.
 By default the server accepts requests during startup. With a warmup object, `GET /ready` returns
 503 until the first pass ends, then 200. `/healthcheck` stays available. Set `blocking: true`
 to delay listening instead. Both modes are best effort. A failed package is logged and skipped.
-The timeout defaults to 30,000 ms per pass. It stops new work and releases startup. Up to four
-packages run concurrently. Active operations can finish, and refresh passes never overlap.
+The timeout defaults to 30,000 ms per pass. It stops new work and releases startup.
+`performance.warmupConcurrency` defaults to four packages per pass. Active operations can
+finish, and refresh passes never overlap.
 
 To derive a list locally in a CommonJS config, read the root dependencies of an npm v2/v3
 lockfile. Only send names to a registry authorized to receive them.
@@ -154,7 +155,9 @@ Each walk remembers visited packages even if the cache evicts them. With `warmup
 This only bounds the proxy's background work. It leaves package metadata and npm's dependency
 resolution unchanged.
 
-Each app can run four dependency prefetches with up to 128 waiting. Duplicate keys share a slot.
+Each app defaults to four active dependency prefetches and 128 waiting. Tune
+[`performance.prefetchConcurrency` and `performance.prefetchQueueSize`](configuration.md#performance)
+independently. Duplicate keys share a slot.
 A full queue skips additional work. Client requests bypass the queue.
 
 ### File storage

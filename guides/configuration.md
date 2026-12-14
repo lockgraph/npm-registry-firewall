@@ -89,6 +89,7 @@ timeouts and accepts up to 1 MiB per bulk advisory request.
 | Option | Default | Description |
 | --- | --- | --- |
 | `agent` | Internal keep-alive HTTP(S) agents | Agent options object or caller-supplied agent instance |
+| `performance` | [Per-app defaults](#performance) | Parsing, buffering and concurrency limits |
 | `log.level` | `info` | Minimum log level |
 | `zlib` | `node:zlib` | Module reference for compression support |
 | `warmup` | `true` | [Startup package lists and local popularity](operations.md#startup-and-refresh). Boolean and numeric values retain legacy prefetch behavior. |
@@ -104,6 +105,33 @@ Set `memoryLimit` to keep frequently read files in memory. It defaults to zero b
 
 See [Operations](operations.md) for cache, warmup, logs, and monitoring. See
 [Plugins](plugins.md) for plugin registration.
+
+### Performance
+
+Set only the fields you need in the top-level `performance` object. Each app has its own limits
+and clears its semver caches on stop. All values are integers from 1 to 2,147,483,647.
+The first four options also accept zero. Unknown keys and invalid values fail at startup.
+
+| Option | Default | Effect |
+| --- | ---: | --- |
+| `versionCacheSize` | 256 | Parsed versions. Clears at capacity on the next miss. Zero disables reuse. |
+| `rangeCacheSize` | 64 | Parsed rule ranges. Evicts the oldest entry first. Zero disables reuse. |
+| `inflateMaxChunkBytes` | 262144 | Maximum requested output chunk for native gunzip. Zero uses the native default. |
+| `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this many bytes. Zero streams all nonempty bodies. |
+| `inflateRatio` | 16 | Multiply compressed bytes by this value to estimate the output chunk size. |
+| `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
+| `warmupConcurrency` | 4 | Concurrent packages per startup or refresh pass. |
+| `prefetchConcurrency` | 4 | Active dependency prefetches across all routes. |
+| `prefetchQueueSize` | 128 | Additional dependency prefetches waiting for a slot. |
+
+Native gunzip uses the smaller of the estimate and the cap, falling back to its default chunk
+when that result is smaller. This controls allocation per chunk. The decompressed body can span
+many chunks. Custom codecs keep their own settings.
+
+For large packages, measure both tail latency and peak RSS before increasing buffers or
+concurrency. Use the [local benchmark](development.md#local-http-benchmark) with your package
+sizes. The [prefetch depth and total name limit](operations.md#dependency-prefetch) still apply
+to the entire dependency tree.
 
 ### Connection pools
 

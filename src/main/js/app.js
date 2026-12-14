@@ -21,6 +21,8 @@ import { createWarmupQueue } from './firewall/warmup.js'
 import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
 
+const queueFor = ({performance}) => createWarmupQueue(performance?.prefetchConcurrency, performance?.prefetchQueueSize)
+
 export const createApp = (cfg, {
   cache,
   popularity,
@@ -34,7 +36,7 @@ export const createApp = (cfg, {
   const app = {config, logger, runExtension, logExtra: {appId: genId(), scope: 'app'}}
   const init = () => {
     const pipelines = new Map()
-    const queue = createWarmupQueue()
+    const queue = queueFor(config)
     const ranking = createPopularity(config, popularity, app)
     const startup = createStartup(config, ranking)
     const cacheScope = createCacheScope(cache || config.cache, app)
@@ -100,7 +102,7 @@ export const createApp = (cfg, {
   }
 }
 
-export const createRoutes = (config, queue = createWarmupQueue(), record) =>
+export const createRoutes = (config, queue = queueFor(config), record) =>
   config.firewall.map(({base, entrypoint, registry, token, rules}) => {
     const f = firewall({base, record, registry, rules, entrypoint, token, queue})
     const a = advisory({registry, rules, entrypoint, token})

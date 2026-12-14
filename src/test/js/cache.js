@@ -1,10 +1,34 @@
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
 import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
+import {getDirectives} from '../../main/js/firewall/engine/common.js'
 
 const test = testFactory('cache', import.meta, () => {
   const cache = createCache({ttl: 1000, evictionTimeout: 200})
   return {cache, close: () => clearInterval(cache.timer)}
+})
+
+test('bounds semver caches independently and clears them on stop', async () => {
+  const scope = size => createCacheScope(false, {config: loadConfig({
+    server: {}, firewall: {}, performance: {versionCacheSize: size, rangeCacheSize: 2 - size}
+  })})
+  const scopes = [0, 1, 2].map(scope)
+  for (const [size, cacheScope] of scopes.entries()) {
+    for (const version of ['1.0.0', '2.0.0']) {
+      const packument = {versions: {[version]: {version}}}
+      const rules = [{policy: 'deny', version}]
+      const result = await getDirectives({cacheScope}, {packument, rules, boundContext: {}})
+      assert.equal(result[version].policy, 'deny')
+    }
+    assert.equal(cacheScope.semver.versions.size, size)
+    assert.equal(cacheScope.semver.ranges.size, 2 - size)
+  }
+  scopes[1].stop()
+  assert.equal(scopes[1].semver.versions.size, 0)
+  assert.equal(scopes[1].semver.ranges.size, 0)
+  assert.equal(scopes[2].semver.versions.size, 2)
+  scopes[2].stop()
+  scopes[0].stop()
 })
 
 test('add, get and remove entry', ({cache}) => {

@@ -15,6 +15,17 @@
     "http": {"maxSockets": 64, "maxTotalSockets": 128},
     "https": {"maxSockets": 256, "maxTotalSockets": 512}
   },
+  "performance": {
+    "versionCacheSize": 256,
+    "rangeCacheSize": 64,
+    "inflateMaxChunkBytes": 262144,
+    "inflateRatio": 16,
+    "proxyBufferBytes": 16384,
+    "bulkConcurrency": 32,
+    "warmupConcurrency": 4,
+    "prefetchConcurrency": 4,
+    "prefetchQueueSize": 128
+  },
   "log": {
     "level": "debug"
   },

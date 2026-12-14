@@ -1,7 +1,7 @@
 import http from 'node:http'
 import {fork} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {performance} from 'node:perf_hooks'
@@ -10,15 +10,31 @@ import {gzipSync, gunzipSync} from 'node:zlib'
 import assert from 'node:assert'
 
 const host = '127.0.0.1'
-const concurrency = 32
+const option = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3)
+const number = (name, fallback, min = 1) => {
+  const value = Number(option(name) ?? fallback)
+  assert(Number.isSafeInteger(value) && value >= min, 'Invalid --' + name)
+  return value
+}
+const concurrency = number('concurrency', 32)
+const packages = number('packages', 128)
+const bytes = number('bytes', 0, 0)
+const dependencies = number('dependencies', Math.min(96, packages), 0)
+assert(dependencies <= packages, '--dependencies exceeds --packages')
+const pkgName = i => 'pkg-' + String(i % packages).padStart(String(packages - 1).length, '0')
 const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
 const bulk = process.argv.includes('--bulk')
-const cold = process.argv.includes('--cold')
+const mixed = process.argv.includes('--mixed')
+const latest = mixed || process.argv.includes('--latest')
+const diverse = process.argv.includes('--diverse')
+const cold = latest || diverse || process.argv.includes('--cold')
 const prefetch = process.argv.includes('--prefetch')
 const many = process.argv.includes('--many')
 const policy = process.argv.includes('--policy')
 const memory = process.argv.includes('--memory')
+const length = number('versions', latest ? 512 : bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
+assert(!(latest || diverse) || !(bulk || filter || audit), 'Use the standard metadata rule for --latest and --diverse')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const mib = bytes => +(bytes / 1048576).toFixed(1)
 const snapshot = () => {
@@ -32,10 +48,13 @@ async function serve(root, registry, mode, dir) {
   const {createApp} = await import(pathToFileURL(resolve(root, 'src/main/js', entry)))
   const cache = {ttl: 1, dir: dir || undefined, limit: 64 * 1024 * 1024}
   if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
+  const version = latest ? length + (diverse ? '.x' : '.0.0') : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
-    : {policy: 'deny', name: /^pkg/, version: many || bulk || cold ? '>=2' : '2.0.0'}
+    : {policy: 'deny', name: /^pkg/, version}
+  const config = option('config')
   const app = createApp({
+    performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
     server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: {'/r': {registry, rules: [rule]}}
   })
@@ -57,11 +76,12 @@ async function serve(root, registry, mode, dir) {
     await new Promise(resolve => setTimeout(resolve, 1000))
     global.gc()
   }
-  process.send({cpu: user + system, peakMB: mib(peak * 1024), ...snapshot(), samples: memory ? samples : undefined})
+  process.send({cpu: user + system, peakMB: mib(peak * 1024), ...snapshot(), performance: app.config.performance, samples: memory ? samples : undefined})
   process.disconnect()
 }
 
 async function measure(root, registry, path, count, check, gzip = false, post) {
+  count = number('requests', count)
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
   const mode = process.argv.includes('--hybrid-cache') ? 'hybrid' : process.argv.includes('--file-cache') ? 'file' : 'memory'
   const dir = mode !== 'memory' && mkdtempSync(join(tmpdir(), 'nrf-bench-'))
@@ -75,7 +95,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
     const [port] = await receive()
     let index = 0
     const get = collect => new Promise((resolve, reject) => {
-      const target = path === '/r/pkg-*' ? '/r/pkg-' + String(index++ % 128).padStart(3, '0') : path
+      const target = path === '/r/pkg-*' ? '/r/' + pkgName(index++) : path
       http.request({host, path: target, port, agent, headers, method: post ? 'POST' : 'GET', timeout: 10000}, res => {
         let size = 0
         const data = []
@@ -113,7 +133,8 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
     const [{cpu, ...usage}] = await receive()
     times.sort((a, b) => a - b)
     const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-    console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+    console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
+      dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
       cpuUs: +(cpu / count).toFixed(1), ...usage}))
   } finally {
     agent.destroy()
@@ -123,7 +144,8 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
 }
 
 async function benchmark(root = '.') {
-  const payload = Buffer.alloc(512 * 1024, 97)
+  const payload = Buffer.alloc(number('payload', 512 * 1024), 97)
+  const padding = 'a'.repeat(bytes)
   const advisories = gzipSync(JSON.stringify({pkg: [{severity: 'critical', vulnerable_versions: '>=2'}]}))
   const server = http.createServer((req, res) => {
     if (audit && req.url === '/-/npm/v1/security/advisories/bulk') {
@@ -138,24 +160,41 @@ async function benchmark(root = '.') {
   await once(server, 'listening')
   const registry = `http://${host}:${server.address().port}`
   const metadata = new Map()
-  const length = bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2
-  const releases = Array.from({length}, (_, i) => (i + 1) + '.0.0')
-  for (let i = -1; i < 128; i++) {
-    const name = i < 0 ? 'pkg' : 'pkg-' + String(i).padStart(3, '0')
-    const versions = {}
-    for (const version of releases) {
-      versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
-    }
-    if (prefetch && name === 'pkg') {
-      versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: 96}, (_, i) =>
-        ['pkg-' + String(i).padStart(3, '0'), '*']))
-    }
-    metadata.set('/' + name, gzipSync(JSON.stringify({name, versions, time: {}, 'dist-tags': {latest: '2.0.0'}})))
+  const releasesFor = index => {
+    // Keep responses equally sized even when every package has distinct versions.
+    const minor = diverse ? 10 ** String(packages).length + index : 0
+    return Array.from({length}, (_, i) => (i + 1) + '.' + minor + '.0')
   }
-  const filtered = b => assert.deepEqual(Object.keys(JSON.parse(b).versions), ['1.0.0'])
+  const releases = releasesFor(0)
+  const dates = latest && releases.map((_, i) => {
+    // Alternate early and late dates, keeping the denied release last.
+    const pair = Math.floor(i / 2)
+    const day = !mixed || i === length - 1 ? i : i % 2 ? length - 2 - pair : pair
+    return new Date(Date.UTC(2020, 0, day + 1)).toISOString()
+  })
+  for (let i = -1; i < packages; i++) {
+    const name = i < 0 ? 'pkg' : pkgName(i)
+    const versions = {}, time = {}
+    const keys = diverse && i > 0 ? releasesFor(i) : releases
+    for (const [j, version] of keys.entries()) {
+      if (latest) time[version] = dates[j]
+      versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
+      if (padding) versions[version].description = padding
+    }
+    if (prefetch && !cold && name === 'pkg') {
+      versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))
+    }
+    metadata.set('/' + name, gzipSync(JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})))
+  }
+  const allowed = latest ? releases.slice(0, -1) : releases.slice(0, 1)
+  const filtered = b => {
+    const data = JSON.parse(b)
+    assert.deepEqual(Object.keys(data.versions), allowed)
+    if (latest) assert.equal(data['dist-tags'].latest, allowed[dates.indexOf(dates.slice(0, -1).sort().pop())])
+  }
   try {
     if (bulk) {
-      const entries = releases.map((v, i) => many && !audit ? 'pkg-' + String(i).padStart(3, '0') + '@' + v : 'pkg@' + v)
+      const entries = releases.map((v, i) => many && !audit ? pkgName(i) + '@' + v : 'pkg@' + v)
       const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
       return await measure(root, registry, '/r/_check/bulk', audit ? 512 : 4096,
         b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries))

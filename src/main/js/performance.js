@@ -1,0 +1,27 @@
+export const defaults = Object.freeze({
+  versionCacheSize: 256,
+  rangeCacheSize: 64,
+  inflateMaxChunkBytes: 256 * 1024,
+  inflateRatio: 16,
+  proxyBufferBytes: 16 * 1024,
+  bulkConcurrency: 32,
+  warmupConcurrency: 4,
+  prefetchConcurrency: 4,
+  prefetchQueueSize: 128
+})
+
+const allowZero = ['versionCacheSize', 'rangeCacheSize', 'inflateMaxChunkBytes', 'proxyBufferBytes']
+
+export const performanceOptions = options => {
+  if (options === undefined) return defaults
+  if (options?.constructor !== Object) throw TypeError('Expected performance options')
+  const result = {...defaults}
+  for (const [key, value] of Object.entries(options)) {
+    const min = allowZero.includes(key) ? 0 : 1
+    if (!Object.prototype.hasOwnProperty.call(defaults, key) || !Number.isSafeInteger(value) || value < min || value > 2 ** 31 - 1) {
+      throw TypeError(`Invalid performance.${key}`)
+    }
+    result[key] = value
+  }
+  return Object.freeze(result)
+}

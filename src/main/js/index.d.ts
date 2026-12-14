@@ -111,6 +111,17 @@ type TConfig = {
   zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
   extend?: string
   agent?: TAgentConfig
+  performance?: {
+    versionCacheSize?: number
+    rangeCacheSize?: number
+    inflateMaxChunkBytes?: number
+    inflateRatio?: number
+    proxyBufferBytes?: number
+    bulkConcurrency?: number
+    warmupConcurrency?: number
+    prefetchConcurrency?: number
+    prefetchQueueSize?: number
+  }
   log?: { level?: TLogeLevel }
   cache?: TStores<TCacheConfig | TCacheImpl> | null
   popularity?: {limit?: number, file?: string, provider?: TPopularityProvider}
