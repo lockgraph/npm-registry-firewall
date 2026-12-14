@@ -6,6 +6,10 @@ type TApp = {
   }
   readonly cache: TCacheImpl
   readonly caches: Readonly<Partial<Record<TCacheKind, TCacheImpl>>>
+  tune(patch: Pick<NonNullable<TConfig['performance']>, 'backgroundConcurrency' | 'auditConcurrency' | 'inflateConcurrency'>): {
+    revision: number
+    transitioning: boolean
+  }
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -109,6 +113,7 @@ type TFirewallConfig = Record<string, TFirewallConfigEntry>
 type TConfig = {
   server: TServerConfig
   firewall: TFirewallConfig
+  packumentEncoding?: 'gzip' | 'identity'
   zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
   extend?: string
   agent?: TAgentConfig

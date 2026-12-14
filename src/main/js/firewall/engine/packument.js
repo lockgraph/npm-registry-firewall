@@ -37,21 +37,21 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
   let source
   const raw = await cached(ctx, packumentPrefix + name, async () => {
     const limits = ctx.config?.performance
-    const args = asArray(registry).map(r => [ctx, {
+    const sources = asArray(registry)
+    const request = r => sendRequest(ctx, {
       url: `${r}/${name}`,
       authorization,
       maxBytes: limits?.packumentMaxBytes,
       maxDecodedBytes: limits?.packumentMaxDecodedBytes,
-      gzip: true,
-      skipUnzip: true
-    }])
-    const {buffer, headers} = await tryQueue(sendRequest, ...args)
+      packument: true
+    })
+    const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
     // Check decoded size before admission. Only the loader reuses this parsed object.
     if (validate || limits?.packumentMaxDecodedBytes) {
-      source = await readPackument(ctx, buffer, name, headers['content-encoding'])
+      source = await readPackument(ctx, reply.buffer, name, reply.headers['content-encoding'])
       if (validate && (source.name !== name || !source.versions || !source.time || !source['dist-tags'])) throw Error('Invalid packument')
     }
-    return {buffer, headers}
+    return reply
   })
   return {raw, source}
 }

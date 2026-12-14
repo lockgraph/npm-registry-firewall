@@ -23,6 +23,7 @@ import { loadConfig } from './config.js'
 import { createCacheScope } from './cache.js'
 import { createInflater } from './zip.js'
 import { createSnapshot } from './mwares/metrics.js'
+import { createTuning } from './performance.js'
 
 const queueFor = ({performance}) => createWarmupQueue(
   performance?.prefetchConcurrency, performance?.prefetchQueueSize, performance?.backgroundConcurrency
@@ -48,7 +49,8 @@ export const createApp = (cfg, {
     const auditQueue = createAuditQueue(config.performance)
     const inflater = createInflater(config.performance)
     Object.assign(app, {cacheScope, pipelines, auditQueue, inflater})
-    const snapshot = createSnapshot(app, queue, startup)
+    const tuning = createTuning(app, queue)
+    const snapshot = createSnapshot(app, queue, startup, tuning.status)
     const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
     const router = createRouter([
       ...(snapshot ? [snapshot.route] : []),
@@ -63,13 +65,14 @@ export const createApp = (cfg, {
     ], config.server.base)
 
     const stopWork = () => {
+      tuning.stop()
       snapshot?.stop()
       startup?.stop()
       queue.stop()
       auditQueue.stop()
       inflater?.stop()
     }
-    return {router, cacheScope, pipelines, startup, ranking, snapshot, stopWork}
+    return {router, cacheScope, pipelines, startup, ranking, snapshot, tuning, stopWork}
   }
 
   let state = init()
@@ -87,6 +90,10 @@ export const createApp = (cfg, {
     },
     get caches() { return state.cacheScope.caches },
     get cache() { return state.cacheScope.cache },
+    tune(patch) {
+      if (!state.router || !server.listening) throw Error('Cannot tune a stopped app')
+      return state.tuning.update(patch)
+    },
     async start() {
       if (!state.router) state = init()
       const current = state

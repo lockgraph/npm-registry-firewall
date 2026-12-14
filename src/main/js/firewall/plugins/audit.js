@@ -1,7 +1,7 @@
 import {policyRange, versionMatcher} from '../../semver.js'
 import {sendRequest} from '../../http/client.js'
 import {httpError, SERVICE_UNAVAILABLE} from '../../http/error.js'
-import {defaults} from '../../performance.js'
+import {createSlots, defaults} from '../../performance.js'
 import {prefixFor, isNoCache, cached} from '../../cache.js'
 import {asArray, genId, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {log} from '../../logger.js'
@@ -125,24 +125,17 @@ export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDe
   const open = new Map()
   const ready = new Set()
   const limit = Math.min(auditBatchSize, auditQueueSize)
-  let active = 0, queued = 0, stopped = false
+  let queued = 0, stopped = false
 
-  const drain = () => {
-    if (!ready.size || active >= auditConcurrency) return
-    const batch = ready.values().next().value
-    ready.delete(batch)
+  const slots = createSlots(auditConcurrency, ready, batch => {
     queued -= batch.items.length
-    active++
-    processBatch(batch).finally(() => {
-      active--
-      drain()
-    })
-  }
+    processBatch(batch).finally(() => slots.release())
+  })
   const flush = batch => {
     clearTimeout(batch.timer)
     open.delete(batch.key)
     ready.add(batch)
-    drain()
+    slots.drain()
   }
   const cancel = round => {
     for (const batch of [...open.values(), ...ready]) {
@@ -154,7 +147,8 @@ export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDe
     }
   }
   return {
-    stats: () => ({active, queued, concurrency: auditConcurrency, capacity: auditQueueSize}),
+    slots,
+    stats: () => ({active: slots.active, queued, concurrency: slots.limit, capacity: auditQueueSize}),
     add(ctx, registry, name) {
       const {round} = ctx
       if (stopped || round?.cancelled || queued >= auditQueueSize) throw httpError(SERVICE_UNAVAILABLE)

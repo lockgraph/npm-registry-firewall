@@ -276,6 +276,7 @@ the endpoint returns HTTP 503.
 | Snapshot field | Meaning |
 | --- | --- |
 | `ready` | Startup readiness at collection time. Use the live readiness endpoint for routing. |
+| `tuning` | [Live limits](configuration.md#live-concurrency-limits) revision and `transitioning` flag. Compare active counts and targets in `queues`. Short transitions can finish between samples. |
 | `responses`, `errors` | Responses and HTTP 5xx responses since this app started. Divide changes by elapsed seconds to get rates. |
 | `cache` | Cumulative source lookups (`hits`, `misses`) and reused responses or decision tables (`viewHits`). `inFlight` counts current shared work keys outside startup and refresh. |
 | `pools.http`, `pools.https` | Active and idle sockets and queued requests across origins. `maxSockets` is per origin. `maxTotalSockets` and `maxPending` apply per pool. Unbounded or unknown limits are `null`. A supplied agent appears under `pools.external`. |

@@ -139,8 +139,13 @@ export const isNoCache = (ctx, kind = 'packument') => !current(ctx).caches[kind]
 export const shareInFlight = (ctx, name, load) => {
   const scope = current(ctx)
   const hits = ctx.round?.hits || scope.hits
-  if (!hits.has(name)) hits.set(name, load(scope).finally(() => hits.delete(name)))
-  return hits.get(name)
+  const pending = hits.get(name)
+  if (pending) return pending
+  const work = load(scope)
+  hits.set(name, work)
+  const done = () => hits.delete(name)
+  work.then(done, done)
+  return work
 }
 
 const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name) : null
@@ -148,10 +153,11 @@ const readCustom = async (cache, name) => await cache.has(name) ? cache.get(name
 export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
   const {cache, custom, file} = scope.select(name)
   const {round} = ctx
+  if (cache === voidCache) return round?.cancelled ? undefined : cb()
   if (!round?.refresh) {
     const hit = custom ? await invoke(ctx, readCustom, cache, name)
       : file ? await cache.read(ctx, name) : cache.get(name)
-    if (ctx.telemetry && cache !== voidCache) {
+    if (ctx.telemetry) {
       if (hit != null) ctx.telemetry.hits++
       else ctx.telemetry.misses++
     }

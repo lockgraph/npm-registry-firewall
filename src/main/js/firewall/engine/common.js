@@ -1,6 +1,6 @@
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, defaultFilter, testFilter} from '../plugins/std.js'
+import {stdPlugin, defaultFilter, testFilter, mayMatchName} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {isVersion} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
@@ -70,8 +70,15 @@ export const getDirectives = async (ctx, args) => {
 }
 
 const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
-  const pipeline = boundContext?.pipeline || await getPipeline(rules)
+  let pipeline = boundContext?.pipeline || await getPipeline(rules)
   if (!pipeline.length) return []
+  // Extensions may change entries or rules. Registry metadata can contain mixed names.
+  if (pipeline.length > 1 && keys.length > 1 && typeof packument.name === 'string' &&
+      pipeline.every(([plugin, opts]) => plugin === stdPlugin && !opts.filter) &&
+      keys.every(key => packument.versions[key].name === packument.name)) {
+    pipeline = pipeline.filter(([, opts]) => mayMatchName(opts, packument.name))
+    if (!pipeline.length) return keys.map(() => false)
+  }
   const needsTime = pipeline.some(step => isExtension(step) || step[1]?.age || step[1]?.dateRange)
   const run = {ctx, pipeline, boundContext}
   const [first, options, rule] = pipeline[0]

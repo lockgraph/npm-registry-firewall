@@ -14,7 +14,7 @@ import {defaults} from '../performance.js'
 
 export const sendRequest = async (ctx, opts, redirects = 10) => {
   const {url, headers: _headers, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip, skipUnzip, followRedirects, timeout = 30_000, authorization = null} = opts
-  const {streamTo} = opts
+  const {streamTo, packument} = opts
   const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
   const isSecure = protocol === 'https:'
   const lib = isSecure ? https : http
@@ -23,7 +23,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   if (round?.cancelled) throw httpError(REQUEST_TIMEOUT)
   const agent = agentFor(ctx, isSecure)
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
-  const acceptEncoding = _gzip ? 'gzip' : '*'
+  const acceptEncoding = packument ? (ctx.config?.packumentEncoding ?? 'gzip') : _gzip ? 'gzip' : '*'
   const contentLength = !contentEncoding && body ? '' + Buffer.byteLength(_body) + '' : undefined
   const headers = streamTo ? {host, connection: 'keep-alive', 'accept-encoding': 'identity'} : dropNullEntries({
     connection: 'keep-alive',
@@ -102,7 +102,10 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     const encoding = res.headers['content-encoding']
     const limit = maxDecodedBytes && (!encoding || encoding === 'identity')
       ? Math.min(maxBytes || Infinity, maxDecodedBytes) : maxBytes
-    res.on('error', () => reject(httpError(statusCode, {url, method})))
+    res.on('error', err => {
+      reject(httpError(statusCode, {url, method}))
+      log(ctx, 'debug', 'HTTP RES ERROR <', statusCode, method, url, err)
+    })
     if (limit) {
       let size = 0
       const overflow = () => {
@@ -119,23 +122,26 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     } else res.on('data', chunk => data.push(chunk))
     res.on('end', async () => {
       try {
-        res._buffer = data.length === 1 ? data[0] : Buffer.concat(data)
+        const buffer = data.length === 1 ? data[0] : Buffer.concat(data)
         data.length = 0
+        // Metadata readers decode separately. Retain only the bytes and response headers.
+        if (packument) return resolve({buffer, headers: res.headers})
         if (streamTo) {
-          if (!streamTo.destroyed && !streamTo.writableEnded) streamTo.writeHead(statusCode, res.headers).end(res._buffer)
+          if (!streamTo.destroyed && !streamTo.writableEnded) streamTo.writeHead(statusCode, res.headers).end(buffer)
           return resolve()
         }
+        res._buffer = buffer
         res.buffer = method !== 'HEAD' && res.headers['content-encoding'] === 'gzip' && !skipUnzip
-          ? await time(ctx, gunzip, `unzip ${url}`, res._buffer)
-          : res._buffer
+          ? await time(ctx, gunzip, `unzip ${url}`, buffer)
+          : buffer
         Object.defineProperty(res, 'body', {enumerable: true, get() { return this.buffer.toString('utf8') }})
         resolve(res)
       } catch (e) {
         reject(e)
+      } finally {
+        log(ctx, 'debug', 'HTTP <', statusCode, method, url)
       }
     })
-    res.on('error', (err) => log(ctx, 'debug', 'HTTP RES ERROR <', statusCode, method, url, err))
-    res.on('end', () => log(ctx, 'debug', 'HTTP <', statusCode, method, url))
   })
   req.on('error', err => {
     reject(err)

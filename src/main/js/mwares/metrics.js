@@ -8,7 +8,7 @@ export const metrics = (ctx, req, res) => {
 }
 
 // Keep one serialized snapshot per app. Readers never trigger collection or logging.
-export const createSnapshot = (app, queue, startup) => {
+export const createSnapshot = (app, queue, startup, tuning) => {
   const {metrics: path, metricsInterval: intervalMs} = app.config.server
   if (!path) return
   const telemetry = app.telemetry = {samples: new Map(), responses: 0, errors: 0, hits: 0, misses: 0, viewHits: 0}
@@ -17,7 +17,7 @@ export const createSnapshot = (app, queue, startup) => {
     try {
       const {samples, responses, errors, hits, misses, viewHits} = telemetry
       const data = {
-        timestamp: Date.now(), intervalMs, ready: startup?.ready ?? true,
+        timestamp: Date.now(), intervalMs, ready: startup?.ready ?? true, tuning,
         responses, errors, cache: {hits, misses, viewHits, inFlight: app.cacheScope.hits.size},
         metrics: getMetricsDigest(app, samples),
         pools: poolStats(app.config),

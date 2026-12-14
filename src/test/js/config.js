@@ -38,6 +38,13 @@ test('requires a valid snapshot timer interval', () => {
   }
 })
 
+test('limits packument encoding to the supported registry formats', () => {
+  const config = packumentEncoding => loadConfig({server: {}, firewall: {}, packumentEncoding})
+  assert.equal(config().packumentEncoding, 'gzip')
+  assert.equal(config('identity').packumentEncoding, 'identity')
+  assert.throws(() => config('br'), /packumentEncoding/)
+})
+
 test('defaults to Node and rejects unknown transports', () => {
   const config = transport => loadConfig({server: {transport}, firewall: {}})
   assert.equal(config().server.transport, 'node')

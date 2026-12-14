@@ -1,3 +1,5 @@
+import {log} from './logger.js'
+
 export const defaults = Object.freeze({
   versionCacheSize: 256,
   rangeCacheSize: 64,
@@ -37,4 +39,66 @@ export const performanceOptions = options => {
     result[key] = value
   }
   return Object.freeze(result)
+}
+
+// Shrinking never interrupts a job. Reserve a slot before waking a waiter.
+export const createSlots = (limit, waiting, start) => ({
+  limit, active: 0,
+  take() {
+    if (this.limit && this.active >= this.limit) return false
+    this.active++
+    return true
+  },
+  release() {
+    this.active--
+    if (this.active === this.limit) this.onTarget?.()
+    this.drain()
+  },
+  drain() {
+    while (waiting.size && this.take()) {
+      const job = waiting.values().next().value
+      waiting.delete(job)
+      start(job)
+    }
+  }
+})
+
+export const createTuning = (app, queue) => {
+  const limits = {
+    backgroundConcurrency: queue.slots,
+    auditConcurrency: app.auditQueue.slots,
+    inflateConcurrency: app.inflater?.slots
+  }
+  const slots = Object.values(limits).filter(Boolean)
+  const status = {revision: 0, transitioning: false}
+  const aboveTarget = () => slots.some(s => s.limit && s.active > s.limit)
+  const settle = () => {
+    if (!status.transitioning || aboveTarget()) return
+    status.transitioning = false
+    log(app, 'info', 'Concurrency settled', status.revision)
+  }
+  return {
+    status,
+    update(patch) {
+      if (patch?.constructor !== Object) throw TypeError('Expected concurrency options')
+      const changes = {...patch}
+      const keys = Object.keys(changes)
+      const next = performanceOptions({...app.config.performance, ...changes})
+      for (const key of keys) {
+        if (!limits[key] || (key === 'inflateConcurrency' && !next[key])) throw TypeError(`Cannot tune ${key} live`)
+      }
+      if (keys.every(key => next[key] === app.config.performance[key])) return {...status}
+      app.config.performance = next
+      for (const key of keys) limits[key].limit = next[key]
+      status.revision++
+      status.transitioning = aboveTarget()
+      for (const s of slots) s.onTarget = status.transitioning ? settle : undefined
+      for (const s of slots) s.drain()
+      log(app, 'info', 'Concurrency updated', {...status, ...changes})
+      return {...status}
+    },
+    stop() {
+      for (const s of slots) s.onTarget = undefined
+    }
+  }
 }

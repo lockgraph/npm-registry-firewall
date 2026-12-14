@@ -48,6 +48,10 @@ const testPattern = (pattern, value) => {
   return pattern.test(value)
 }
 
+// Only a definite name mismatch can eliminate an AND rule before evaluating versions.
+export const mayMatchName = ({cond, name}, value) => cond === 'or' || !name ||
+  name.some(n => typeof n !== 'string' || n.indexOf('@', 1) !== -1 || matchString(n, value))
+
 export const matchByOrg = (opts, org) =>
   opts.org?.some(n => {
     if (!org) return false

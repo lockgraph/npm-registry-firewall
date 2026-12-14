@@ -118,12 +118,14 @@ export const tryQueue = async (fn, ...args) => {
   throw (await pending[0]).error
 }
 
-export const dropNullEntries = (object) => Object.entries(object).reduce((m, [k, v]) => {
-  if (v !== null && v !== undefined) {
-    m[k] = v
+export const dropNullEntries = object => {
+  const result = {}
+  for (const key of Object.keys(object)) {
+    const value = object[key]
+    if (value != null) result[key] = value
   }
-  return m
-}, {})
+  return result
+}
 
 // Account for each retained object once, including cyclic provider values.
 export const getByteLength = value => {

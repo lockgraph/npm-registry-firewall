@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import {invoke} from './extension.js'
-import {defaults} from './performance.js'
+import {createSlots, defaults} from './performance.js'
 import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE} from './http/error.js'
 import {makeDeferred} from './util.js'
 
@@ -39,14 +39,18 @@ export const inflatePackument = (ctx, buffer) => gunzip(ctx, buffer, ctx.config?
 export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes}) => {
   if (!inflateConcurrency) return
   const waiting = new Set()
-  let active = 0, bytes = 0, stopped = false
+  let bytes = 0, stopped = false
+  const slots = createSlots(inflateConcurrency, waiting, job => {
+    bytes -= job.bytes
+    job.resolve()
+  })
   return {
-    stats: () => ({active, queued: waiting.size, queuedBytes: bytes, concurrency: inflateConcurrency,
+    slots,
+    stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, concurrency: slots.limit,
       capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
     async run(ctx, buffer) {
       if (stopped) throw httpError(SERVICE_UNAVAILABLE)
-      if (active < inflateConcurrency) active++
-      else {
+      if (!slots.take()) {
         if (waiting.size >= inflateQueueSize || bytes + buffer.length > inflateQueueBytes) {
           throw httpError(SERVICE_UNAVAILABLE)
         }
@@ -60,13 +64,7 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
         if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
         return await inflatePackument(ctx, buffer)
       } finally {
-        // Hand the slot directly to the oldest waiter, including on codec failure.
-        const job = waiting.values().next().value
-        if (job) {
-          waiting.delete(job)
-          bytes -= job.bytes
-          job.resolve()
-        } else active--
+        slots.release()
       }
     },
     stop() {
