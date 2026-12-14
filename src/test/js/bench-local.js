@@ -36,6 +36,7 @@ const memory = process.argv.includes('--memory')
 const length = number('versions', latest ? 512 : bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
 assert(!(latest || diverse) || !(bulk || filter || audit), 'Use the standard metadata rule for --latest and --diverse')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
+const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
 const mib = bytes => +(bytes / 1048576).toFixed(1)
 const snapshot = () => {
   const {rss, heapUsed, external, arrayBuffers} = process.memoryUsage()
@@ -126,6 +127,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
     await load(count / 4)
     child.send('start')
     await receive()
+    if (batches) batches.auditRequests = batches.maxBatchSize = 0
     const start = performance.now()
     const times = await load(count)
     const rps = Math.round(count * 1000 / (performance.now() - start))
@@ -135,7 +137,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
     const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
     console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
       dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
-      cpuUs: +(cpu / count).toFixed(1), ...usage}))
+      cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
   } finally {
     agent.destroy()
     if (child.connected) child.kill()
@@ -146,9 +148,19 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
 async function benchmark(root = '.') {
   const payload = Buffer.alloc(number('payload', 512 * 1024), 97)
   const padding = 'a'.repeat(bytes)
-  const advisories = gzipSync(JSON.stringify({pkg: [{severity: 'critical', vulnerable_versions: '>=2'}]}))
-  const server = http.createServer((req, res) => {
+  const entries = [{severity: 'critical', vulnerable_versions: '>=2'}]
+  const advisories = gzipSync(JSON.stringify({pkg: entries}))
+  const server = http.createServer(async (req, res) => {
     if (audit && req.url === '/-/npm/v1/security/advisories/bulk') {
+      if (batches) {
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
+        batches.auditRequests++
+        batches.maxBatchSize = Math.max(batches.maxBatchSize, names.length)
+        const data = Object.fromEntries(names.map(name => [name, entries]))
+        return res.writeHead(200, {'content-encoding': 'gzip'}).end(gzipSync(JSON.stringify(data)))
+      }
       req.resume()
       return res.writeHead(200, {'content-encoding': 'gzip'}).end(advisories)
     }

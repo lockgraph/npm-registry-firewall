@@ -31,6 +31,7 @@ Each request processes up to 32 package evaluations at a time by default (`perfo
 | Metadata returns `404` | Check `_check` for a known version. The package may have no visible versions left. |
 | Tarball links point to the wrong host | Check `server.entrypoint` and the route's `entrypoint`. The latter must include the public route path. |
 | Audit checks return `502` | Check the registry's bulk advisory response and [range limits](policies.md#npm-audit-rules). |
+| Audit checks return `503` | Check registry latency, the [audit queue](configuration.md#performance) and [connection pool limits](configuration.md#connection-pools). |
 
 ## Cache and warmup
 

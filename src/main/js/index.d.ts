@@ -118,6 +118,10 @@ type TConfig = {
     inflateRatio?: number
     proxyBufferBytes?: number
     bulkConcurrency?: number
+    auditConcurrency?: number
+    auditBatchSize?: number
+    auditBatchDelay?: number
+    auditQueueSize?: number
     warmupConcurrency?: number
     prefetchConcurrency?: number
     prefetchQueueSize?: number

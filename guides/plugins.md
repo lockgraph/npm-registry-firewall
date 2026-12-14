@@ -83,7 +83,7 @@ For a chain, nest each plugin and its options as a pair, for example `[["@team/p
 
 Plugin modules are resolved once per route before the server starts listening. A missing module or an export that is not a function makes `app.start()` reject. Fix the module reference or export, then start the app again.
 
-If a plugin throws or rejects while checking a version, the firewall logs the error and continues to the next plugin or rule. This is fail-open for that plugin. Return `deny` explicitly when a failed check must block the version. An invalid advisory range from the built-in audit plugin becomes an HTTP 502 error.
+If a plugin throws or rejects while checking a version, the firewall logs the error and continues to the next plugin or rule. This is fail-open for that plugin. Return `deny` explicitly when a failed check must block the version. The built-in audit plugin returns HTTP 502 for invalid advisory ranges and HTTP 503 when its [queue](configuration.md#performance) is full.
 
 Plugins may define an optional `warmup` function. It can run during [startup, refresh or dependency prefetch](operations.md#cache-and-warmup), concurrently with requests.
 

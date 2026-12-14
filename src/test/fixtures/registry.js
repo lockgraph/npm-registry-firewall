@@ -26,8 +26,9 @@ export const createRegistry = async ({advisories = defaultAdvisories, graph = {}
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
-      if (advisories === null) return res.end('invalid json')
-      return res.end(JSON.stringify(Object.fromEntries(names.map(name => [name, advisories[name]]))))
+      const entries = typeof advisories === 'function' ? await advisories(names) : advisories
+      if (entries === null) return res.end('invalid json')
+      return res.end(JSON.stringify(Object.fromEntries(names.map(name => [name, entries[name]]))))
     }
 
     if (req.method === 'HEAD' && req.url.startsWith('/d/-/')) return res.end()

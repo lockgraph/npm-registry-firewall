@@ -22,6 +22,10 @@
     "inflateRatio": 16,
     "proxyBufferBytes": 16384,
     "bulkConcurrency": 32,
+    "auditConcurrency": 10,
+    "auditBatchSize": 128,
+    "auditBatchDelay": 5,
+    "auditQueueSize": 1024,
     "warmupConcurrency": 4,
     "prefetchConcurrency": 4,
     "prefetchQueueSize": 128

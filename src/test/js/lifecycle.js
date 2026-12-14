@@ -75,6 +75,43 @@ test('isolates metadata by registry order and audit results by endpoint', async 
   }
 })
 
+test('rejects saturated audit checks with 503 and isolates apps and restarts', async () => {
+  const gate = makeDeferred(), entered = makeDeferred()
+  const batches = []
+  const {registry, close} = await createRegistry({advisories: async names => {
+    batches.push(names)
+    if (batches.length === 1) {
+      entered.resolve()
+      await gate.promise
+    }
+    return {}
+  }})
+  const create = () => createApp({
+    server: {port: 0}, log: {level: 'error'}, warmup: false,
+    performance: {auditConcurrency: 1, auditQueueSize: 1, auditBatchDelay: 0},
+    firewall: {'/r': {registry, rules: [{plugin: 'npm-registry-firewall/audit'}]}}
+  }, {logger: {error() {}, info() {}, debug() {}}})
+  const a = create(), b = create()
+  try {
+    await Promise.all([a.start(), b.start()])
+    const active = get(a, '/r/d').catch(() => {})
+    await entered.promise
+    await get(b, '/r/eventsource')
+    const bulk = 'http://127.0.0.1:' + a.server.address().port + '/r/_check/bulk'
+    await assert.rejects(request({url: bulk, method: 'POST', body: '["plain@1.0.0","ranges@1.0.0"]'}), {statusCode: 503})
+    await a.stop()
+    gate.resolve()
+    await active
+    await a.start()
+    await get(a, '/r/d')
+    assert.deepEqual(batches, [['d'], ['eventsource'], ['d']])
+  } finally {
+    gate.resolve()
+    await Promise.all([a.stop(), b.stop()])
+    await close()
+  }
+})
+
 test('isolates audit exceptions across routes, warmup and repeated cache hits', async () => {
   const cve = 'CVE-2025-1234'
   const advisories = {eventsource: [{severity: 'critical', vulnerable_versions: '<1.1.1', cves: [cve]}]}

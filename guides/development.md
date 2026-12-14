@@ -16,6 +16,7 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --many` filters 256 versions per package with a standard version rule. It checks one hot package and 128 rotating packages.
 * `npm run bench:local -- --filter` exercises a custom filter on 64 versions of one cached package. Add `--core` to benchmark the same entry point as the CLI.
 * `npm run bench:local -- --audit` checks 64 versions against a local critical advisory and verifies that only version `1.0.0` remains.
+* `npm run bench:local -- --audit --cold` rotates packages without storage. The result includes upstream advisory POSTs (`auditRequests`) and the largest number of names in one POST (`maxBatchSize`) during measurement.
 * `npm run bench:local -- --bulk` checks 64 versions of one package per POST. Add `--audit` to use the local advisory or `--many` to check 64 different packages with a standard rule. Throughput counts requests, each containing 64 checks.
 * `npm run bench:local -- --prefetch` repeatedly requests a package with 96 direct dependencies after warmup.
 * `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
@@ -88,6 +89,7 @@ from a JSON config. The driver always uses its own loopback registry and ports.
 ```sh
 npm run bench:local -- --core --mixed --packages=64 --versions=512 --bytes=256 --requests=2048 --concurrency=16 --config=config.json
 npm run bench:local -- --core --prefetch --packages=50 --dependencies=20
+npm run bench:local -- --core --audit --cold --memory --requests=4096 --config=config.json
 npm run bench:local -- --core --memory --payload=8192 --requests=8192
 ```
 

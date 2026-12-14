@@ -1,5 +1,7 @@
 import {policyRange, versionMatcher} from '../../semver.js'
 import {sendRequest} from '../../http/client.js'
+import {httpError, SERVICE_UNAVAILABLE} from '../../http/error.js'
+import {defaults} from '../../performance.js'
 import {prefixFor, isNoCache, cached} from '../../cache.js'
 import {asArray, genId, makeDeferred, setFnName, tryQueue} from '../../util.js'
 import {log} from '../../logger.js'
@@ -118,30 +120,64 @@ const getAdvisories = async (ctx, name, registry) => {
   return tryQueue(getAdvisoriesDebounced, ...args)
 }
 
-const standalone = new Map()
-const waiting = []
-let available = 10
+// Collect names per registry. Only dispatched batches occupy a network slot.
+export const createAuditQueue = ({auditConcurrency, auditBatchSize, auditBatchDelay, auditQueueSize} = defaults) => {
+  const open = new Map()
+  const ready = new Set()
+  const limit = Math.min(auditBatchSize, auditQueueSize)
+  let active = 0, queued = 0, stopped = false
 
-const getAdvisoriesDebounced = async (ctx, name, registry) =>
-  cached(ctx, prefixFor(ctx, 'audit', registry) + name, () => {
-    const {promise, resolve, reject} = makeDeferred()
-    const queues = ctx.auditBatches || standalone
-    const batch = queues.get(registry) || []
-    batch.push({name, resolve, reject, traceId: ctx.logExtra?.traceId})
-    if (batch.length === 1) {
-      queues.set(registry, batch)
-      processQueue(ctx, queues, batch, registry)
+  const drain = () => {
+    if (!ready.size || active >= auditConcurrency) return
+    const batch = ready.values().next().value
+    ready.delete(batch)
+    queued -= batch.items.length
+    active++
+    processBatch(batch).finally(() => {
+      active--
+      drain()
+    })
+  }
+  const flush = batch => {
+    clearTimeout(batch.timer)
+    open.delete(batch.registry)
+    ready.add(batch)
+    drain()
+  }
+  return {
+    add(ctx, registry, name) {
+      if (stopped || queued >= auditQueueSize) throw httpError(SERVICE_UNAVAILABLE)
+      let batch = open.get(registry)
+      if (!batch) {
+        batch = {ctx, registry, items: []}
+        open.set(registry, batch)
+      }
+      const {promise, resolve, reject} = makeDeferred()
+      batch.items.push({name, resolve, reject, traceId: ctx.logExtra?.traceId})
+      queued++
+      if (!auditBatchDelay || batch.items.length === limit) flush(batch)
+      else if (!batch.timer) batch.timer = setTimeout(flush, auditBatchDelay, batch)
+      return promise
+    },
+    stop() {
+      stopped = true
+      for (const batch of [...open.values(), ...ready]) {
+        clearTimeout(batch.timer)
+        for (const item of batch.items) item.reject(httpError(SERVICE_UNAVAILABLE))
+      }
+      open.clear()
+      ready.clear()
+      queued = 0
     }
-    return promise
-  }, 3600_000)
+  }
+}
 
-const processQueue = async (ctx, queues, batch, registry) => {
-  // Reserve one slot per batch. A different registry may release the next slot.
-  if (available) available--
-  else await new Promise(resolve => waiting.push(resolve))
-  await new Promise(r => setTimeout(r, 5))
-  queues.delete(registry)
+const standalone = createAuditQueue()
+const getAdvisoriesDebounced = (ctx, name, registry) =>
+  cached(ctx, prefixFor(ctx, 'audit', registry) + name, () =>
+    (ctx.auditQueue || standalone).add(ctx, registry, name), 3600_000)
 
+const processBatch = async ({ctx, registry, items: batch}) => {
   try {
     const names = batch.map(({name}) => name)
     if (batch.length > 1) {
@@ -167,9 +203,6 @@ const processQueue = async (ctx, queues, batch, registry) => {
     }
   } catch (e) {
     batch.forEach(({reject}) => reject(e))
-  } finally {
-    if (waiting.length) waiting.shift()()
-    else available++
   }
 }
 
