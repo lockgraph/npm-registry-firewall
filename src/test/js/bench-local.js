@@ -28,6 +28,7 @@ const pkgName = i => 'pkg-' + String(i % packages).padStart(String(packages - 1)
 const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
 const bulk = process.argv.includes('--bulk')
+const bulkBytes = number('bulk-bytes', 0, 0)
 const mixed = process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
 const diverse = process.argv.includes('--diverse')
@@ -148,7 +149,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       times.sort((a, b) => a - b)
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-        rules: ruleCount, routeToken,
+        rules: ruleCount, routeToken, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
     }
@@ -223,7 +224,7 @@ async function benchmark(root = '.') {
       const entries = releases.map((v, i) => many && !audit ? pkgName(i) + '@' + v : 'pkg@' + v)
       const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
       return await measure(root, registry, '/r/_check/bulk', audit ? 512 : 4096,
-        b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries))
+        b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries).padEnd(bulkBytes))
     }
     if (cold) return await measure(root, registry, '/r/pkg-*', 2048, filtered)
     if (prefetch || process.argv.includes('--hot')) return await measure(root, registry, '/r/pkg', 24576, filtered)

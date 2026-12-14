@@ -82,7 +82,7 @@ const server = {transport: 'uws', port: 8080}
 The CLI and `app.start()` fail before warmup if the native module is missing or incompatible.
 Omit `transport` or set it to `'node'` to use the built-in server even when µWS is installed.
 Both transports use the same routes, policies and request deadline. µWS manages its own connection
-timeouts and accepts up to 1 MiB per bulk advisory request.
+timeouts and accepts up to 1 MiB per bulk advisory request by default.
 
 ### Other top-level options
 
@@ -122,6 +122,7 @@ Options with a documented zero behavior also accept zero. Unknown keys and inval
 | `inflateConcurrency` | 0 | Maximum simultaneous packument decompressions per app. Zero leaves scheduling to the codec. |
 | `inflateQueueSize` | 128 | Maximum jobs waiting for a decompression slot. Zero disables waiting. |
 | `inflateQueueBytes` | 16777216 | Total compressed bytes allowed to wait. Zero disables waiting. |
+| `bulkMaxBytes` | 0 | Maximum body size in bytes for `POST /_check/bulk`. Zero keeps the transport default (no application limit on Node, 1 MiB on µWS). |
 | `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
 | `auditConcurrency` | 10 | Concurrent outbound advisory batches across all registries in one app. |
 | `auditBatchSize` | 128 | Package names per advisory request. A full batch is ready immediately. |

@@ -107,7 +107,8 @@ export const advisory = ({registry, rules, token}) => async (ctx, req, res, next
     req.timed = true
     return res.json({[`${name}@${version}`]: policy})
   }
-  const result = await checkBulk(ctx, res, await req.json(), {registry, rules, token})
+  const data = await req.json(ctx.config?.performance?.bulkMaxBytes || undefined)
+  const result = await checkBulk(ctx, res, data, {registry, rules, token})
   if (res.destroyed || res.writableEnded) return
   req.timed = true
   res.json(result)

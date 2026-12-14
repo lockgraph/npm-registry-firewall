@@ -1,6 +1,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import { Buffer } from 'node:buffer'
+import { StringDecoder } from 'node:string_decoder'
 
 import { makeDeferred } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
@@ -32,22 +33,37 @@ const sendJson = function(data, code = 200) {
     .end(body)
 }
 
-const getBody = function() {
-  return new Promise((resolve, reject) => {
-    const body = []
-    this
-      .once('error', reject)
-      .on('data', chunk => {
-        body.push(chunk)
-      })
-      .on('end', () => {
-        resolve(Buffer.concat(body).toString())
-      })
+const getBody = async function(limit = Infinity) {
+  const decoder = new StringDecoder()
+  let size = 0, body = ''
+  await new Promise((resolve, reject) => {
+    const overflow = () => {
+      body = ''
+      this.removeListener('data', append)
+      this.resume()
+      reject(Error('Body too large'))
+    }
+    const append = chunk => {
+      size += chunk.length
+      if (size > limit) return overflow()
+      try {
+        body += decoder.write(chunk)
+      } catch {
+        overflow() // The decoded string can also exceed the runtime limit.
+      }
+    }
+    this.once('error', reject)
+    if (Number(this.headers['content-length']) > limit) return overflow()
+    this.on('data', append).once('end', resolve)
   })
+  // The request and its listeners can outlive the parsed JSON.
+  const text = body
+  body = ''
+  return text + decoder.end()
 }
-const getJson = async function() {
+const getJson = async function(limit) {
   try {
-    const body = await this.body()
+    const body = await this.body(limit)
     return JSON.parse(body)
   } catch {
     throw httpError(BAD_REQUEST)

@@ -7,6 +7,7 @@ export const defaults = Object.freeze({
   inflateQueueSize: 128,
   inflateQueueBytes: 16 * 1024 * 1024,
   proxyBufferBytes: 16 * 1024,
+  bulkMaxBytes: 0, // Preserve each transport's default.
   bulkConcurrency: 32,
   auditConcurrency: 10,
   auditBatchSize: 128,
@@ -18,7 +19,7 @@ export const defaults = Object.freeze({
 })
 
 const allowZero = ['versionCacheSize', 'rangeCacheSize', 'inflateMaxChunkBytes', 'proxyBufferBytes',
-  'inflateConcurrency', 'inflateQueueSize', 'inflateQueueBytes', 'auditBatchDelay']
+  'bulkMaxBytes', 'inflateConcurrency', 'inflateQueueSize', 'inflateQueueBytes', 'auditBatchDelay']
 
 export const performanceOptions = options => {
   if (options === undefined) return defaults

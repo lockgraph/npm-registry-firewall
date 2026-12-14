@@ -20,6 +20,10 @@ if you need to distinguish the two. A route token also applies to `_check`. This
 the client's authorization header.
 
 Bulk checks validate the array before contacting a registry. Malformed entries return HTTP 400.
+Set `performance.bulkMaxBytes` to cap the incoming JSON body on either transport. For example,
+`1048576` allows 1 MiB including whitespace. Larger requests return HTTP 400 before package
+checks start. The limit also applies to chunked uploads.
+
 Within one request, built-in rules including audit evaluate each package once for all requested
 versions. Age rules, custom filters and external plugins retain separate evaluations per entry.
 Each request can have up to 32 package checks in flight by default (`performance.bulkConcurrency`).

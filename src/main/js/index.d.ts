@@ -120,6 +120,7 @@ type TConfig = {
     inflateQueueSize?: number
     inflateQueueBytes?: number
     proxyBufferBytes?: number
+    bulkMaxBytes?: number
     bulkConcurrency?: number
     auditConcurrency?: number
     auditBatchSize?: number
