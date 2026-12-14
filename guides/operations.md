@@ -22,7 +22,8 @@ the client's authorization header.
 Bulk checks validate the array before contacting a registry. Malformed entries return HTTP 400.
 Within one request, built-in rules including audit evaluate each package once for all requested
 versions. Age rules, custom filters and external plugins retain separate evaluations per entry.
-Each request processes up to 32 package evaluations at a time by default (`performance.bulkConcurrency`).
+Each request can have up to 32 package checks in flight by default (`performance.bulkConcurrency`).
+An immediate hit in the decision cache leaves that capacity available for other packages.
 
 | Symptom | Check |
 | --- | --- |

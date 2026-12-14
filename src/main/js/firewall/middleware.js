@@ -54,29 +54,36 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const pipeline = ctx.pipelines?.get(rules) || await getPipeline(rules)
   // Extensions see the requested version. Only built-ins can share a package lookup.
   const shared = !pipeline.some(step => isExtension(step) || step[1]?.age)
-  const groups = new Map()
-  const items = data.map((entry, i) => {
+  const groups = shared && new Map()
+  const jobs = []
+  const items = data.map(entry => {
     const match = typeof entry === 'string' && bulkEntry.exec(entry)
     if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
     const [, name, , version] = match
-    const item = {entry, name, version}
-    const key = shared ? name : i
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(item)
+    const item = {entry, name, version, policy: undefined}
+    const group = shared && groups.get(name)
+    if (group) group.push(item)
+    else {
+      const job = [item]
+      if (shared) groups.set(name, job)
+      jobs.push(job)
+    }
     return item
   })
 
   const apply = (group, {decisions}) => {
     for (const item of group) item.policy = decisions.get(item.version)?.policy
   }
-  const jobs = [...groups.values()]
-  for (let i = 0; i < jobs.length; i += bulkConcurrency) {
-    if (res.destroyed || res.writableEnded) return
+  let i = 0
+  while (i < jobs.length) {
     const lookup = policyBatch(ctx, pipeline)
     let common
     const pending = []
     try {
-      for (const group of jobs.slice(i, i + bulkConcurrency)) {
+      // Only outstanding lookups occupy a slot. Hits can use the same policy until we yield.
+      while (i < jobs.length && pending.length < bulkConcurrency) {
+        if (res.destroyed || res.writableEnded) return
+        const group = jobs[i++]
         const {name, version} = group[0]
         const bound = getBoundContext(ctx, {name, version, registry, rules, token}, pipeline, common)
         if (shared && !common) common = bound

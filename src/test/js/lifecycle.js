@@ -412,6 +412,34 @@ test('tracks in-place rule edits for cached metadata and version checks', async 
   }
 })
 
+test('counts only pending bulk checks against the concurrency limit', async ({registry}) => {
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    performance: {bulkConcurrency: 2}, firewall: {'/r': {registry, rules: [{policy: 'deny', name: /./}]}}
+  })
+  await app.start()
+  try {
+    await get(app, '/r/_check/d/0.1.0')
+    const {cache} = app
+    const read = cache.get
+    const sizes = []
+    cache.get = key => {
+      sizes.push(cache.size())
+      return read(key)
+    }
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk'
+    const entries = ['plain@1.0.0', 'd@0.1.0', 'eventsource@1.1.1', 'root1-a@1.0.0', 'eventsource@1.1.0']
+    const res = await request({url, method: 'POST', body: JSON.stringify(entries)})
+    assert.deepEqual(Object.keys(JSON.parse(res.body)), entries)
+    // Both misses around the hit start before either completes. The third must wait.
+    assert.deepEqual(sizes.slice(0, 2), [1, 1])
+    assert.ok(sizes[2] > 1)
+    assert.equal(sizes.length, 3)
+  } finally {
+    await app.stop()
+  }
+})
+
 test('isolates bulk credentials and resolves the scope of each package', async ({registry}) => {
   const rules = [{policy: 'deny', org: 'antongolub'}]
   const app = createApp({
