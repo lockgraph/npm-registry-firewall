@@ -85,6 +85,8 @@ jobs:
 
   repometry:
     name: Repometry
+    env:
+      REPOMETRY: repometry@0.18.6
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -112,9 +114,9 @@ jobs:
       - name: Inspect missing commits and import coverage for the tested revision
         run: |
           root=$(git rev-list --first-parent --max-parents=0 HEAD)
-          npx --yes repometry@0.17.5 analyze "$root..HEAD~1" --skip-saved
-          npx --yes repometry@0.17.5 analyze "$GITHUB_SHA" --import lcov=lcov.info
-          npx --yes repometry@0.17.5 store check
+          npx --yes "$REPOMETRY" analyze "$root..HEAD~1" --skip-saved
+          npx --yes "$REPOMETRY" analyze "$GITHUB_SHA" --import lcov=lcov.info
+          npx --yes "$REPOMETRY" store check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
@@ -123,9 +125,9 @@ jobs:
       - name: Refresh the README and export the report under /repometry/
         run: |
           npm run docs
-          npx --yes repometry@0.17.5 report html=docs/repometry --source github --branch master --title npm-registry-firewall
+          npx --yes "$REPOMETRY" report html=docs/repometry --source github --branch master --title npm-registry-firewall
           test -s docs/repometry/index.html
-          test -s docs/repometry/coverage.svg
+          grep -Eq 'aria-label="coverage: [0-9]+(\.[0-9]+)?%"' docs/repometry/coverage.svg
           test -s docs/repometry/maintainability.svg
       - name: Publish history and request a build from gh-pages
         env:

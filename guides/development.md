@@ -41,7 +41,7 @@ To browse the published history locally, run
 
 ```sh
 git fetch origin repometry
-npx --yes repometry@0.17.5 view --store git:origin/repometry
+npx --yes repometry@0.18.6 view --store git:origin/repometry
 ```
 
 ## Compatibility
