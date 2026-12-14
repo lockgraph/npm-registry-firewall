@@ -73,11 +73,14 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   for (let i = 0; i < jobs.length; i += bulkConcurrency) {
     if (res.destroyed || res.writableEnded) return
     const lookup = policyBatch(ctx, pipeline)
+    let common
     const pending = []
     try {
       for (const group of jobs.slice(i, i + bulkConcurrency)) {
         const {name, version} = group[0]
-        const result = lookup(getBoundContext(ctx, {name, version, registry, rules, token}, pipeline))
+        const bound = getBoundContext(ctx, {name, version, registry, rules, token}, pipeline, common)
+        if (shared && !common) common = bound
+        const result = lookup(bound)
         if (result.then) pending.push(result.then(value => apply(group, value)))
         else apply(group, result)
       }

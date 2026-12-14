@@ -19,6 +19,8 @@ const number = (name, fallback, min = 1) => {
 const concurrency = number('concurrency', 32)
 const rounds = number('rounds', 1)
 const packages = number('packages', 128)
+const ruleCount = number('rules', 1)
+const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
 const dependencies = number('dependencies', Math.min(96, packages), 0)
 assert(dependencies <= packages, '--dependencies exceeds --packages')
@@ -55,11 +57,14 @@ async function serve(root, registry, mode, dir) {
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
     : {policy: 'deny', name: /^pkg/, version}
+  const rules = Array.from({length: ruleCount - 1}, (_, i) =>
+    ({policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}))
+  rules.push(rule)
   const config = option('config')
   const app = createApp({
     performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
     server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
-    firewall: {'/r': {registry, rules: [rule]}}
+    firewall: {'/r': {registry, rules, token: routeToken ? 'benchmark' : undefined}}
   })
   await app.start()
   process.send(app.server.address().port)
@@ -143,6 +148,7 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
       times.sort((a, b) => a - b)
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
+        rules: ruleCount, routeToken,
         dependencies: prefetch ? dependencies : 0, responseBytes: body.length, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
     }
@@ -220,7 +226,7 @@ async function benchmark(root = '.') {
         b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries))
     }
     if (cold) return await measure(root, registry, '/r/pkg-*', 2048, filtered)
-    if (prefetch) return await measure(root, registry, '/r/pkg', 24576, filtered)
+    if (prefetch || process.argv.includes('--hot')) return await measure(root, registry, '/r/pkg', 24576, filtered)
     if (memory) return await measure(root, registry, '/r/-/large', 12 * 1024, b => assert.ok(b.equals(payload)))
     if (policy) {
       await measure(root, registry, '/r/pkg/-/pkg-1.0.0.tgz', 12800, b => assert.equal(b.length, 0))

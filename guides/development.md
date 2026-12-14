@@ -18,6 +18,7 @@ Run `npm ci` for the full suite. It uses `fflate` to test alternative gzip suppo
 * `npm run bench:local -- --audit` checks 64 versions against a local critical advisory and verifies that only version `1.0.0` remains.
 * `npm run bench:local -- --audit --cold` rotates packages without storage. The result includes upstream advisory POSTs (`auditRequests`) and the largest number of names in one POST (`maxBatchSize`) during measurement.
 * `npm run bench:local -- --bulk` checks 64 versions of one package per POST. Add `--audit` to use the local advisory or `--many` to check 64 different packages with a standard rule. Throughput counts requests, each containing 64 checks.
+* `npm run bench:local -- --hot --rules=128` requests one cached package with 127 nonmatching rules before the final deny rule. Compare with `--rules=1` (the default). Use `--bulk --many --route-token --rules=128` to include a synthetic registry token in bulk checks.
 * `npm run bench:local -- --prefetch` repeatedly requests a package with 96 direct dependencies after warmup.
 * `npm run bench:local -- --cold` rotates through 128 packages with 64 versions each and disables cache storage.
 * `npm run bench:local -- --latest` disables storage and denies only the newest of 512 versions to exercise tag replacement. Use `--mixed` for the same case with interleaved publication dates.
@@ -71,8 +72,10 @@ The router prepares its route table at startup. The single-registry proxy stream
 Concurrent reads share decompression. Built-in rules can share parsing and version validation while
 the read is in progress. Rewriting tarball URLs copies the affected fields. Each custom filter or
 plugin request gets a separate parsed object. Static routes can also share the filtered JSON and
-its weak ETag. Keep the [response cache](operations.md#cache-and-warmup)
-key in sync with all inputs to the standard filter. Any rule that depends on the request, time or external
+its weak ETag. Each static pipeline keeps one snapshot of its predicates. A change to a predicate
+rebuilds the [response cache](operations.md#cache-and-warmup) key. When adding a predicate,
+update both `snapshot` and `matches` in [packument.js](../src/main/js/firewall/engine/packument.js).
+Any rule that depends on the request, time or external
 state must bypass response reuse.
 
 An audit rule at the start of a pipeline can fetch advisories once before evaluating the
