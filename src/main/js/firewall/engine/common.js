@@ -47,15 +47,15 @@ export const getDirectives = (ctx, args) => ctx.runExtension && args.boundContex
   ? ctx.runExtension(ctx, evaluateAll, ctx, args)
   : evaluateAll(ctx, args)
 
-export const validateVersions = packument => {
+export const validateVersions = (packument, cache) => {
   const keys = Object.keys(packument.versions)
   for (const key of keys) {
-    if (packument.versions[key]?.version !== key || !isVersion(key)) throw httpError(BAD_GATEWAY)
+    if (packument.versions[key]?.version !== key || !isVersion(key, cache)) throw httpError(BAD_GATEWAY)
   }
   return keys
 }
 
-const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validateVersions(packument)}) => {
+const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validateVersions(packument, ctx.cacheScope?.semver)}) => {
   const pipeline = boundContext?.pipeline || await getPipeline(rules)
   const directives = {}
   if (!pipeline.length) return directives
@@ -75,7 +75,7 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys = validate
   }
   let results = keys.map(key => {
     if (checks) {
-      const policy = auditPolicy(checks, key, options)
+      const policy = auditPolicy(checks, key, options, ctx.cacheScope?.semver)
       if (policy) return {rule, options, pluginName: first.name, policy}
       if (pipeline.length === 1) return false
     }
@@ -113,7 +113,7 @@ const evaluate = (run, entry, start = 0) => {
       if (plugin === stdPlugin) {
         result = options.filter
           ? testFilter({entry, options, boundContext, rule})
-          : defaultFilter({entry, options, boundContext, now})
+          : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver)
       } else if (plugin === auditPlugin) {
         if (!run.audits) run.audits = new Map()
         result = checkAudit(ctx, {entry, options, boundContext}, run.audits)

@@ -13,16 +13,16 @@ export const stdPlugin = async args => !!await testFilter(args) && (args.options
 
 setFnName(stdPlugin, 'std-plugin')
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}) => {
+export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache) => {
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'
-  if (matchByName(opts, name, version) === decisive ||
+  if (matchByName(opts, name, version, cache) === decisive ||
       matchByOrg(opts, org) === decisive ||
       matchByLicense(opts, license) === decisive ||
       matchByUsername(opts, _npmUser) === decisive ||
       matchByAge(opts, time, now) === decisive ||
       matchByDateRange(opts, time) === decisive ||
-      matchByVersion(opts, version) === decisive) return decisive
+      matchByVersion(opts, version, cache) === decisive) return decisive
   return !decisive
 }
 
@@ -56,12 +56,12 @@ export const matchByOrg = (opts, org) =>
     return matchString(n, n[0] === '@' ? org : bare)
   })
 
-export const matchByName = (opts, name, version) =>
+export const matchByName = (opts, name, version, cache) =>
   opts.name?.some(n => {
     if (n instanceof RegExp) return testPattern(n, name)
     const at = n.indexOf('@', 1)
     if (at === -1) return matchString(n, name)
-    return matchString(n.slice(0, at), name) && semver.satisfies(version, n.slice(at + 1))
+    return matchString(n.slice(0, at), name) && semver.satisfies(version, n.slice(at + 1), cache)
   })
 
 export const matchByAge = (opts, time, now) => {
@@ -78,6 +78,6 @@ export const matchByLicense = (opts, license) => opts.license?.includes(license?
 
 export const matchByUsername = (opts, _npmUser) => opts.username?.includes(_npmUser?.name?.toLowerCase())
 
-export const matchByVersion = (opts, version) => opts.version && semver.satisfies(version, opts.version)
+export const matchByVersion = (opts, version, cache) => opts.version && semver.satisfies(version, opts.version, cache)
 
 export default stdPlugin

@@ -1,8 +1,8 @@
+import {defaults} from './performance.js'
+
 const maxVersionLength = 256
 const maxRangeLength = 4096
 const maxTerms = 64
-const maxCachedRanges = 64
-const maxCachedVersions = 256
 
 // The firewall uses strict versions, with partial versions and wildcards in ranges only.
 // Delimiters separate disjoint runs. Check dotted identifiers without nested repetitions.
@@ -38,15 +38,25 @@ const parse = (input, partial = false, truncate = false) => {
   }
 }
 
+// In a short numeric release every component fits in a safe integer.
+const safeDigits = String(Number.MAX_SAFE_INTEGER).length - 1
+const release = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+
 // Validation, comparison and advisory matching often read the same versions.
-const versions = new Map()
-const parsedVersion = value => {
+export const createSemverCache = ({versionCacheSize, rangeCacheSize} = defaults) =>
+  ({versions: new Map(), ranges: new Map(), versionCacheSize, rangeCacheSize})
+
+const standalone = createSemverCache()
+const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
   if (typeof value !== 'string' || value.length > maxVersionLength) return null
   const hit = versions.get(value)
   if (hit) return hit
-  const result = parse(value)
-  if (result) {
-    if (versions.size === maxCachedVersions) versions.clear()
+  const parts = value.length <= safeDigits && release.exec(value)
+  const result = parts
+    ? {major: +parts[1], minor: +parts[2], patch: +parts[3], pre: undefined, precision: 3}
+    : parse(value)
+  if (result && versionCacheSize) {
+    if (versions.size === versionCacheSize) versions.clear()
     versions.set(value, result)
   }
   return result
@@ -71,8 +81,8 @@ const order = (a, b) => {
   return Math.sign(left.length - right.length)
 }
 
-const compare = (left, right) => {
-  const a = parsedVersion(left), b = parsedVersion(right)
+const compare = (left, right, cache) => {
+  const a = parsedVersion(left, cache), b = parsedVersion(right, cache)
   if (!a || !b) throw new TypeError('Invalid version')
   return order(a, b)
 }
@@ -138,19 +148,21 @@ const parseRange = (range, policy) => {
   return {sets: sets.some(set => !set.length) ? [[]] : sets, count}
 }
 
-export const isVersion = value => !!parsedVersion(value) && value === value.trim()
+export const isVersion = (value, cache) => typeof value === 'string' && (
+  value.length <= safeDigits && release.test(value) || !!parsedVersion(value, cache) && value === value.trim()
+)
 
 // npm treats an empty alternative as "*". Require an explicit wildcard in firewall rules.
 const withinLimit = range => typeof range === 'string' && range.length <= maxRangeLength
 export const policyRange = range => withinLimit(range) ? parseRange(range, true) : null
 
-const ranges = new Map()
-const compile = range => {
+const compile = (range, {ranges, rangeCacheSize} = standalone) => {
   if (!withinLimit(range)) return null
   if (ranges.has(range)) return ranges.get(range)
   const sets = parseRange(range, false)?.sets
   if (!sets) return null
-  if (ranges.size === maxCachedRanges) ranges.delete(ranges.keys().next().value)
+  if (!rangeCacheSize) return sets
+  if (ranges.size === rangeCacheSize) ranges.delete(ranges.keys().next().value)
   ranges.set(range, sets)
   return sets
 }
@@ -169,12 +181,12 @@ const matches = (v, set) => {
 }
 
 // Parse a package version once for all advisories in the response.
-export const versionMatcher = version => {
-  const v = parsedVersion(version)
+export const versionMatcher = (version, cache) => {
+  const v = parsedVersion(version, cache)
   return sets => !!v && !!sets && sets.some(set => matches(v, set))
 }
 
-const satisfies = (version, range) => versionMatcher(version)(compile(range))
+const satisfies = (version, range, cache) => versionMatcher(version, cache)(compile(range, cache))
 
 const validRange = range => {
   const sets = compile(range)

@@ -6,6 +6,7 @@ import {gzip} from '../zip.js'
 import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
 import {bindLogger, log} from '../logger.js'
 import {isVersion} from '../semver.js'
+import {defaults} from '../performance.js'
 import {getBoundContext, getPipeline, isExtension} from './engine/common.js'
 import {createWarmupQueue, warmupPipeline} from './warmup.js'
 
@@ -45,11 +46,11 @@ const warmupDepPackuments = async (ctx, queue, parent, deps, depth, limit, seen)
 }
 
 // Bound outstanding packuments per request, including when the cache is disabled.
-const bulkConcurrency = 32
 const bulkEntry = /^((?:@[a-z0-9._-]+(?:%2f|\/))?([a-z0-9._-]+))@([^@/]+)$/i
 
 const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   if (!Array.isArray(data)) throw httpError(BAD_REQUEST)
+  const bulkConcurrency = ctx.config?.performance?.bulkConcurrency || defaults.bulkConcurrency
   const pipeline = ctx.pipelines?.get(rules) || await getPipeline(rules)
   // Extensions see the requested version. Only built-ins can share a package lookup.
   const shared = !pipeline.some(step => isExtension(step) || step[1]?.age)
@@ -114,7 +115,7 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, queu
   if (archive) {
     const prefix = name.slice(name.lastIndexOf('/') + 1) + '-'
     version = archive.slice(prefix.length)
-    if (!archive.startsWith(prefix) || !isVersion(version)) return next(httpError(NOT_FOUND))
+    if (!archive.startsWith(prefix) || !isVersion(version, ctx.cacheScope?.semver)) return next(httpError(NOT_FOUND))
   }
 
   let boundContext = getBoundContext(ctx, {org, name, version, rules, registry, token, entrypoint, req})

@@ -23,7 +23,7 @@ const lists = (packages, firewall) => {
   return result
 }
 
-export const createStartup = ({firewall, warmup, refresh}, ranking) => {
+export const createStartup = ({firewall, warmup, refresh, performance}, ranking) => {
   const startup = typeof warmup === 'object'
   if (!startup && !refresh) return
   const {packages = {}, blocking = false, timeout = 30_000, popular = 0} = startup ? warmup : {}
@@ -57,7 +57,8 @@ export const createStartup = ({firewall, warmup, refresh}, ranking) => {
     const scope = periodicRun ? 'refresh' : 'warmup'
     const ctx = {...app, round, logExtra: {...app.logExtra, scope, traceId: genId()}}
     log(ctx, 'debug', scope, 'started')
-    const pending = targets(ctx, periodicRun ? periodic : initial)
+    const source = periodicRun ? periodic : initial
+    const pending = targets(ctx, source)
     const worker = async () => {
       while (!round.cancelled) {
         const {value: job} = await pending.next()
@@ -92,7 +93,9 @@ export const createStartup = ({firewall, warmup, refresh}, ranking) => {
         finish('cancelled')
       }, timeout)
       // Schedule the next pass only after all active work settles, even on timeout.
-      Promise.allSettled(Array.from({length: 4}, worker)).then(() => {
+      const count = firewall.reduce((n, route) => n + (source.get(route.base)?.size || 0) + popular, 0)
+      const length = Math.min(count, performance.warmupConcurrency)
+      Promise.allSettled(Array.from({length}, worker)).then(() => {
         finish()
         if (!stopped && refresh) schedule(app)
       })

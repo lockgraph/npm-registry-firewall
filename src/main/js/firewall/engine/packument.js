@@ -81,7 +81,7 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
   const read = async () => {
     const source = await readPackument(ctx, buffer, name, headers['content-encoding'])
     if (!source?.versions || !source.time || !source['dist-tags']) throw httpError(BAD_GATEWAY)
-    return {source, keys: validateVersions(source)}
+    return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
   }
   // Built-ins only read the source. Never share decisions that depend on the request.
   const {source, keys} = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
@@ -99,7 +99,7 @@ const prepare = async (ctx, boundContext, raw, depsLimit, slot) => {
   }
   const packument = patchPackument({packument: source, directives, entrypoint, registry, keys})
   if (!Object.keys(packument.versions).length) return {directives, denied}
-  const deps = getDeps(packument, depsLimit)
+  const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives, denied, deps}
   const body = jsonBuffer(packument)
   const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
@@ -120,7 +120,10 @@ export const guessDistTags = (distTags, versions, time) => {
       tags[tag] = version
       continue
     }
-    if (!sorted) sorted = Object.keys(versions).sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))
+    if (!sorted) sorted = Object.keys(versions)
+      .map(v => ({v, date: Date.parse(time[v])}))
+      .sort((a, b) => b.date - a.date)
+      .map(item => item.v)
     tags[tag] = tag === 'latest' ? sorted.find(isStable) || sorted[0] : sorted.find(v => v.includes(`-${tag}.`))
   }
   return tags
@@ -154,19 +157,26 @@ export const patchPackument = ({packument, directives, entrypoint, registry, key
   }
 }
 
-export const getDeps = (packument, limit = Infinity) => {
+export const getDeps = (packument, limit = Infinity, cache) => {
   if (!limit) return []
   // Find the latest stable release, then prefer a second major over a second patch.
-  const stable = Object.values(packument.versions).filter(p => isStable(p.version))
-  if (!stable.length) return []
-  const newer = (a, b) => semver.compare(b.version, a.version) > 0 ? b : a
-  const latest = stable.reduce(newer)
-  const major = latest.version.slice(0, latest.version.indexOf('.') + 1)
-  const others = stable.filter(p => !p.version.startsWith(major))
-  const candidates = others.length ? others : stable.filter(p => p !== latest)
-  const previous = candidates.length ? candidates.reduce(newer) : undefined
+  let latest, major, previous, other
+  const newer = (a, b) => !b || semver.compare(a.version, b.version, cache) > 0
+  for (const key of Object.keys(packument.versions)) {
+    const entry = packument.versions[key]
+    const {version} = entry
+    if (!isStable(version)) continue
+    if (newer(entry, latest)) {
+      if (latest && !version.startsWith(major)) other = latest
+      previous = latest
+      latest = entry
+      major = version.slice(0, version.indexOf('.') + 1)
+    } else if (!version.startsWith(major)) {
+      if (newer(entry, other)) other = entry
+    } else if (newer(entry, previous)) previous = entry
+  }
   const names = new Set()
-  for (const release of [latest, previous]) {
+  for (const release of [latest, other || previous]) {
     const deps = release?.dependencies
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
     for (const name in deps) {

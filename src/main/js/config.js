@@ -3,6 +3,7 @@ import fs from 'node:fs'
 
 import {isSplitCache} from './cache.js'
 import {poolOptions} from './http/agent.js'
+import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
 import {normalizeFilters, pluginList} from './firewall/engine/rules.js'
 
@@ -117,6 +118,7 @@ const populate = (config) => {
 
   return {
     agent,
+    performance: performanceOptions(config.performance),
     cache,
     firewall,
     log,

@@ -5,6 +5,22 @@ import { getDeps } from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
 
+test('preserves tag order for ties and missing dates', () => {
+  const versions = {'2.1.0-rc.2': {}, '1.2.0': {}, '1.3.0': {}}
+  const tags = {latest: '2.0.0', rc: '2.0.0-rc.1'}
+  for (const time of [{}, {'1.2.0': '2020-01-01', '1.3.0': '2020-01-01'}]) {
+    assert.deepEqual(guessDistTags(tags, versions, time), {latest: '1.2.0', rc: '2.1.0-rc.2'})
+  }
+})
+
+test('selects the newest other major regardless of insertion order', () => {
+  const deps = list => getDeps({versions: Object.fromEntries(list.map(version => [version, {version, dependencies: {[version]: '*'}}]))})
+  const releases = ['1.0.0', '3.0.0', '3.0.2', '2.0.0', '3.0.1']
+  assert.deepEqual(deps(releases), ['3.0.2', '2.0.0'])
+  assert.deepEqual(deps(releases.reverse()), ['3.0.2', '2.0.0'])
+  assert.deepEqual(deps(['1.0.3', '1.0.1', '1.0.2']), ['1.0.3', '1.0.2'])
+})
+
 test('bounds dependency selection and preserves the two preferred releases', () => {
   const release = (version, dependencies) => ({version, dependencies})
   const versions = {

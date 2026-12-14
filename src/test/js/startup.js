@@ -90,17 +90,18 @@ for (const blocking of [false, true]) {
 
 test('bounds concurrent work and cancels outstanding startup on stop or timeout', async ({registry}) => {
   for (const stop of [true, false]) {
+    const concurrency = stop ? 2 : 4
     const gate = makeDeferred(), entered = makeDeferred()
     let started = 0, writes = 0
     const cache = {
       has() {
-        if (++started === 4) entered.resolve()
+        if (++started === concurrency) entered.resolve()
         return gate.promise
       },
       get() {}, add() { writes++ }
     }
     const warmup = {packages: ['d', 'eventsource', 'plain', 'root1', 'root2'], blocking: true, timeout: stop ? 30000 : 25}
-    const app = create(registry, {cache, warmup})
+    const app = create(registry, {cache, warmup, performance: stop ? {warmupConcurrency: concurrency} : undefined})
     try {
       const start = app.start()
       await entered.promise
@@ -109,7 +110,7 @@ test('bounds concurrent work and cancels outstanding startup on stop or timeout'
       assert.equal(app.server.listening, !stop)
       gate.resolve(false)
       await sleep(15)
-      assert.equal(started, 4)
+      assert.equal(started, concurrency)
       assert.equal(writes, 0)
     } finally {
       gate.resolve(false)

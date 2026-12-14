@@ -1,9 +1,10 @@
 import {auditPlugin, warmAudit} from './plugins/audit.js'
 import {invoke} from '../extension.js'
 import {log} from '../logger.js'
+import {defaults} from '../performance.js'
 
 // One queue per app. Speculative work must never block a client request.
-export const createWarmupQueue = (concurrency = 4, capacity = 128) => {
+export const createWarmupQueue = (concurrency = defaults.prefetchConcurrency, capacity = defaults.prefetchQueueSize) => {
   const active = new Set()
   const pending = new Map()
   let stopped = false

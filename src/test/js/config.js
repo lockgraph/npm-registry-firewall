@@ -12,6 +12,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const test = testFactory('config', import.meta)
 
+test('merges per-app performance defaults and rejects unusable limits', () => {
+  const options = performance => loadConfig({server: {}, firewall: {}, performance}).performance
+  const overrides = {bulkConcurrency: 2, versionCacheSize: 0, proxyBufferBytes: 0, inflateMaxChunkBytes: 0}
+  assert.deepEqual(options(overrides), {...options(), ...overrides})
+  assert.equal(options().bulkConcurrency, 32)
+  for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {prefetchConcurrency: -1},
+    {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},
+    {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}]) {
+    assert.throws(() => options(invalid), /performance/)
+  }
+})
+
 test('defaults to Node and rejects unknown transports', () => {
   const config = transport => loadConfig({server: {transport}, firewall: {}})
   assert.equal(config().server.transport, 'node')

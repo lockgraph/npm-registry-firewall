@@ -25,6 +25,7 @@ const test = testFactory('app', import.meta, async () => {
     zlib: smokeOnly || process.versions.bun ? 'node:zlib' : 'fflate',
     cache: {ttl: 1, limit: 4096},
     warmup: 1,
+    performance: {prefetchConcurrency: 2, prefetchQueueSize: 4},
     firewall: {
       '/blocked': {registry, rules: [{policy: 'deny', name: 'd'}]},
       '/releases': {registry, rules: [{policy: 'deny', name: 'releases@1.0.0-RC.1'}]},
@@ -61,7 +62,7 @@ test('serves uncached packages without warming their dependencies', async ({send
   assert.deepEqual(warmups, ['oversized'])
 })
 
-test('shares four warmup slots across routes and applies depth to every sibling', async ({send, warmups, release, done}) => {
+test('shares the configured prefetch slots across routes and applies depth to every sibling', async ({send, warmups, release, done}) => {
   // An anonymous copy must not suppress a dependency fetch with credentials.
   await send('/npm-proxy/root1-a')
   const authorization = 'Bearer private-token'
@@ -69,7 +70,7 @@ test('shares four warmup slots across routes and applies depth to every sibling'
   const children = () => warmups.filter(name => name.includes('-')).sort()
   try {
     await Promise.all([send('/limited/root1', {authorization}), send('/second/root2')])
-    assert.equal(children().length, 4)
+    assert.equal(children().length, 2)
     assert.equal((await send('/registry/d')).statusCode, 200)
   } finally {
     release.resolve()
@@ -232,8 +233,13 @@ test('keeps requested versions and stops scheduling bulk extensions after discon
     return false
   }
   const check = advisory({registry, rules: [{policy: 'deny', filter}]})
-  await check({routeParams: {}, json: async () => versions.map(v => 'd@' + v)}, res)
+  const req = {routeParams: {}, json: async () => versions.map(v => 'd@' + v)}
+  await check(req, res)
   assert.deepEqual(seen, versions.slice(0, 32))
+  seen.length = 0
+  res.destroyed = false
+  await runInCtx({config: {performance: {bulkConcurrency: 3}}}, check, req, res)
+  assert.deepEqual(seen, versions.slice(0, 3))
 })
 
 if (transport === 'uws') test('bounds bulk advisory bodies and handles invalid JSON', async ({send}) => {
