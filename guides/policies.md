@@ -15,6 +15,24 @@ const rules = [
 ]
 ```
 
+<a name="compatibility"></a>
+<details>
+<summary>Legacy syntax — the same rules using <code>policy</code></summary>
+
+```js
+const rules = [
+  {policy: 'allow', name: 'legacy-lib', version: '1.2.3'},
+  {policy: 'deny', name: 'legacy-lib'},
+  {policy: 'warn', age: [0, 7]}
+]
+```
+
+Both forms use `npm-registry-firewall/std` and can share a `rules` array.
+Flat rules support rule-level presets.
+To negate a field, move the conditions inside the action and prefix the field name with `!`.
+
+</details>
+
 | Decision | Metadata | Tarball request |
 | --- | --- | --- |
 | `allow` | Keep the version | Permit |
@@ -126,9 +144,3 @@ All ranges still undergo validation, including excluded ones.
 | Network error without a successful fallback | Log the error and continue to the next rule. |
 | Malformed advisory data or invalid ranges | HTTP 502 if no usable response is available. The limit is 256 range terms across a package's advisories. |
 | [Audit queue](configuration.md#bulk-checks-and-advisories) at capacity | HTTP 503. |
-
-## Compatibility
-
-Existing flat rules with a `policy` field still work alongside action rules and support
-rule-level presets. Both forms use `npm-registry-firewall/std`. To negate a field, move
-the conditions inside the action and prefix the field name with `!`.
