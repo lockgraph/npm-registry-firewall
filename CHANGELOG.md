@@ -1,3 +1,15 @@
+## [2.15.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.3...v2.15.0) (2026-12-15)
+
+### Fixes & improvements
+* perf: reuse package-level regex matches and streamline metadata filtering ([614d580](https://github.com/lockgraph/npm-registry-firewall/commit/614d580d7cbfe279d7ce7796e30fea47a401bb47))
+* perf: reuse package selectors and streamline semver matching ([9edb1a9](https://github.com/lockgraph/npm-registry-firewall/commit/9edb1a9fdd636eedabe87f65c8e555424c5241d2))
+* perf: skip disjoint semver ranges before evaluating releases ([9466625](https://github.com/lockgraph/npm-registry-firewall/commit/94666256adf80b404daa3a2a6b4168082bedbde3))
+* perf: reduce allocations in synchronous policy evaluation ([2e72e93](https://github.com/lockgraph/npm-registry-firewall/commit/2e72e93e1a6bb76528b5b836626d9289b705754c))
+* docs: streamline guides and document request flow ([d3a7939](https://github.com/lockgraph/npm-registry-firewall/commit/d3a7939ab621d900b427cddbc1b4484bf75d1a7d))
+
+### Features
+* feat: support policy envelopes, predicate negation and OSI license matching ([67dcf07](https://github.com/lockgraph/npm-registry-firewall/commit/67dcf0731d2a23941ba96d89151e410117a18dfe))
+
 ## [2.14.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.2...v2.14.3) (2026-12-15)
 
 ### Fixes & improvements
