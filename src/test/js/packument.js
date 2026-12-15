@@ -7,6 +7,33 @@ import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engi
 
 const test = testFactory('packument', import.meta)
 
+test('prunes disjoint ranges without changing ordered decisions or cached name matches', async () => {
+  const name = 'pkg'
+  const keys = ['2.0.0', '3.0.0+build', '1.0.0-rc.2', '1.2.0', '2.1.0']
+  const versions = Object.fromEntries(keys.map(version => [version, {name, version}]))
+  const packument = {name, versions, time: {}}
+  const cacheScope = createCacheScope(false)
+  const rules = [
+    {deny: {name, version: '>3.0.0'}},
+    {deny: {name: 'other', cond: 'or', version: '4'}},
+    {warn: {name: 'pkg@<1.0.0-rc.2'}},
+    {allow: {name, version: '>=5 || 1.0.0-rc.2'}},
+    {deny: {version: '1.2.0'}},
+    {warn: {version: '>=3.0.0'}},
+    {allow: {'!version': '2.1.0'}}
+  ]
+  const pipeline = await getPipeline(rules, undefined, undefined, cacheScope.semver.configured)
+  const check = async ctx => {
+    const result = await getDirectives(ctx, {packument, boundContext: {name, pipeline}})
+    return keys.map(k => result[k]?.policy)
+  }
+  assert.deepEqual(await check({cacheScope}), ['allow', 'warn', 'allow', 'deny', undefined])
+  assert.deepEqual(await check({cacheScope}), await check({}))
+  pipeline[0][1].version = '2.1.0'
+  assert.deepEqual(await check({cacheScope}), await check({}))
+  cacheScope.stop()
+})
+
 test('shares the source but isolates selected versions and validates the whole package', async () => {
   const name = 'pkg'
   const versions = {}

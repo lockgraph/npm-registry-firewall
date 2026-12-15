@@ -54,7 +54,7 @@ export const createSemverCache = ({versionCacheSize, rangeCacheSize} = defaults)
   ({versions: new Map(), ranges: new Map(), configured: new Map(), versionCacheSize, rangeCacheSize})
 
 const standalone = createSemverCache()
-const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
+export const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
   if (typeof value !== 'string' || value.length > maxVersionLength) return null
   const hit = versions.get(value)
   if (hit) return hit
@@ -196,26 +196,35 @@ const accepts = (op, diff) => {
   }
 }
 
+// A comparator that fails even at the favorable endpoint rules out the entire set.
+export const rangeOverlap = (keys, cache) => {
+  let min = parsedVersion(keys[0], cache), max = min
+  for (let i = 1; i < keys.length; i++) {
+    const v = parsedVersion(keys[i], cache)
+    if (order(v, min) < 0) min = v
+    else if (order(v, max) > 0) max = v
+  }
+  return sets => sets.some(set => set.every(([op, bound]) => {
+    if (op === '=') return order(min, bound) <= 0 && order(max, bound) >= 0
+    return accepts(op, order(op[0] === '<' ? min : max, bound))
+  }))
+}
+
 const matches = (v, set) => {
   let allowed = !v.pre
-  for (const [op, bound] of set) {
-    if (!accepts(op, order(v, bound))) return false
+  for (const term of set) {
+    const bound = term[1]
+    if (!accepts(term[0], order(v, bound))) return false
     // A prerelease needs an explicit prerelease comparator on its own major.minor.patch.
     if (bound.pre && !core(v, bound)) allowed = true
   }
   return allowed
 }
 
-const matchSets = (v, sets) => {
+export const matchSets = (v, sets) => {
   if (!v || !sets) return false
   for (const set of sets) if (matches(v, set)) return true
   return false
-}
-
-// Parse a package version once for all advisories in the response.
-export const versionMatcher = (version, cache) => {
-  const v = parsedVersion(version, cache)
-  return sets => matchSets(v, sets)
 }
 
 const satisfies = (version, range, cache) => matchSets(parsedVersion(version, cache), compile(range, cache))

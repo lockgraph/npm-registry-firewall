@@ -1,4 +1,4 @@
-import {policyRange, versionMatcher} from '../../semver.js'
+import {policyRange, parsedVersion, matchSets} from '../../semver.js'
 import {sendRequest} from '../../http/client.js'
 import {httpError, SERVICE_UNAVAILABLE} from '../../http/error.js'
 import {createSlots, defaults} from '../../performance.js'
@@ -88,10 +88,11 @@ export const checkAudit = async (ctx, {entry: {name, version}, options = {}, bou
 
 export const auditPolicy = (checks, version, options, cache) => {
   if (!checks.length) return false
-  const matches = versionMatcher(version, cache)
+  const v = parsedVersion(version, cache)
   let worst = Infinity
   for (const {rank, sets} of checks) {
-    if (rank < worst && matches(sets)) worst = rank
+    if (rank < worst && matchSets(v, sets)) worst = rank
+    if (!worst) break
   }
   if (worst === Infinity) return false
   for (let i = worst; i < severityOrder.length; i++) {

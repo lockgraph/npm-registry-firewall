@@ -2,7 +2,7 @@ import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
 import {stdPlugin, defaultFilter, testFilter, matchPackageName} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
-import {isVersion, versionMatcher} from '../../semver.js'
+import {isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
 import {negated} from './rules.js'
@@ -70,7 +70,10 @@ export const getDirectives = async (ctx, args) => {
   return byVersion(keys, await getDirectiveList(ctx, {...args, keys}))
 }
 
-const configuredRanges = (pipeline, configured) => {
+// Only synchronous AND rules can require a range across the entire package.
+const pruneRanges = (run, keys, cache) => {
+  const {pipeline} = run
+  const configured = cache?.configured
   if (!configured?.size || pipeline.length < 2) return
   const ranges = pipeline.map(([, {cond, version, name, [negated]: not}]) => {
     if (cond === 'or') return
@@ -80,7 +83,17 @@ const configuredRanges = (pipeline, configured) => {
     const at = typeof single === 'string' ? single.indexOf('@', 1) : -1
     if (at > 0) return configured.get(single.slice(at + 1))
   })
-  return ranges.some(Boolean) ? ranges : undefined
+  const count = ranges.filter(Boolean).length
+  if (!count) return
+  run.ranges = ranges
+  if (count === 1) return
+  const overlaps = rangeOverlap(keys, cache)
+  const keep = ranges.map(range => !range || overlaps(range))
+  if (keep.every(Boolean)) return
+  const retained = (_, i) => keep[i]
+  run.pipeline = pipeline.filter(retained)
+  run.names = run.names?.filter(retained)
+  run.ranges = run.pipeline.length > 1 ? ranges.filter(retained) : undefined
 }
 
 const planRules = (ctx, pipeline, boundContext, packument, keys) => {
@@ -104,14 +117,12 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
       return true
     })
   }
-  const timed = extensions || pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   // Extensions may mutate metadata. Only a leading audit can be batched in that case.
   const auditEnd = extensions ? 1 : pipeline.length
-  const run = {ctx, pipeline, boundContext, names, timed, auditEnd: 0}
+  const run = {ctx, pipeline, boundContext, names, auditEnd: 0}
+  if (standard) pruneRanges(run, keys, ctx.cacheScope?.semver)
+  run.timed = extensions || run.pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   if (audit && uniform && boundContext?.name) run.auditEnd = auditEnd
-  // Only a failed AND condition can skip a rule. Keep asynchronous pipelines in order.
-  const configured = ctx.cacheScope?.semver?.configured
-  if (standard) run.ranges = configuredRanges(pipeline, configured)
   return run
 }
 
@@ -185,7 +196,7 @@ const decision = ([plugin, options, rule], value) => {
 }
 
 // Keep promise continuations out of the synchronous loop, including range misses.
-const resume = async (result, step, run, entry, start, end) => {
+const resume = async (result, step, run, entry, {start, end}) => {
   let value
   try {
     value = await result
@@ -197,14 +208,14 @@ const resume = async (result, step, run, entry, start, end) => {
 
 const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline} = run
-  const matches = run.ranges && versionMatcher(entry.version, ctx.cacheScope.semver)
+  const version = run.ranges && parsedVersion(entry.version, ctx.cacheScope.semver)
   for (let i = start; i < end; i++) {
-    if (matches && run.ranges[i] && !matches(run.ranges[i])) continue
+    if (run.ranges?.[i] && !matchSets(version, run.ranges[i])) continue
     const step = pipeline[i]
     try {
       const result = runRule(run, entry, step, run.names?.[i])
       if (!result) continue
-      if (typeof result.then === 'function') return resume(result, step, run, entry, i + 1, end)
+      if (typeof result.then === 'function') return resume(result, step, run, entry, {start: i + 1, end})
       const match = decision(step, result)
       if (match) return match
     } catch (error) {
