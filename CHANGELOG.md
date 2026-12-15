@@ -1,3 +1,8 @@
+## [2.14.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.2...v2.14.3) (2026-12-15)
+
+### Fixes & improvements
+* perf: precompile route matchers and reduce benchmark overhead ([b65445f](https://github.com/lockgraph/npm-registry-firewall/commit/b65445f5283314c16df89b85c8f651f48d82c6d0))
+
 ## [2.14.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.1...v2.14.2) (2026-12-14)
 
 ### Fixes & improvements
