@@ -206,7 +206,11 @@ const matches = (v, set) => {
   return allowed
 }
 
-const matchSets = (v, sets) => !!v && !!sets && sets.some(set => matches(v, set))
+const matchSets = (v, sets) => {
+  if (!v || !sets) return false
+  for (const set of sets) if (matches(v, set)) return true
+  return false
+}
 
 // Parse a package version once for all advisories in the response.
 export const versionMatcher = (version, cache) => {

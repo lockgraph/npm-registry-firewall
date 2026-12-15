@@ -179,30 +179,36 @@ const runRule = (run, entry, [plugin, options, rule], nameMatch) => {
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)
 }
 
-// Synchronous rules stay in the loop. Resume at the next rule only after an async miss.
+const decision = ([plugin, options, rule], value) => {
+  const policy = plugin === stdPlugin ? value && options.policy : value
+  return policy && {rule, options, pluginName: plugin.name, policy}
+}
+
+// Keep promise continuations out of the synchronous loop, including range misses.
+const resume = async (result, step, run, entry, start, end) => {
+  let value
+  try {
+    value = await result
+  } catch (error) {
+    failed(run.ctx, step[0], error)
+  }
+  return decision(step, value) || evaluate(run, entry, start, end)
+}
+
 const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline} = run
   const matches = run.ranges && versionMatcher(entry.version, ctx.cacheScope.semver)
   for (let i = start; i < end; i++) {
     if (matches && run.ranges[i] && !matches(run.ranges[i])) continue
-    const [plugin, options, rule] = pipeline[i]
-    const pluginName = plugin.name
-    const decision = value => {
-      const policy = plugin === stdPlugin ? value && options.policy : value
-      return policy && {rule, options, pluginName, policy}
-    }
+    const step = pipeline[i]
     try {
-      const result = runRule(run, entry, pipeline[i], run.names?.[i])
-      if (typeof result?.then === 'function') {
-        return Promise.resolve(result)
-          .catch(error => failed(ctx, plugin, error))
-          .then(value => decision(value) || evaluate(run, entry, i + 1))
-      }
+      const result = runRule(run, entry, step, run.names?.[i])
       if (!result) continue
-      const match = decision(result)
+      if (typeof result.then === 'function') return resume(result, step, run, entry, i + 1, end)
+      const match = decision(step, result)
       if (match) return match
     } catch (error) {
-      failed(ctx, plugin, error)
+      failed(ctx, step[0], error)
     }
   }
   return false
