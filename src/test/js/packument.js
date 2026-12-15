@@ -116,6 +116,32 @@ test('shares scope checks per package and keeps negation, OR and scope changes l
   assert.deepEqual(await check('@team'), ['allow', 'warn'])
 })
 
+test('reuses only plain regexes within one package and preserves predicate order', async () => {
+  const name = '@team/pkg'
+  const versions = Object.fromEntries(['1.0.0', '2.0.0'].map(version => [version, {name, version}]))
+  const check = async rules => {
+    const pipeline = await getPipeline(rules)
+    const result = await getDirectives({}, {packument: {name, versions}, boundContext: {name, org: '@team', pipeline}})
+    return Object.values(result).map(rule => rule && rule.policy)
+  }
+  assert.deepEqual(await check([
+    {deny: {'!name': [/pkg$/, 'other']}}, {deny: {'!org': /^team$/}},
+    {warn: {org: /^other$/, cond: 'or', version: '2'}}, {allow: {name: [/other/, '@team/pkg@1']}}
+  ]), ['allow', 'warn'])
+  assert.deepEqual(await check([
+    {deny: {org: /^other$/, cond: 'or', version: '2'}}, {warn: {org: /^team$/y}}
+  ]), ['warn', 'deny'])
+  let calls = 0
+  const custom = /pkg/
+  custom.exec = () => ++calls === 1 ? [] : null
+  assert.deepEqual(await check([{deny: {name: custom}}, {warn: {name: /pkg$/g}}]), ['deny', 'warn'])
+  assert.equal(calls, 2)
+  assert.deepEqual(await check([{allow: {name: /^@team/}}, {deny: {name: custom}}]), ['allow', 'allow'])
+  assert.equal(calls, 2)
+  versions['2.0.0'].name = 'other'
+  assert.deepEqual(await check([{deny: {name: /^@team/}}]), ['deny', false])
+})
+
 test('keeps all matching name ranges and negates their union once', async () => {
   const name = '@team/pkg'
   const versions = Object.fromEntries(['1.0.0', '2.0.0', '3.0.0'].map(version => [version, {name, version}]))
@@ -179,6 +205,22 @@ test('keeps keyed directives and original URLs when rendering multiple routes', 
     assert.equal(patched.versions['1.0.0'].dist.tarball, entrypoint + '/pkg/-/pkg-1.0.0.tgz')
   }
   assert.equal(versions['1.0.0'].dist.tarball, tarball)
+})
+
+test('keeps directive objects independent when several releases match one rule', async () => {
+  const versions = {'1.0.0': {version: '1.0.0'}, '1.0.1': {version: '1.0.1'}}
+  const result = await getDirectives({}, {packument: {versions}, rules: [{deny: {version: '1'}}]})
+  result['1.0.0'].policy = 'allow'
+  assert.equal(result['1.0.1'].policy, 'deny')
+})
+
+test('restores missing tags without reordering undated releases or replacing a valid latest', () => {
+  const tags = {latest: '1.0.0', beta: '2.0.0-beta.3', rc: '2.0.0-rc.2'}
+  const versions = {'1.0.0': {}, '1.1.0': {}}
+  assert.deepEqual(guessDistTags(tags, versions, {}), {latest: '1.0.0', beta: undefined, rc: undefined})
+  versions['2.0.0-beta.1'] = {}
+  versions['2.0.0-beta.2'] = {}
+  assert.deepEqual(guessDistTags(tags, versions, {}), {latest: '1.0.0', beta: '2.0.0-beta.1', rc: undefined})
 })
 
 test('preserves tag order for ties and missing dates', () => {

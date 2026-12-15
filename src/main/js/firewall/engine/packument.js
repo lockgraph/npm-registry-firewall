@@ -221,6 +221,13 @@ const latestVersion = (keys, time) => {
   return stable || latest
 }
 
+const byDate = (keys, time) => {
+  if (keys.every(v => time[v] === undefined)) return keys
+  return keys.map(v => ({v, date: Date.parse(time[v])}))
+    .sort((a, b) => b.date - a.date)
+    .map(item => item.v)
+}
+
 export const guessDistTags = (distTags, versions, time) => {
   const tags = {}
   const missing = []
@@ -230,16 +237,24 @@ export const guessDistTags = (distTags, versions, time) => {
     if (!keep) missing.push(tag)
   }
   if (!missing.length) return tags
-  const keys = Object.keys(versions)
-  if (missing.length === 1 && missing[0] === 'latest') {
+  return restoreTags(tags, missing, Object.keys(versions), time)
+}
+
+const restoreTags = (tags, missing, keys, time) => {
+  // A non-latest tag needs a "-tag." marker. Plain releases cannot restore it.
+  const markers = missing.filter(tag => tag !== 'latest')
+  if (markers.length && !keys.some(v => v.includes('-'))) markers.length = 0
+  const latest = missing.includes('latest')
+  if (!markers.length) {
+    if (!latest) return tags
     tags.latest = latestVersion(keys, time)
     if (tags.latest) return tags
   }
-  const sorted = keys.map(v => ({v, date: Date.parse(time[v])}))
-    .sort((a, b) => b.date - a.date)
-    .map(item => item.v)
-  for (const tag of missing) {
-    tags[tag] = tag === 'latest' ? sorted.find(isStable) || sorted[0] : sorted.find(v => v.includes(`-${tag}.`))
+  const sorted = byDate(keys, time)
+  if (latest) tags.latest = sorted.find(isStable) || sorted[0]
+  for (const tag of markers) {
+    const marker = `-${tag}.`
+    tags[tag] = sorted.find(v => v.includes(marker))
   }
   return tags
 }

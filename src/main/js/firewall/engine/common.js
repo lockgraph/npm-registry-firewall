@@ -1,6 +1,6 @@
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, defaultFilter, testFilter, matchPackageName, matchByOrg} from '../plugins/std.js'
+import {stdPlugin, defaultFilter, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
@@ -61,7 +61,7 @@ export const validateVersions = (packument, cache) => {
 // Only callers requesting a version-keyed result need a second lookup table.
 export const byVersion = (keys, results) => {
   const directives = {}
-  for (let i = 0; i < results.length; i++) directives[keys[i]] = results[i]
+  for (let i = 0; i < results.length; i++) directives[keys[i]] = results[i] && {...results[i]}
   return directives
 }
 
@@ -97,6 +97,19 @@ const pruneRanges = (run, keys, cache) => {
   run.ranges = run.pipeline.length > 1 ? ranges.filter(retained) : undefined
 }
 
+// Checking every release for a uniform name costs more than a single simple regex.
+const hasPackageSelectors = (pipeline, standard) => {
+  let patterns = 0
+  for (const [plugin, opts] of pipeline) {
+    if (plugin !== stdPlugin) continue
+    if (typeof opts.name?.[0] === 'string') return true
+    if (!standard) continue
+    patterns += opts.name?.length || 0
+    if (opts.org || patterns > 1) return true
+  }
+  return false
+}
+
 const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   const extensions = pipeline.some(isExtension)
   const {versions} = packument
@@ -105,7 +118,7 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   const audit = pipeline.some(([plugin]) => plugin === auditPlugin)
   const standard = !extensions && !audit
   const checkPackage = !extensions && (keys.length > 1 || pipeline.length > 1) &&
-    pipeline.some(([plugin, opts]) => plugin === stdPlugin && (typeof opts.name?.[0] === 'string' || standard && opts.org))
+    hasPackageSelectors(pipeline, standard)
   const uniform = (checkPackage || audit) && typeof name === 'string' && keys.every(key => versions[key].name === name)
   let matched
   if (uniform && checkPackage) {
@@ -113,17 +126,21 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
     if (standard) matched = []
     pipeline = pipeline.filter(([plugin, opts]) => {
       if (plugin !== stdPlugin) return true
-      const byName = matchPackageName(opts, name, standard)
-      const org = standard && opts.org?.every(p => typeof p === 'string') ? matchByOrg(opts, boundContext?.org) : undefined
-      if (opts.cond !== 'or' && (byName === false || org === false)) return false
-      matched?.push({name: byName, org})
+      if (!standard) return mayMatchName(opts, name)
+      const match = packageMatches(opts, name, boundContext?.org)
+      if (opts.cond !== 'or' && (match.name === false || match.org === false)) return false
+      matched.push(match)
       return true
     })
   }
   // Extensions may mutate metadata. Only a leading audit can be batched in that case.
   const auditEnd = extensions ? 1 : pipeline.length
   const run = {ctx, pipeline, boundContext, matched, auditEnd: 0}
-  if (standard) pruneRanges(run, keys, ctx.cacheScope?.semver)
+  if (standard) {
+    pruneRanges(run, keys, ctx.cacheScope?.semver)
+    // Standard rules have a fixed policy. Only public directives need independent objects.
+    run.decisions = []
+  }
   run.timed = extensions || run.pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   if (audit && uniform && boundContext?.name) run.auditEnd = auditEnd
   return run
@@ -169,7 +186,7 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
     start = i + 1
   }
   if (start < pipeline.length) apply(start, pipeline.length)
-  return results.some(r => r?.then) ? Promise.all(results) : results
+  return !run.decisions && results.some(r => r?.then) ? Promise.all(results) : results
 }
 
 export const getDirective = async ({rules, entry, boundContext}) => {
@@ -187,15 +204,18 @@ const runRule = (run, entry, [plugin, options, rule], matched) => {
   const {ctx, boundContext = {}, now} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched?.name, matched?.org)
+    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)
 }
 
-const decision = ([plugin, options, rule], value) => {
+const decision = ([plugin, options, rule], value, saved, index) => {
   const policy = plugin === stdPlugin ? value && options.policy : value
-  return policy && {rule, options, pluginName: plugin.name, policy}
+  if (policy && saved?.[index]?.policy === policy) return saved[index]
+  const result = policy && {rule, options, pluginName: plugin.name, policy}
+  if (saved) saved[index] = result
+  return result
 }
 
 // Keep promise continuations out of the synchronous loop, including range misses.
@@ -214,12 +234,13 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const version = run.ranges && parsedVersion(entry.version, ctx.cacheScope.semver)
   for (let i = start; i < end; i++) {
     if (run.ranges?.[i] && !matchSets(version, run.ranges[i])) continue
-    const step = pipeline[i]
+    const step = pipeline[i], matched = run.matched?.[i]
+    if (matched?.skip) continue
     try {
-      const result = runRule(run, entry, step, run.matched?.[i])
+      const result = runRule(run, entry, step, matched)
       if (!result) continue
       if (typeof result.then === 'function') return resume(result, step, run, entry, {start: i + 1, end})
-      const match = decision(step, result)
+      const match = decision(step, result, run.decisions, i)
       if (match) return match
     } catch (error) {
       failed(ctx, step[0], error)

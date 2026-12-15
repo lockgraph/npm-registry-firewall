@@ -44,7 +44,7 @@ const matchesRange = (ranges, version, cache) => {
   return false
 }
 
-// Only synchronous pipelines can reuse the matching ranges. Regexes stay per release.
+// Only synchronous pipelines can reuse the matching ranges. Regexes are handled by the caller.
 export const matchPackageName = (opts, name, prepare = false) => {
   if (!opts.name) return
   const invert = !!opts[negated]?.name

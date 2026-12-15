@@ -2,7 +2,7 @@ import {semver} from '../../semver.js'
 import {setFnName} from '../../util.js'
 import {negated} from '../engine/rules.js'
 import {isOsi} from './osi.js'
-import {matchByName, matchByOrg} from './names.js'
+import {matchPackageName, matchByName, matchByOrg} from './names.js'
 
 export * from './names.js'
 
@@ -18,15 +18,41 @@ export const stdPlugin = async args => !!await testFilter(args) && (args.options
 
 setFnName(stdPlugin, 'std-plugin')
 
+// Defer regexes until the rule is reached. Stateful and custom matchers stay per release.
+const builtin = ['test', 'exec', 'global', 'sticky']
+const reusable = p => typeof p === 'string' || Object.getPrototypeOf(p) === RegExp.prototype &&
+  builtin.every(key => !Object.prototype.hasOwnProperty.call(p, key)) && !p.global && !p.sticky
+
+const deferred = Symbol('deferred')
+
+const fixedName = p => typeof p === 'string' ? p.indexOf('@', 1) < 0 : reusable(p)
+
+export const packageMatches = (opts, name, org) => {
+  const match = {name: matchPackageName(opts, name, true), org: undefined, skip: false}
+  if (match.name === undefined && opts.name?.every(fixedName)) match.name = deferred
+  if (opts.org?.every(p => typeof p === 'string')) match.org = matchByOrg(opts, org)
+  else if (opts.org?.every(reusable)) match.org = deferred
+  return match
+}
+
 const signed = (match, invert) => invert && match !== undefined ? !match : match
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache, nameMatch, orgMatch) => {
+export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache, matched) => {
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'
   const not = opts[negated]
+  if (matched?.name === deferred) {
+    matched.name = matchByName(opts, name)
+    matched.skip = !decisive && !matched.name
+  }
+  let nameMatch = matched?.name
   if (typeof nameMatch === 'function') nameMatch = nameMatch(version, cache)
-  if ((nameMatch ?? matchByName(opts, name, version, cache)) === decisive ||
-      (orgMatch ?? matchByOrg(opts, org)) === decisive ||
+  if ((nameMatch ?? matchByName(opts, name, version, cache)) === decisive) return decisive
+  if (matched?.org === deferred) {
+    matched.org = matchByOrg(opts, org)
+    matched.skip = !decisive && !opts.name && !matched.org
+  }
+  if ((matched?.org ?? matchByOrg(opts, org)) === decisive ||
       signed(matchByLicense(opts, license), not?.license) === decisive ||
       signed(matchByUsername(opts, _npmUser), not?.username) === decisive) return decisive
   if (signed(matchByAge(opts, time, now), not?.age) === decisive ||

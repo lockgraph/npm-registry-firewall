@@ -26,6 +26,7 @@ const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
 const dependencies = number('dependencies', Math.min(96, packages), 0)
 assert(dependencies <= packages, '--dependencies exceeds --packages')
+const regex = process.argv.includes('--regex')
 const scopes = process.argv.includes('--scopes')
 const pkgName = i => (scopes ? '@bench/pkg-' : 'pkg-') + String(i % packages).padStart(String(packages - 1).length, '0')
 const filter = process.argv.includes('--filter')
@@ -40,6 +41,7 @@ const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
 const policy = process.argv.includes('--policy')
+assert(!regex || !ranges && (names || scopes && ruleCount > 1), 'Use --regex with --names or --scopes --rules=2 or more, without --ranges')
 assert(!scopes || ![audit, filter, names, ranges, bulk, policy].some(Boolean), 'Use --scopes with standard metadata rules')
 assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names with fixed releases and standard rules')
 assert(!ranges || names || ruleCount > 1, 'Use --ranges with --names or --rules=2 or more')
@@ -63,23 +65,30 @@ const snapshot = () => {
   return {rssMB: mib(rss), heapMB: mib(heapUsed), heapTotalMB: mib(heapTotal), externalMB: mib(external), buffersMB: mib(arrayBuffers)}
 }
 
+const absentOrgs = i => regex ? [new RegExp('^absent-' + i), /^@other/] : ['absent-' + i, '@other-' + i]
+
+function absentRule(_, i) {
+  if (ranges) return {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
+  if (scopes) return {policy: 'deny', org: absentOrgs(i)}
+  return {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}
+}
+
+const deniedVersion = latest ? length + (diverse ? '.x' : '.0.0')
+  : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
+
 function makeRules() {
-  const version = latest ? length + (diverse ? '.x' : '.0.0') : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
-    : {policy: 'deny', name: scopes ? '@bench/*' : /^pkg/, version}
+    : {policy: 'deny', name: scopes ? '@bench/*' : /^pkg/, version: deniedVersion}
   if (names) {
     rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
+    if (regex) rule.name = rule.name.map(name => new RegExp('^' + name.replace('*', '.+')))
     if (ranges) {
-      rule.name = rule.name.map(name => name + '@' + version)
+      rule.name = rule.name.map(name => name + '@' + deniedVersion)
       delete rule.version
     }
   }
-  const rules = Array.from({length: ruleCount - 1}, (_, i) => {
-    if (ranges) return {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
-    if (scopes) return {policy: 'deny', org: ['absent-' + i, '@other-' + i]}
-    return {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}
-  })
+  const rules = Array.from({length: ruleCount - 1}, absentRule)
   rules.push(rule)
   return rules
 }
@@ -201,7 +210,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
+        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
     }
