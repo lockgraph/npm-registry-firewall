@@ -1,14 +1,15 @@
-import { renderBarChart, renderKindChart } from './viewer-chart.js?v=1675feeafd8ae63cff14541c258fb1d9de9834679ea7277a3dd1783f4774d857';
+import { renderBarChart, renderKindChart } from './viewer-chart.js?v=f3e030727ac69aa7901e6dc58b5cd66001c578e13c30b204bca5fa51eb7035d6';
 import { count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { splitter } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { definitionOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { availableViews, charted, currentView, defaultPeriod, licenseKinds, licenseKindsAt, viewLabel, windowOf } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
-import { periodControl, viewNavigation } from './viewer-trend-nav.js?v=3fe69265302eef262a5fda71f95a36e1cfe2c44cd2d59ca19474a12d62b5e374';
-import { debtChanges, seriesPoints, signedDuration, tickUnit, trendLegend } from './viewer-trend-points.js?v=bb9ac817a173ee3be3430ecae7cf9f2f940a96cabb0e9672043622cc17476b96';
-import { profileLines, profileSwitch, renderSeries } from './viewer-trend-series.js?v=bc80a00e10c5a3b6ab863c3649d43926565472bac97fe632facdcee5000a2f18';
+import { definitionOf } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { availableViews, charted, currentView, defaultPeriod, licenseKinds, licenseKindsAt, viewLabel, windowOf } from './viewer-trend-data.js?v=b84f3db056ddfcc046e97284d559a5eed75d2233f527922f13f82895bc54213c';
+import { periodControl, viewNavigation } from './viewer-trend-nav.js?v=cf09403504b297053023221331e96f0adb8b6c56cbedc1a87cc646baae99f881';
+import { debtChanges, seriesPoints, signedDuration, tickUnit, trendLegend } from './viewer-trend-points.js?v=9a295319f13d25b71b58651cfc5e57acb61aa87bfad44caacf0ce697f8943b40';
+import { profileLines, profileSwitch, renderSeries } from './viewer-trend-series.js?v=abe44d765323bb319f4dd5b3666eab09241905e883b2021e52a26f4dbebe275e';
 const definitions = {
     'debt-changes': 'Change in estimated remediation time from the previous inspection.',
     'license-kinds': 'Checked dependencies by license kind: OSI-approved, other licenses, and licenses that could not be identified.',
+    'code-lines': 'Lines of code, excluding blanks and comments. All lines counts every line of every file in the inspection scope, including files no plugin reads.',
 };
 /** The series the page opens on: the one asked for, else technical debt, else the first this history has. */
 function chosenView(views, requested) {

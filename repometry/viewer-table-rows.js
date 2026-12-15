@@ -1,7 +1,7 @@
 import { count, inside, parentPath, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { compareEntries } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
-import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
-import { aggregate } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
+import { compareEntries } from './viewer-file-figures.js?v=ac51e95585d01ac12a70454eebba1a60772553b278482f4ad87fe9372f961ce2';
+import { pageSize } from './viewer-inspection.js?v=7be4e79f12d6321536cba117a7232adfa03928a89f4b8603ccb323414ab45129';
+import { aggregate } from './viewer-totals.js?v=991cd597204b9eddf5c047008c0bd0ed74e5c3194ce98d73f1a0fe2180512a6e';
 /** The component row for the files no component claims: it cannot be opened as a filter. */
 export const notInComponent = 'Not in a component';
 export function isGroup(value) {

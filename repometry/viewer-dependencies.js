@@ -1,14 +1,14 @@
-import { columnsDropdown, columnToggle } from './viewer-columns.js?v=c13596a0e49389b92edd6b2d2fe5b4dc4a818602e144f1a3003da44173ca019e';
+import { columnsDropdown, columnToggle } from './viewer-columns.js?v=95a68093ee622fefc9cef87ce3c24b895e1e0d7bbf7eb75201445fb172574f85';
 import { multiChoice, pager, searchField, segmented } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
-import { offersAdvisories } from './viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482';
-import { advisoriesView, viewSwitch } from './viewer-dependency-advisories.js?v=25bb33504e32b93c55b170c88e4244ed92397e10274eb07ef0af64440e8642cf';
-import { emptyDependencies, packagePanel, totalsPanel } from './viewer-dependency-aside.js?v=de8b52adbf063e83e68e8f655469005ca4dd84f8e485097ceeb20835100a5a31';
-import { dependencyColumns } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
-import { dependencyRows, ecosystemOf, filterRows, findRow, groupOptions, groupsLabel, packageRoute, recordsDirect, showOptions, unlabelled } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
+import { offersAdvisories } from './viewer-advisory-rows.js?v=c7ab1e0405a3c4785c5d9fb539a2a9a1275d0d3671591633e3af1cc63b39a2ea';
+import { advisoriesView, viewSwitch } from './viewer-dependency-advisories.js?v=823d812ba6c80b0bfba7ebb1210fe11de57cbda5cddb3465c87c23b319fb5c51';
+import { emptyDependencies, packagePanel, totalsPanel } from './viewer-dependency-aside.js?v=051f075d2eaf630b436f40c334b404b1af21e8a261893e03192cc68a8aaf72df';
+import { dependencyColumns } from './viewer-dependency-cells.js?v=716800d791a45a57c702f555261dc07edcac9735fbf3513de85b84f15d00b435';
+import { dependencyRows, ecosystemOf, filterRows, findRow, groupOptions, groupsLabel, packageRoute, recordsDirect, showOptions, unlabelled } from './viewer-dependency-rows.js?v=d4580ce53f81335d4d11d65ebf0900ad1043f6357dd9675ddf6523e523321e9d';
 import { collator, compareValues, count, element, link, quantity, scrollableTable } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { pageSize } from './viewer-inspection.js?v=7be4e79f12d6321536cba117a7232adfa03928a89f4b8603ccb323414ab45129';
 import { splitView } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { markSort, sortableTable, spokenList } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
+import { markSort, sortableTable, spokenList } from './viewer-table-cells.js?v=c6a978c1a2e2dc9f6cc3d941f9d34aa6bbbf1bbcf12ede96a8701a8d7ec9e305';
 /**
  * The reader's choices while the viewer stays open, from commit to commit: the sort, the columns and the groups.
  * They stay out of the URL and out of storage, as the Metrics page's columns do.

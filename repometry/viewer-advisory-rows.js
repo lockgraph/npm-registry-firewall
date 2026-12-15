@@ -1,7 +1,7 @@
 // The Dependencies page's Advisories view: one row per known advisory, joined to the packages it affects.
-import { advisoryLabel, directness } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
+import { advisoryLabel, directness } from './viewer-dependency-rows.js?v=d4580ce53f81335d4d11d65ebf0900ad1043f6357dd9675ddf6523e523321e9d';
 import { collator, compareValues, contains } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { levelOrder } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
+import { levelOrder } from './viewer-issue-group.js?v=25b6fdd15b01be32e615f0eeddfdfd905c82b48cd850e2c43abbb0ebfebd269c';
 /**
  * Whether the page offers its Advisories view: only where the advisories were checked at the commit and some package
  * links to a known one. Otherwise the switch is not drawn at all, since the view would have nothing to show.

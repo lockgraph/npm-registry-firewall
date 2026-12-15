@@ -1,6 +1,6 @@
 import { collator, compareValues, count, parentPath, percent, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { localValue } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
-import { duration, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { localValue } from './viewer-inspection.js?v=7be4e79f12d6321536cba117a7232adfa03928a89f4b8603ccb323414ab45129';
+import { duration, pluginSpec } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 /** How a file's or a folder's figures read: ratios as percentages, a dash for what was not measured. */
 export function coverageRatio(entry) {
     const coverage = entry.lineCoverage;

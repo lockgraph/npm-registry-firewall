@@ -1,4 +1,4 @@
-import { isPeriod, isTrendView } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
+import { isPeriod, isTrendView } from './viewer-trend-data.js?v=b84f3db056ddfcc046e97284d559a5eed75d2233f527922f13f82895bc54213c';
 export const pages = ['overview', 'metrics', 'dependencies', 'hotspots', 'trends', 'issues', 'diagnostics', 'settings'];
 /** The Overview's quality areas by their names in the URL, as the badges link to them. */
 export const areas = ['digest', 'maintainability', 'coverage', 'security', 'legal', 'dependencies'];

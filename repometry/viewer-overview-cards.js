@@ -1,8 +1,8 @@
 import { dependencyCounts } from './viewer-dependency-data.js?v=62d466287d93961097a4b7de7ee87c896a084e81a2d7c3c8a493cae398e29197';
 import { byId, count, element, link, percent, quantity, svgElement } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { codeSmellCategories, securityCategories } from './viewer-files.js?v=e41bf6e0e378cb21b61de5d127b9c3d786fca2ab767e6e428b54f06fd0bdc43b';
-import { coverageGrade, findingGrade, legalFindings, securityGrades, securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { href } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
+import { codeSmellCategories, securityCategories } from './viewer-files.js?v=c747f74bfcdbbf70ce006cb11e978369829b7a5da91cc988aca9cb264595afa0';
+import { coverageGrade, findingGrade, legalFindings, securityGrades, securityRisks } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { href } from './viewer-route.js?v=967f9569eeabf3625bf6855874c087c6a3c58e1984fcef995f34518f274d55f7';
 /** A detail that counts something leads to exactly what it counts, where the report has a page for it. */
 export function detailText(id, text, target) {
     if (target === undefined)
@@ -157,12 +157,12 @@ export function repositoryHome(web) {
     return /^https?:\/\/[^/]+\/./i.test(home) ? home : undefined;
 }
 /**
- * The Digest card's repository: a link beside the name and the forge's mark where the export names a forge page.
- * Without one (a local view, a private remote) the card keeps the plain mark and no link.
+ * The repo's forge page, where the export names one: an arrow after the repo's name in the header, and the forge's mark
+ * on the Digest card. Without one (a local view, a private remote) there is no arrow and the card keeps the plain mark.
  */
 export function renderRepository(sources) {
     const home = repositoryHome(sources?.web);
-    const anchor = byId('digest-link');
+    const anchor = byId('repo-link');
     anchor.hidden = home === undefined;
     if (home === undefined)
         return;

@@ -1,6 +1,6 @@
 import { element, link, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { coverageGrade, findingGrade, formatMetric, gradeScope } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { groups, trendValue, viewLabel, viewMetric } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
+import { coverageGrade, findingGrade, formatMetric, gradeScope } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { groups, trendValue, viewLabel, viewMetric } from './viewer-trend-data.js?v=b84f3db056ddfcc046e97284d559a5eed75d2233f527922f13f82895bc54213c';
 /** A reading in its grade's colour; a grade alone reads as itself. Nothing where there is no reading. */
 function gradeLabel(text, grade) {
     if (!text)

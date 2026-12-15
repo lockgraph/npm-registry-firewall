@@ -1,10 +1,10 @@
 import { dismissible } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
 import { count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { coverageRatio, coverageText, duplicationRatio, duplicationText, effortText } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { coverageRatio, coverageText, duplicationRatio, duplicationText, effortText } from './viewer-file-figures.js?v=ac51e95585d01ac12a70454eebba1a60772553b278482f4ad87fe9372f961ce2';
 import { sized } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
-import { coverageKinds, localValue, measured } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
+import { coverageKinds, localValue, measured } from './viewer-inspection.js?v=7be4e79f12d6321536cba117a7232adfa03928a89f4b8603ccb323414ab45129';
 import { firstSortAscending, format } from './viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e';
-import { labelOf, pluginMetrics, size } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { labelOf, pluginMetrics, size } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 /** A column of counts, shown with a dash where the file has none. */
 function counted(label, read, extra = {}) {
     return { label, value: entry => read(entry) ?? null, display: entry => count(read(entry)), present: entry => read(entry) != null, ...extra };

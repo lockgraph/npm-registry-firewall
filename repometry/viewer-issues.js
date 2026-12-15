@@ -1,11 +1,11 @@
 import { choices, multiChoice, pager, searchField, segmented } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
 import { basename, collator, contains, count, element, fact, facts, link, quantity, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { asidePanel, asideSection } from './viewer-file-aside.js?v=c15026e7947bb1a6653d672dbfa1924e1db028ff8fceb0f77b18b138693dff28';
-import { pageSize } from './viewer-inspection.js?v=2843756cda160d50b0ab8b1fb0b01fb89800f18deaddc7bf1864a4ffe091ec6f';
-import { effortOf, issueCategories, issueGroup, issueLevels, levelOrder } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
+import { asidePanel, asideSection } from './viewer-file-aside.js?v=f0191605fb96faec41815d4a9dc4e91ef2d417694d2f06a38336e5f2e636f9fc';
+import { pageSize } from './viewer-inspection.js?v=7be4e79f12d6321536cba117a7232adfa03928a89f4b8603ccb323414ab45129';
+import { effortOf, issueCategories, issueGroup, issueLevels, levelOrder } from './viewer-issue-group.js?v=25b6fdd15b01be32e615f0eeddfdfd905c82b48cd850e2c43abbb0ebfebd269c';
 import { splitView } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
 import { atPath, findingIndex } from './viewer-locations.js?v=4ec8e32abae63e505a22dc0fb190d7f0738ae1affd2f982cb18a7c737a5dcea2';
-import { duration, labelOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { duration, labelOf } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 const severities = ['critical', 'high', 'medium', 'low', 'unknown'];
 /** How often each value occurs: the tally a multiple choice offers. */
 function tally(values, labels) {

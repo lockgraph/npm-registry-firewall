@@ -1,10 +1,15 @@
-import { renderLineChart } from './viewer-chart.js?v=1675feeafd8ae63cff14541c258fb1d9de9834679ea7277a3dd1783f4774d857';
+import { renderLineChart } from './viewer-chart.js?v=f3e030727ac69aa7901e6dc58b5cd66001c578e13c30b204bca5fa51eb7035d6';
 import { element, store, stored } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { formatMetric, isPercent, labelOf } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { trendValue } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
-import { seriesPoints, tickUnit, trendLegend } from './viewer-trend-points.js?v=bb9ac817a173ee3be3430ecae7cf9f2f940a96cabb0e9672043622cc17476b96';
-/** The measure drawn beside a series as a grey line on its own scale: the time behind the ratio, the lines behind the share. */
+import { formatMetric, isPercent, labelOf } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { trendValue } from './viewer-trend-data.js?v=b84f3db056ddfcc046e97284d559a5eed75d2233f527922f13f82895bc54213c';
+import { seriesPoints, tickUnit, trendLegend } from './viewer-trend-points.js?v=9a295319f13d25b71b58651cfc5e57acb61aa87bfad44caacf0ce697f8943b40';
+/**
+ * The measure drawn beside a series as a grey line on its own scale: the time behind the ratio, the lines behind the
+ * share, the commits behind the code.
+ */
 export const companions = { debt: 'effort', coverage: 'uncovered-lines', 'code-lines': 'commits' };
+/** The measure drawn beside a series in a middle tone on the scale they share, counted in the same unit. */
+const sharedCompanions = { 'code-lines': 'all-lines' };
 const hiddenKey = 'repometry.hidden-series';
 let hiddenSeries;
 /** The lines switched off in the key, remembered for this viewer. */
@@ -71,52 +76,59 @@ function emptySeries(chart) {
     chart.replaceChildren(element('p', 'detail empty', 'No measurements for this series in the shown inspections.'));
 }
 /**
- * A series with its companion, as the Overview draws it: the series in ink on the left scale, the companion in grey on
- * the right, and a key whose entries switch each line on and off. The last line shown cannot be switched off; with one
- * left it takes the left scale. The choice is remembered for this viewer. Returns whether anything was drawn.
+ * A series with its companions, as the Overview draws it: the series in ink on the left scale, a companion of its unit
+ * in a middle tone on that scale, a companion in grey on its own scale at the right, and a key whose entries switch
+ * each line on and off. The last line shown cannot be switched off; the first line shown takes the left scale. The
+ * choice is remembered for this viewer. Returns whether anything was drawn.
  */
 export function renderSeries(view, options) {
     const { chart, key, note, data, shown, metric, selected, link } = view;
-    const pair = companions[metric];
-    const second = pair ? shown.map(report => trendValue(data, report, pair)) : [];
-    // A companion earns its line only once it can draw one, that is, from two measurements on.
-    const paired = pair !== undefined && second.filter(item => item !== null).length >= 2;
+    const lines = [{ series: metric, kind: 'main', values: [] }];
+    for (const [series, kind] of [[sharedCompanions[metric], 'shared'], [companions[metric], 'second']]) {
+        const values = series ? shown.map(report => trendValue(data, report, series)) : [];
+        // A companion earns its line only once it can draw one, that is, from two measurements on.
+        if (values.filter(item => item !== null).length >= 2)
+            lines.push({ series: series, kind, values });
+    }
     const main = seriesPoints(data, shown, metric, selected, link);
-    const hasData = main.some(entry => entry.value !== null) || (paired && second.some(item => item !== null));
+    const hasData = main.some(entry => entry.value !== null) || lines.length > 1;
     const changes = main.some(entry => entry.boundary);
     function draw() {
-        const lines = profileLines();
-        const showMain = !paired || !hidden().has(metric);
-        const showSecond = paired && !hidden().has(pair);
-        const both = showMain && showSecond;
-        const lead = showMain ? metric : pair;
-        const base = showMain ? main : seriesPoints(data, shown, pair, selected, link);
-        const points = both ? withCompanion(base, second, pair) : base;
-        chart.classList.toggle('chart-companion-only', !showMain);
+        const profile = profileLines();
+        const on = lines.filter(line => !hidden().has(line.series));
+        const visible = on.length ? on : lines.slice(0, 1);
+        const [lead, ...beside] = visible;
+        const base = lead.kind === 'main' ? main : seriesPoints(data, shown, lead.series, selected, link);
+        const points = beside.reduceRight((tipped, line) => withCompanion(tipped, line.values, line.series), base);
+        const shared = beside.find(line => line.kind === 'shared');
+        const own = beside.find(line => line.kind === 'second');
+        chart.classList.toggle('chart-companion-only', lead.kind === 'second');
+        chart.classList.toggle('chart-shared-only', lead.kind === 'shared');
         if (points.some(entry => entry.value !== null)) {
-            renderLineChart(chart, points, { format: number => formatMetric(number, lead), ratio: isPercent(lead), compact: options.compact,
-                height: options.height, tickUnit: tickUnit(points.map(entry => entry.value), lead), labelCurrent: options.labelCurrent ?? true, boundaries: lines,
-                secondary: both ? { values: second, format: number => formatMetric(number, pair), tickUnit: tickUnit(second, pair) } : undefined });
+            renderLineChart(chart, points, { format: number => formatMetric(number, lead.series), ratio: isPercent(lead.series), compact: options.compact,
+                height: options.height, tickUnit: tickUnit(points.map(entry => entry.value), lead.series), labelCurrent: options.labelCurrent ?? true,
+                boundaries: profile, shared: shared?.values,
+                secondary: own && { values: own.values, format: number => formatMetric(number, own.series), tickUnit: tickUnit(own.values, own.series) } });
         }
         else
             emptySeries(chart);
         if (note) {
-            const text = trendLegend(main, lines);
+            const text = trendLegend(main, profile);
             note.textContent = text;
             note.hidden = text === '';
         }
-        key.hidden = !paired && !changes;
-        const items = paired ? [[metric, 'main', showMain], [pair, 'second', showSecond]].map(([series, kind, on]) => keyItem(series, kind, on, !both, () => {
-            if (on)
-                hidden().add(series);
+        key.hidden = lines.length < 2 && !changes;
+        const items = lines.length < 2 ? [] : lines.map(line => keyItem(line.series, line.kind, visible.includes(line), visible.length < 2, () => {
+            if (visible.includes(line))
+                hidden().add(line.series);
             else
-                hidden().delete(series);
+                hidden().delete(line.series);
             remember();
             draw();
-            key.querySelector(`.trend-key-${kind}`)?.focus();
-        })) : [];
+            key.querySelector(`.trend-key-${line.kind}`)?.focus();
+        }));
         if (changes)
-            items.push(profileSwitch(lines, draw));
+            items.push(profileSwitch(profile, draw));
         key.replaceChildren(...items);
     }
     if (hasData)

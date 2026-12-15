@@ -1,10 +1,10 @@
 import { collator, count, element, inside, parentPath, svgElement } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { coverageText, duplicationText, fileHref, hotspotScore } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
-import { band, bandLimits, levelLegend, meaningOf, palette, relativePeaks, scoreLabel, spreadLevels, sunburstLegend } from './viewer-map-scale.js?v=18ac17e12262a457ccb56c3e178e1c24f3a135ea59f148205c9ec7e43cc20d4f';
+import { coverageText, duplicationText, fileHref, hotspotScore } from './viewer-file-figures.js?v=ac51e95585d01ac12a70454eebba1a60772553b278482f4ad87fe9372f961ce2';
+import { band, bandLimits, levelLegend, meaningOf, palette, relativePeaks, scoreLabel, spreadLevels, sunburstLegend } from './viewer-map-scale.js?v=3682a8ba9cf60c391377a22676fc8abd9c10492abed026a64aaba906483866d5';
 import { fullCircle, mapShape, readout, shapeSwitch, startAngle } from './viewer-map-shape.js?v=d1349bba99b4861596f5609fd5da863bdadf17b473fba329cde439efc74914f5';
-import { securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { securityRisks } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 import { centerLabel, drawRings } from './viewer-sunburst.js?v=0c138b469b1cfee0eb7587bde2c0b16f298b40afbae3a03b1bca22075151afaa';
-import { unreadFolders } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
+import { unreadFolders } from './viewer-totals.js?v=991cd597204b9eddf5c047008c0bd0ed74e5c3194ce98d73f1a0fe2180512a6e';
 import { drawTiles } from './viewer-treemap.js?v=3f73938a572dc2d46b3fca614c72ed56ecc29da152c7327988bf92e7c6d01744';
 /** The files and folders under the map's folder, by parent, sized by code lines where the folder has them. */
 function mapTree(metrics, directory, metric, useCodeLines, levels) {

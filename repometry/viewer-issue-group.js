@@ -1,9 +1,9 @@
 import { withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
 import { copyIcon, copyOnClick } from './viewer-copy.js?v=92f370a13601c2a3c05d3b9dee3986b7f8403dd3c3a91a4bfc690290812dcbdc';
 import { element, externalLink, link, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { fileHref } from './viewer-file-figures.js?v=d3644aff73e5844e5d5e1c2830ea220f267fcb4ebff6144508972ac7e9da9a66';
+import { fileHref } from './viewer-file-figures.js?v=ac51e95585d01ac12a70454eebba1a60772553b278482f4ad87fe9372f961ce2';
 import { allLocations, formatLocation } from './viewer-locations.js?v=4ec8e32abae63e505a22dc0fb190d7f0738ae1affd2f982cb18a7c737a5dcea2';
-import { duration } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { duration } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 import { lineSnippet, renderExcerpt } from './viewer-source-view.js?v=d14c330ba6f4107fd21b8628b917b3705577c1c93a67806a990525f9b734e911';
 import { highlighter } from './viewer-highlight.js?v=e05a263cd351caf1d199e900b3a4479f5fbf107cae3fc4ba70fa33765e475899';
 export const issueCategories = {

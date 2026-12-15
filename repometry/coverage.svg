@@ -15,8 +15,14 @@
     <rect x="64" width="36" height="20" fill="#5ec269"/>
     <rect x="64" width="36" height="20" fill="url(#coverage-value)"/>
   </g>
-  <g aria-hidden="true" fill="#fff" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">
+  <g aria-hidden="true" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="11">
+    <g fill="#010101" fill-opacity=".22">
+    <text x="7" y="15" font-weight="400" textLength="50" lengthAdjust="spacingAndGlyphs">coverage</text>
+    <text x="71" y="15" font-weight="700" textLength="22" lengthAdjust="spacingAndGlyphs">95%</text>
+    </g>
+    <g fill="#fff">
     <text x="7" y="14" font-weight="400" textLength="50" lengthAdjust="spacingAndGlyphs">coverage</text>
     <text x="71" y="14" font-weight="700" textLength="22" lengthAdjust="spacingAndGlyphs">95%</text>
+    </g>
   </g>
 </svg>

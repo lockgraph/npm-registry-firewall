@@ -1,7 +1,7 @@
 import { element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { bandLabels as pluginBandLabels, bandOf, bandScale } from './viewer-metric-format.js?v=dcbe32262f1433d733b28cc908ce6b99b5ec59a5cb7d6222108e793d9f8da35e';
-import { labelOf, pluginSpec } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { ancestors } from './viewer-totals.js?v=5607b7587b8db81a301817b6b647763a8cd1e5c03bbb12a0ef42d261d457e5c5';
+import { labelOf, pluginSpec } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { ancestors } from './viewer-totals.js?v=991cd597204b9eddf5c047008c0bd0ed74e5c3194ce98d73f1a0fe2180512a6e';
 const bandMeaning = {
     complexity: 'Color shows the most complex function.',
     cognitive: 'Color shows cognitive complexity relative to the highest file, or folder at the same depth.',

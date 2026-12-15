@@ -1,4 +1,4 @@
-import { isMetric, labelOf, metricLabels, metricValue, pluginMetrics } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { isMetric, labelOf, metricLabels, metricValue, pluginMetrics } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 /** The views the viewer draws by hand rather than from one metric's values. */
 const ownViews = new Set(['debt-changes', 'license-kinds']);
 const ownLabels = {

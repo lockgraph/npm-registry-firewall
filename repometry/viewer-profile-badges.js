@@ -1,7 +1,7 @@
 import { copyIcon, copyOnClick } from './viewer-copy.js?v=92f370a13601c2a3c05d3b9dee3986b7f8403dd3c3a91a4bfc690290812dcbdc';
 import { count, element } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { asidePanel } from './viewer-file-aside.js?v=c15026e7947bb1a6653d672dbfa1924e1db028ff8fceb0f77b18b138693dff28';
-import { coverageGrade, findingGrade, securityGrades, securityRisks } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
+import { asidePanel } from './viewer-file-aside.js?v=f0191605fb96faec41815d4a9dc4e91ef2d417694d2f06a38336e5f2e636f9fc';
+import { coverageGrade, findingGrade, securityGrades, securityRisks } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
 /** The badge picked last, kept while the viewer stays open, out of the URL and out of storage. */
 let picked = 'repometry';
 const findingSteps = securityGrades.map((grade, index) => [grade, securityRisks[index]]);

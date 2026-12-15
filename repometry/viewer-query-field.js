@@ -1,5 +1,5 @@
 import { element, swatch } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { clauseLabel, clauseText, parseWord, sameClause } from './viewer-filter.js?v=a163f40b40bc7cd4005578b3946baee5b1f150dc838fdff75f2cf689786ee3b6';
+import { clauseLabel, clauseText, parseWord, sameClause } from './viewer-filter.js?v=bb8e924bfc0a221173ad7c4ea86838ba6922697d1dcaf5d9f599b8d1ac5606cf';
 import { languageColor } from './viewer-languages.js?v=322e9b37114beb782ab550774d2206d3e34448faabce918c8c19d9b22cb27551';
 /** A chip: what it selects, in words, and a button that takes it away. */
 function chip(clause, remove) {

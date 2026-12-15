@@ -20,11 +20,10 @@ function secondScale(secondary) {
     };
     return scale;
 }
-function drawSecondary(svg, layout, secondary, high, x) {
-    const y = (value) => layout.top + layout.plotHeight - value / high * layout.plotHeight;
-    for (const segment of segments(secondary.values)) {
-        const path = svgNode('path', 'tc-line tc-line-secondary');
-        path.setAttribute('d', stepPath(segment, index => secondary.values[index], x, y));
+function drawCompanion(svg, values, kind, x, y) {
+    for (const segment of segments(values)) {
+        const path = svgNode('path', `tc-line tc-line-${kind}`);
+        path.setAttribute('d', stepPath(segment, index => values[index], x, y));
         svg.append(path);
     }
 }
@@ -68,16 +67,18 @@ function drawMarks(svg, layout, points, { format, labelCurrent, y }) {
         svg.append(link);
     }
 }
-export function lineChart(svg, layout, points, { format, ratio, compact, tickUnit = 1, labelCurrent = true, secondary, boundaries = false }) {
+export function lineChart(svg, layout, points, { format, ratio, compact, tickUnit = 1, labelCurrent = true, secondary, shared = [], boundaries = false }) {
     const second = secondary && secondScale(secondary);
-    const y = yAxis(svg, layout, { values: measuredValues(points.map(point => point.value)), ratio, count: compact ? 3 : 4, format, tickUnit,
-        zero: false, rightLabels: second?.labels });
+    const y = yAxis(svg, layout, { values: measuredValues([...points.map(point => point.value), ...shared]), ratio, count: compact ? 3 : 4,
+        format, tickUnit, zero: false, rightLabels: second?.labels });
     placeX(svg, layout, points);
     const x = (index) => layout.xs[index];
     if (boundaries)
         markBoundaries(svg, layout, points);
-    if (secondary && second.high > 0)
-        drawSecondary(svg, layout, secondary, second.high, x);
+    if (secondary && second.high > 0) {
+        drawCompanion(svg, secondary.values, 'secondary', x, value => layout.top + layout.plotHeight - value / second.high * layout.plotHeight);
+    }
+    drawCompanion(svg, shared, 'shared', x, y);
     for (const segment of segments(points.map(point => point.value))) {
         const path = svgNode('path', 'tc-line');
         path.setAttribute('d', stepPath(segment, index => points[index].value, x, y));

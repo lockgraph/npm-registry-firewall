@@ -1,12 +1,12 @@
 // The Dependencies page's side panel: totals over the packages in view, or the details of the package chosen.
 import { advisoryLink, withAdvisoryLinks } from './viewer-advisory-links.js?v=c7fb125a0bc590d20eede65f44ce93e81bdcc80ef1d1e27a9273845c1d81989a';
-import { checksumValue, groupsValue, kindNames, levelState, licenseValue, notRecorded, quiet, sourceValue } from './viewer-dependency-cells.js?v=ddc103396e81b67d64c54a0c85b84a6599be2bf0daa6fa4b7b42053351700852';
+import { checksumValue, groupsValue, kindNames, levelState, licenseValue, notRecorded, quiet, sourceValue } from './viewer-dependency-cells.js?v=716800d791a45a57c702f555261dc07edcac9735fbf3513de85b84f15d00b435';
 import { count, element, externalLink, fact, facts, link, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { asidePanel, asideSection } from './viewer-file-aside.js?v=c15026e7947bb1a6653d672dbfa1924e1db028ff8fceb0f77b18b138693dff28';
-import { advisoryLabel, advisoryNote, dependencyTotals, directness, recordsDirect, recordsFact } from './viewer-dependency-rows.js?v=fec8a6a445fe0a6c33c3b332b6b12db664139e88b2c51ee7b4a171cbb6d955d2';
-import { advisoryTotals } from './viewer-advisory-rows.js?v=8218d7da7ae230c342d6926aedf72c8400f9e1f6f2a665b9bc1b56101f141482';
-import { issueLevels } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
-import { spokenList } from './viewer-table-cells.js?v=5dd49f39bb0a719e19f84235095c3a865e220f9e6fffe5c5bf488f16f42a8c1b';
+import { asidePanel, asideSection } from './viewer-file-aside.js?v=f0191605fb96faec41815d4a9dc4e91ef2d417694d2f06a38336e5f2e636f9fc';
+import { advisoryLabel, advisoryNote, dependencyTotals, directness, recordsDirect, recordsFact } from './viewer-dependency-rows.js?v=d4580ce53f81335d4d11d65ebf0900ad1043f6357dd9675ddf6523e523321e9d';
+import { advisoryTotals } from './viewer-advisory-rows.js?v=c7ab1e0405a3c4785c5d9fb539a2a9a1275d0d3671591633e3af1cc63b39a2ea';
+import { issueLevels } from './viewer-issue-group.js?v=25b6fdd15b01be32e615f0eeddfdfd905c82b48cd850e2c43abbb0ebfebd269c';
+import { spokenList } from './viewer-table-cells.js?v=c6a978c1a2e2dc9f6cc3d941f9d34aa6bbbf1bbcf12ede96a8701a8d7ec9e305';
 const licenseSourceLabels = {
     'go-module-cache': 'Identified from the license text in the local Go module cache',
     'package-store-declaration': 'Declared by the locally installed package',

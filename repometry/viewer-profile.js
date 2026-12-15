@@ -1,8 +1,8 @@
 import { count, element, quantity } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
 import { splitter } from './viewer-layout.js?v=a52ee0f5e96a8b61d0286adf5484fb11b782fba4a03136eec43d2f83b0f6948c';
-import { duration } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { badges } from './viewer-profile-badges.js?v=fe9fb811f5ac1af219babe9d6f4bd33be836f17b6f23996738145d9316f6e0b8';
-import { pagedTable } from './viewer-profile-table.js?v=b041aa128ec17481b951060551b45c292b5d615375616944e98c12d29165fbfc';
+import { duration } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { badges } from './viewer-profile-badges.js?v=509733d6b0c836f1f4b9493f62e0406c1d116307e2d0c9ab67fcfdac273a83c7';
+import { pagedTable } from './viewer-profile-table.js?v=65443e7beae52c4add1d6d3de596f48b6b710b7cad9544e9da0d776cb716761c';
 /** What each structural rule measures, and in what unit its limit and its cost are counted. */
 const ruleNames = {
     'function-complexity': ['Cognitive complexity of a function', 'point'],

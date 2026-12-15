@@ -1,8 +1,8 @@
 import { byId, element, link, parentPath } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { difference, formatMetric, labelOf, metricValue } from './viewer-metrics.js?v=e7dbaae2eaa7ce59958e4dcba693fe41983dea280180afb8086aab4cebe86997';
-import { legalLink, securityLink, smellsLink, uncoveredLink } from './viewer-overview-cards.js?v=cccd8c0ec4a279e5112fe456e4c980dc01448d3abf689eba2782edffb0fca424';
-import { href } from './viewer-route.js?v=97de786f91d395f5146df62494dc1bb71796bc814da4065e4fb9c1b938f7c9eb';
-import { commitTime } from './viewer-trend-data.js?v=bbcc8cfd5821132a85b6546727033dc3182acfd455fd4aba403aec1ba1b03325';
+import { difference, formatMetric, labelOf, metricValue } from './viewer-metrics.js?v=419464a44224c972449c2a7f826a0f5718dbec82425b8b7f0453978fb94ea77c';
+import { legalLink, securityLink, smellsLink, uncoveredLink } from './viewer-overview-cards.js?v=59b96852c9b85a51d05d88dca4b7e1e1f9838baf525f9d529b4690c6ec21121b';
+import { href } from './viewer-route.js?v=967f9569eeabf3625bf6855874c087c6a3c58e1984fcef995f34518f274d55f7';
+import { commitTime } from './viewer-trend-data.js?v=b84f3db056ddfcc046e97284d559a5eed75d2233f527922f13f82895bc54213c';
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 /**
  * Each quality area brings its own figures under the chart, and a second series drawn in grey behind the first:
@@ -16,7 +16,7 @@ const areas = {
     complexity: ['complexity', 'functions', 'cognitive', 'code-lines'],
     dependencies: ['dependencies', 'direct-dependencies', 'dependencies-with-findings'],
     // The Digest: the repository's size and history.
-    'code-lines': ['code-lines', 'commits', 'contributors'],
+    'code-lines': ['code-lines', 'all-lines', 'commits', 'contributors'],
 };
 const emptyAreas = {
     coverage: 'No coverage report for this commit.',
@@ -26,8 +26,11 @@ const emptyAreas = {
 };
 /** Figures a lockfile may not record, such as which packages are direct: a missing value reads so, never as zero. */
 const unrecorded = new Set(['direct-dependencies']);
-/** The history's counts, which only a report built from a full Git history carries. */
-const fromGit = new Set(['commits', 'contributors']);
+/**
+ * Counts only some inspections carry: commits and contributors, read from Git from one Repometry version on and not in a
+ * shallow clone, and all lines, summed from a file inventory that early inspections lack.
+ */
+const partlyRecorded = new Set(['commits', 'contributors', 'all-lines']);
 /** The figures that count findings lead to them; uncovered lines lead to the files that hold them. */
 const findingLinks = {
     effort: smellsLink,
@@ -69,9 +72,8 @@ function sinceWhen(previous) {
 function leadFigures(reports, selected, previous, area, history) {
     const read = (report, metric) => metricValue(report, metric, history.quality[report.sha], history.context?.[report.sha]);
     const comparable = previous !== undefined && history.context?.[selected.sha]?.boundary !== 'changed';
-    // A figure no inspection in the history measured is left out rather than shown as a dash: commits and contributors
-    // are read from Git, recorded from this Repometry version on and not in a shallow clone.
-    const recorded = (metric) => !fromGit.has(metric) || reports.some(report => read(report, metric) !== null);
+    // A figure no inspection in the history measured is left out rather than shown as a dash.
+    const recorded = (metric) => !partlyRecorded.has(metric) || reports.some(report => read(report, metric) !== null);
     return (areas[area] ?? areas.debt).filter(recorded).map(metric => {
         const value = read(selected, metric);
         const prior = comparable ? read(previous, metric) : null;

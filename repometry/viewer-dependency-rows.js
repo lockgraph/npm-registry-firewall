@@ -1,6 +1,6 @@
 import { chosenLabel } from './viewer-controls.js?v=058a7be7e7b5b397b8cca467b6767fde54971da4e7a3cbc8d2cc7c04932b7042';
 import { collator, contains, quantity, tallied } from './viewer-dom.js?v=4487a6d427fff1e109e831781aac5d7e19dcd25b76db10d6c00dcdd6ea8858bd';
-import { levelOrder } from './viewer-issue-group.js?v=6f29f203c24f3cbd297ccf6fd0cdfff1bac57fa3e1b80133b430703799226235';
+import { levelOrder } from './viewer-issue-group.js?v=25b6fdd15b01be32e615f0eeddfdfd905c82b48cd850e2c43abbb0ebfebd269c';
 /** What the Groups filter calls a package its package manager gave no label. */
 export const unlabelled = 'no label';
 /** The input's ecosystem: inputs name it themselves, older assets only inside the lockfile's graph. */
