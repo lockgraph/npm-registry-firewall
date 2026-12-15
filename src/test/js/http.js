@@ -30,9 +30,11 @@ const test = testFactory('http', import.meta, async () => {
     if (req.url === '/-/large') return res.end(chunk)
     if (req.url === '/-/small') return res.end('small')
     if (req.url === '/broken') return res.writeHead(200, {'content-encoding': 'gzip'}).end('bad gzip')
-    if (req.url === '/loop') return res.writeHead(302, {location: '/loop'}).end('moved')
     if (req.url === '/missing') return res.writeHead(404).end('not found')
-    if (req.url === '/redirect') return res.writeHead(302, {location: base + '/ok'}).end('moved')
+    if (req.url === '/loop' || req.url === '/redirect') {
+      const location = req.url === '/loop' ? '/loop' : base + '/ok'
+      return res.writeHead(302, {location}).end('moved')
+    }
     res.end('ok')
   })
   server.listen(0, '127.0.0.1')

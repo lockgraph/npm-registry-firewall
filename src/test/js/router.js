@@ -58,3 +58,21 @@ test('resets parameters and delivers a late error once after next()', async () =
   for (const name of ['a', 'b']) await router({method: 'GET', url: '/registry/' + name}, {})
   assert.deepEqual(calls, ['a', {}, 'late', 'b', {}, 'late'])
 })
+
+test('keeps parameters local to each match and skips disabled paths', async () => {
+  const calls = []
+  const router = createRouter([
+    ['ALL', false, () => assert.fail('disabled route')],
+    ['ALL', '/pkg', (req, res, next) => {
+      calls.push(req.routeParams)
+      req.routeParams.id = req.id
+      next()
+    }],
+    ['GET', /^\/pkg$/, req => calls.push(req.routeParams)],
+    req => calls.push(req.routeParams)
+  ])
+  for (const id of [1, 2]) await router({method: 'GET', url: '/pkg', id}, {})
+  await router({method: 'GET', url: '/pkg2'}, {})
+  assert.deepEqual(calls, [{id: 1}, {}, {id: 2}, {}, {}])
+  assert.equal(new Set(calls).size, calls.length)
+})

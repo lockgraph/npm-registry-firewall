@@ -5,7 +5,7 @@ const compile = item => {
   if (typeof method === 'function') return compile(['*', true, method])
   if (typeof path === 'function') return compile([method, true, path])
   const [pattern, keys] = asArray(path)
-  return {method: method === 'ALL' ? '*' : method, pattern, keys, fn: handler, error: handler.length === 5}
+  return {method: method === 'ALL' ? '*' : method, match: matcher(pattern, keys), fn: handler, error: handler.length === 5}
 }
 
 const prefix = (url, path) => url === path || url.startsWith(path) && url[path.length] === '/'
@@ -14,9 +14,15 @@ const fallback = err => {
   if (err) throw err
 }
 
-const matchPath = ({pattern, keys}, url) => {
-  if (typeof pattern === 'string') return prefix(url, pattern) ? {} : null
-  if (!(pattern instanceof RegExp)) return pattern ? {} : null
+const any = () => ({})
+const miss = () => null
+const matcher = (pattern, keys) => {
+  if (typeof pattern === 'string') return url => prefix(url, pattern) ? {} : null
+  if (!(pattern instanceof RegExp)) return pattern ? any : miss
+  return url => capture(pattern, keys, url)
+}
+
+const capture = (pattern, keys, url) => {
   if (pattern.global || pattern.sticky) pattern.lastIndex = 0
   const match = pattern.exec(url)
   if (!match) return null
@@ -58,7 +64,7 @@ export const createRouter = (routes, base = '/', onMiss) => {
         const route = table[i++]
         if (route.error !== !!err) continue
         if (route.method !== '*' && route.method !== method) continue
-        const params = matchPath(route, url)
+        const params = route.match(url)
         if (!params) continue
         req.routeParams = params
         const {fn} = route

@@ -86,7 +86,7 @@ jobs:
   repometry:
     name: Repometry
     env:
-      REPOMETRY: repometry@0.18.6
+      REPOMETRY: repometry@0.18.8
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest

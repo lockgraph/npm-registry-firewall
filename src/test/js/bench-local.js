@@ -4,6 +4,7 @@ import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
+import {getHeapStatistics} from 'node:v8'
 import {performance} from 'node:perf_hooks'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {gzipSync, gunzipSync} from 'node:zlib'
@@ -42,7 +43,8 @@ assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names w
 assert(!ranges || ruleCount > 1, 'Use --ranges with --rules=2 or more')
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
-const cold = names > 0 || ranges || mirrors || latest || diverse || process.argv.includes('--cold')
+const rotating = names > 0 || ranges || mirrors || latest || diverse
+const cold = rotating || process.argv.includes('--cold')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
@@ -55,16 +57,11 @@ const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
 const mib = bytes => +(bytes / 1048576).toFixed(1)
 const snapshot = () => {
-  const {rss, heapUsed, external, arrayBuffers} = process.memoryUsage()
-  return {rssMB: mib(rss), heapMB: mib(heapUsed), externalMB: mib(external), buffersMB: mib(arrayBuffers)}
+  const {rss, heapUsed, heapTotal, external, arrayBuffers} = process.memoryUsage()
+  return {rssMB: mib(rss), heapMB: mib(heapUsed), heapTotalMB: mib(heapTotal), externalMB: mib(external), buffersMB: mib(arrayBuffers)}
 }
 
-// Fork a fresh proxy per case. Only the proxy contributes to CPU and memory figures.
-async function serve(root, registry, mode, dir) {
-  const entry = process.argv.includes('--core') ? 'core.js' : 'index.js'
-  const {createApp} = await import(pathToFileURL(resolve(root, 'src/main/js', entry)))
-  const cache = {ttl: 1, dir: dir || undefined, limit: 64 * 1024 * 1024}
-  if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
+function makeRules() {
   const version = latest ? length + (diverse ? '.x' : '.0.0') : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
@@ -74,15 +71,28 @@ async function serve(root, registry, mode, dir) {
     ? {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
     : {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'})
   rules.push(rule)
+  return rules
+}
+
+function proxyConfig(registry, mode, dir) {
+  const cache = {ttl: 1, dir: dir || undefined, limit: 64 * 1024 * 1024}
+  if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
   const config = option('config')
-  const route = {registry, rules, token: routeToken ? 'benchmark' : undefined}
+  const route = {registry, rules: makeRules(), token: routeToken ? 'benchmark' : undefined}
   const pair = [registry, registry + '/mirror']
-  const app = createApp({
+  return {
     packumentEncoding: identity ? 'identity' : 'gzip',
     performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
     server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: mirrors ? {'/r': {...route, registry: pair}, '/s': {...route, registry: pair.slice().reverse()}} : {'/r': route}
-  })
+  }
+}
+
+// Fork a fresh proxy per case. Only the proxy contributes to CPU and memory figures.
+async function serve(root, registry, mode, dir) {
+  const entry = process.argv.includes('--core') ? 'core.js' : 'index.js'
+  const {createApp} = await import(pathToFileURL(resolve(root, 'src/main/js', entry)))
+  const app = createApp(proxyConfig(registry, mode, dir))
   await app.start()
   process.send(app.server.address().port)
   await once(process, 'message')
@@ -90,12 +100,14 @@ async function serve(root, registry, mode, dir) {
   for (let round = 1; round <= rounds; round++) {
     const samples = memory ? [] : undefined
     const timer = memory && setInterval(() => samples.push(snapshot()), 500)
+    const allocated = getHeapStatistics().total_allocated_bytes
     const start = process.cpuUsage()
     process.send('ready')
     await once(process, 'message')
     const {user, system} = process.cpuUsage(start)
     if (timer) clearInterval(timer)
-    const peak = process.resourceUsage().maxRSS
+    const allocatedBytes = allocated === undefined ? undefined : getHeapStatistics().total_allocated_bytes - allocated
+    const busy = snapshot()
     const last = round === rounds
     if (last) await app.stop()
     global.gc()
@@ -103,13 +115,16 @@ async function serve(root, registry, mode, dir) {
       await new Promise(resolve => setTimeout(resolve, idleMs))
       global.gc()
     }
-    process.send({round, idleMs, stopped: last, cpu: user + system, peakMB: mib(peak * 1024), ...snapshot(), performance: app.config.performance, samples})
+    const after = snapshot()
+    const peakMB = mib(process.resourceUsage().maxRSS * 1024)
+    process.send({round, idleMs, stopped: last, busy, allocatedBytes, cpu: user + system,
+      peakMB, ...after, performance: app.config.performance, samples})
     if (!last) await once(process, 'message')
   }
   process.disconnect()
 }
 
-async function measure(root, registry, path, count, check, gzip = false, post) {
+async function measure({root, registry}, path, count, check, {gzip = false, post} = {}) {
   count = number('requests', count)
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
   const mode = process.argv.includes('--hybrid-cache') ? 'hybrid' : process.argv.includes('--file-cache') ? 'file' : 'memory'
@@ -117,11 +132,10 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
   const args = [root, registry, mode, dir || '', ...process.argv.slice(2).filter(arg => arg.startsWith('--'))]
   const child = fork(fileURLToPath(import.meta.url), args, {execArgv: ['--expose-gc']})
   const exited = once(child, 'exit').then(([code]) => { throw Error(`Proxy exited early (${code})`) })
-  const receive = () => Promise.race([once(child, 'message'), exited])
   const agent = new http.Agent({keepAlive: true, maxSockets: concurrency})
   const redirect = path.endsWith('.tgz')
-  try {
-    const [port] = await receive()
+  const run = async () => {
+    const [port] = await once(child, 'message')
     let index = 0, responseBytes = 0
     const next = i => mirrors ? (i % 2 ? '/s/' : '/r/') + pkgName(Math.floor(i / 2)) : '/r/' + pkgName(i)
     const get = collect => new Promise((resolve, reject) => {
@@ -148,39 +162,43 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
     })
     const body = await get(true)
     check(gzip ? gunzipSync(body) : body)
+    const times = new Float64Array(count)
     const load = async n => {
-      let i = 0
-      const times = []
+      let i = 0, completed = 0
       await Promise.all(Array.from({length: concurrency}, async () => {
         while (i++ < n) {
           const t = performance.now()
           const size = await get(false)
           if (!gzip || !cold) assert.equal(size, body.length)
           responseBytes += size
-          times.push(performance.now() - t)
+          times[completed++] = performance.now() - t
         }
       }))
-      return times
     }
     await load(count / 4)
     for (let round = 1; round <= rounds; round++) {
       child.send('start')
-      await receive()
+      await once(child, 'message')
       if (batches) batches.auditRequests = batches.maxBatchSize = 0
       registryReads = registryBytes = responseBytes = 0
       const start = performance.now()
-      const times = await load(count)
+      await load(count)
       if (batches) assert.ok(batches.auditRequests, 'No audit requests reached the registry')
       const rps = Math.round(count * 1000 / (performance.now() - start))
       child.send('stop')
-      const [{cpu, ...usage}] = await receive()
-      times.sort((a, b) => a - b)
+      const [{cpu, allocatedBytes, ...usage}] = await once(child, 'message')
+      const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
+      times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
-        cpuUs: +(cpu / count).toFixed(1), ...batches, ...usage}))
+        cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
     }
+  }
+  try {
+    // One exit waiter per proxy. Racing each message retains callbacks until exit.
+    await Promise.race([run(), exited])
   } finally {
     agent.destroy()
     if (child.connected) child.kill()
@@ -188,40 +206,38 @@ async function measure(root, registry, path, count, check, gzip = false, post) {
   }
 }
 
-async function benchmark(root = '.') {
-  const payload = Buffer.alloc(number('payload', 512 * 1024), 97)
+const advisory = [{severity: 'critical', vulnerable_versions: '>=2'}]
+const advisories = !process.send && audit && !batches && gzipSync(JSON.stringify({pkg: advisory}))
+
+async function replyAudit(req, res) {
+  let body = advisories
+  if (batches) {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
+    batches.auditRequests++
+    batches.maxBatchSize = Math.max(batches.maxBatchSize, names.length)
+    const data = Object.fromEntries(names.map(name => [name, advisory]))
+    body = gzipSync(JSON.stringify(data))
+  } else req.resume()
+  res.writeHead(200, {'content-encoding': 'gzip'}).end(body)
+}
+
+function packageBody(registry, name, keys, dates, padding) {
+  const versions = {}, time = {}
+  for (const [j, version] of keys.entries()) {
+    if (latest) time[version] = dates[j]
+    versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
+    if (padding) versions[version].description = padding
+  }
+  if (prefetch && !cold && name === 'pkg') {
+    versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))
+  }
+  return JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})
+}
+
+function fixtures(registry, metadata, delayed) {
   const padding = 'a'.repeat(bytes)
-  const entries = [{severity: 'critical', vulnerable_versions: '>=2'}]
-  const advisories = gzipSync(JSON.stringify({pkg: entries}))
-  const delayed = new Set()
-  const server = http.createServer(async (req, res) => {
-    if (audit && req.url === '/-/npm/v1/security/advisories/bulk') {
-      if (batches) {
-        const chunks = []
-        for await (const chunk of req) chunks.push(chunk)
-        const names = Object.keys(JSON.parse(gunzipSync(Buffer.concat(chunks))))
-        batches.auditRequests++
-        batches.maxBatchSize = Math.max(batches.maxBatchSize, names.length)
-        const data = Object.fromEntries(names.map(name => [name, entries]))
-        return res.writeHead(200, {'content-encoding': 'gzip'}).end(gzipSync(JSON.stringify(data)))
-      }
-      req.resume()
-      return res.writeHead(200, {'content-encoding': 'gzip'}).end(advisories)
-    }
-    const pkg = metadata.get(mirrors ? req.url.replace(/^\/mirror\//, '/') : req.url)
-    if (pkg) {
-      registryReads++
-      registryBytes += pkg.length
-      if (delayed.has(req.url)) await new Promise(resolve => setTimeout(resolve, slowMs))
-      if (!identity) res.setHeader('content-encoding', 'gzip')
-      return res.end(pkg)
-    }
-    res.end(req.url === '/-/large' ? payload : 'ok')
-  })
-  server.listen(0, host)
-  await once(server, 'listening')
-  const registry = `http://${host}:${server.address().port}`
-  const metadata = new Map()
   const releasesFor = index => {
     // Keep responses equally sized even when every package has distinct versions.
     const minor = diverse ? 10 ** String(packages).length + index : 0
@@ -236,55 +252,74 @@ async function benchmark(root = '.') {
   })
   for (let i = -1; i < packages; i++) {
     const name = i < 0 ? 'pkg' : pkgName(i)
-    const versions = {}, time = {}
     const keys = diverse && i > 0 ? releasesFor(i) : releases
-    for (const [j, version] of keys.entries()) {
-      if (latest) time[version] = dates[j]
-      versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
-      if (padding) versions[version].description = padding
-    }
-    if (prefetch && !cold && name === 'pkg') {
-      versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))
-    }
-    const body = JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})
+    const body = packageBody(registry, name, keys, dates, padding)
     if (slowEvery && i >= 0 && i % slowEvery === 0) delayed.add('/' + name)
     metadata.set('/' + name, identity ? Buffer.from(body) : gzipSync(body))
   }
+  return {releases, dates}
+}
+
+function checkBulk(target, releases) {
+  const entries = releases.map((v, i) => many && !audit ? pkgName(i) + '@' + v : 'pkg@' + v)
+  const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
+  return measure(target, '/r/_check/bulk', audit ? 512 : 4096,
+    b => assert.deepEqual(JSON.parse(b), expected), {post: JSON.stringify(entries).padEnd(bulkBytes)})
+}
+
+async function exercise(target, payload, {releases, dates}) {
   const allowed = latest ? releases.slice(0, -1) : releases.slice(0, 1)
   const filtered = b => {
     const data = JSON.parse(b)
     assert.deepEqual(Object.keys(data.versions), allowed)
     if (latest) assert.equal(data['dist-tags'].latest, allowed[dates.indexOf(dates.slice(0, -1).sort().pop())])
   }
+  if (bulk) return checkBulk(target, releases)
+  if (policy) {
+    const name = cold ? 'pkg-*' : 'pkg'
+    const count = cold ? 2048 : 12800
+    await measure(target, '/r/' + name + '/-/' + name + '-1.0.0.tgz', count, b => assert.equal(b.length, 0))
+    await measure(target, '/r/_check/' + name + '/2.0.0', count,
+      b => assert.deepEqual(JSON.parse(b), {[(cold ? pkgName(0) : name) + '@2.0.0']: 'deny'}))
+    return
+  }
+  if (cold) return measure(target, '/r/pkg-*', 2048, filtered, {gzip: process.argv.includes('--gzip')})
+  if (prefetch || process.argv.includes('--hot')) return measure(target, '/r/pkg', 24576, filtered)
+  if (many || filter || audit) {
+    await measure(target, '/r/pkg', 3200, filtered)
+    if (many) await measure(target, '/r/pkg-*', 1600, filtered)
+    return
+  }
+  if (memory) return measure(target, '/r/-/large', 12 * 1024, b => assert.ok(b.equals(payload)))
+  await measure(target, '/healthcheck', 48000, b => assert.equal(JSON.parse(b).status, 'OK'))
+  await measure(target, '/r/pkg', 12800, filtered)
+  await measure(target, '/r/pkg', 12800, filtered, {gzip: true})
+  await measure(target, '/r/pkg-*', 12800, filtered)
+  await measure(target, '/r/-/small', 16000, b => assert.equal(String(b), 'ok'))
+  await measure(target, '/r/-/large', 1024, b => assert.ok(b.equals(payload)))
+}
+
+async function benchmark(root = '.') {
+  const payload = Buffer.alloc(number('payload', 512 * 1024), 97)
+  const metadata = new Map()
+  const delayed = new Set()
+  const server = http.createServer(async (req, res) => {
+    if (audit && req.url === '/-/npm/v1/security/advisories/bulk') return replyAudit(req, res)
+    const pkg = metadata.get(mirrors ? req.url.replace(/^\/mirror\//, '/') : req.url)
+    if (pkg) {
+      registryReads++
+      registryBytes += pkg.length
+      if (delayed.has(req.url)) await new Promise(resolve => setTimeout(resolve, slowMs))
+      if (!identity) res.setHeader('content-encoding', 'gzip')
+      return res.end(pkg)
+    }
+    res.end(req.url === '/-/large' ? payload : 'ok')
+  })
+  server.listen(0, host)
+  await once(server, 'listening')
+  const registry = `http://${host}:${server.address().port}`
   try {
-    if (bulk) {
-      const entries = releases.map((v, i) => many && !audit ? pkgName(i) + '@' + v : 'pkg@' + v)
-      const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
-      return await measure(root, registry, '/r/_check/bulk', audit ? 512 : 4096,
-        b => assert.deepEqual(JSON.parse(b), expected), false, JSON.stringify(entries).padEnd(bulkBytes))
-    }
-    if (policy) {
-      const name = cold ? 'pkg-*' : 'pkg'
-      const count = cold ? 2048 : 12800
-      await measure(root, registry, '/r/' + name + '/-/' + name + '-1.0.0.tgz', count, b => assert.equal(b.length, 0))
-      await measure(root, registry, '/r/_check/' + name + '/2.0.0', count,
-        b => assert.deepEqual(JSON.parse(b), {[(cold ? pkgName(0) : name) + '@2.0.0']: 'deny'}))
-      return
-    }
-    if (cold) return await measure(root, registry, '/r/pkg-*', 2048, filtered, process.argv.includes('--gzip'))
-    if (prefetch || process.argv.includes('--hot')) return await measure(root, registry, '/r/pkg', 24576, filtered)
-    if (many || filter || audit) {
-      await measure(root, registry, '/r/pkg', 3200, filtered)
-      if (many) await measure(root, registry, '/r/pkg-*', 1600, filtered)
-      return
-    }
-    if (memory) return await measure(root, registry, '/r/-/large', 12 * 1024, b => assert.ok(b.equals(payload)))
-    await measure(root, registry, '/healthcheck', 48000, b => assert.equal(JSON.parse(b).status, 'OK'))
-    await measure(root, registry, '/r/pkg', 12800, filtered)
-    await measure(root, registry, '/r/pkg', 12800, filtered, true)
-    await measure(root, registry, '/r/pkg-*', 12800, filtered)
-    await measure(root, registry, '/r/-/small', 16000, b => assert.equal(String(b), 'ok'))
-    await measure(root, registry, '/r/-/large', 1024, b => assert.ok(b.equals(payload)))
+    await exercise({root, registry}, payload, fixtures(registry, metadata, delayed))
   } finally {
     server.close()
   }

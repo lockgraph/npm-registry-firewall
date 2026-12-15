@@ -41,7 +41,7 @@ To browse the published history locally, run
 
 ```sh
 git fetch origin repometry
-npx --yes repometry@0.18.6 view --store git:origin/repometry
+npx --yes repometry@0.18.8 view --store git:origin/repometry
 ```
 
 ## Compatibility
@@ -107,6 +107,10 @@ pass-through response. For uncached advisory traffic use `--audit --cold --memor
 check both `registryReads` and `auditRequests`.
 
 Each JSON result reports requests per second, client p95/p99 in milliseconds, proxy CPU microseconds per request, peak RSS, and RSS and heap after garbage collection (MiB). Compare several alternating runs on the same machine and Node.js version. The local workload excludes TLS and external registry latency.
+
+Compare `busy` (end of load, before shutdown and forced GC) with the top-level memory readings after GC.
+`heapMB` measures used V8 heap and `heapTotalMB` measures its capacity. Where supported,
+`v8BytesPerRequest` counts average V8 heap allocations in bytes, including short-lived objects.
 
 Use `--rounds=6` to repeat the measured load in one proxy process after a single warmup.
 Each round runs `--requests` requests and emits one JSON line. The proxy stops only before
