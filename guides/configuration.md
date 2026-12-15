@@ -26,6 +26,8 @@ All profiles share this app's listener, pools, stores and logger.
 | `entrypoint` | Configured scheme, host and port | Public origin for generated tarball links. |
 | `secure` | Off | TLS key and certificate paths. |
 | `maxConnections` | Unlimited | Open client connections per listener, including idle connections. |
+| `maxUrlBytes` | 4096 | Request target including mount path and query, before normalization or routing. Oversize returns HTTP 414. |
+| `maxHeaderSize` | [Node default](https://nodejs.org/api/http.html#httpmaxheadersize) | Request header bytes. Node enforces this in its parser. µWS checks the combined names and values. Oversize returns HTTP 431. |
 | `keepAliveTimeout`, `headersTimeout` | 61000, 62000 ms | Node HTTP keep-alive and header timeouts. |
 | `requestTimeout` | 30000 ms | Request deadline. Zero disables it. |
 | `healthcheck` | `/healthcheck` | Liveness path. |
@@ -35,6 +37,9 @@ All profiles share this app's listener, pools, stores and logger.
 
 Set `healthcheck`, `ready` or `metrics` to `null` to disable it. Disabling metrics also stops
 the snapshot timer. Restrict access to these endpoints when sharing a listener.
+
+Native parsers can reject a request earlier. Node counts the URL towards its header budget.
+Raising these limits cannot raise the native µWS parser limit. See also [body limits](#bulk-checks-and-advisories).
 
 ### TLS and public URLs
 
@@ -81,22 +86,65 @@ module.exports = {
       rules: [{deny: {age: [0, 7]}}]
     },
     '/internal': {
-      registry: 'https://packages.example.org/npm',
-      token: process.env.NPM_TOKEN
+      registry: 'https://nexus.example.org/repository/npm-group',
+      proxyTarballs: true,
+      forwardHeaders: ['Authorization', 'User-Agent', 'X-Client-ID']
     }
   }
 }
 ```
 
-**Restrict access to token-backed routes.** Every client on that route can trigger metadata
-reads with the configured `token`. It overrides client authorization. Without it, metadata
-reads for package and tarball requests forward the client's `Authorization` header.
-[`_check`](operations.md#verify-a-decision) and startup reads use only the profile token.
-
 **An array is a priority list with parallel requests.** Every listed registry receives the
 metadata request with the same credentials. The first successful result in configuration
 order wins once higher-priority requests fail. Other requests can still finish.
 Use separate profiles for registries with different access boundaries.
+
+### Request headers
+
+Set `forwardHeaders` per profile. Names are case-insensitive. The proxy forwards values
+the client actually sends. It cannot verify a client ID on behalf of the registry.
+
+| Value | Client headers sent to the registry |
+| --- | --- |
+| Omitted | Only `Authorization` on metadata reads for package and tarball requests and on proxied downloads. |
+| `[]` | None. |
+| `['Authorization', 'X-Team']` | Only the listed headers, including on `_check` lookups, mirror probes and pass-through requests. |
+| `'*'` | All eligible headers, **including cookies**. Use only with trusted registries. |
+
+**Restrict access to token-backed profiles.** A configured `token` overrides client authorization
+for metadata and proxied downloads and suppresses client authorization on other requests. Background startup
+and refresh have no client headers. Dependency prefetch inherits the parent request's selection.
+Audit plugin requests never inherit these headers.
+
+The proxy controls the host, framing, compression, range and conditional headers. It excludes
+[connection-specific fields](../src/main/js/http/headers.js) and drops forwarded headers on
+cross-origin redirects. Explicit forwarding partitions metadata by the selected values and
+sets `Vary: *` on filtered responses. Avoid high-cardinality fields such as request IDs.
+
+### Response compression
+
+The firewall serves filtered metadata as gzip or plain JSON according to
+[`Accept-Encoding`](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3).
+For proxied downloads it requests `identity` to avoid compressing an already compressed
+`.tgz` again. If the client rules out `identity`, the registry chooses from the client's
+accepted encodings. The firewall streams those bytes unchanged. No acceptable option
+returns HTTP 406. An unexpected upstream `Content-Encoding` returns 502 before streaming.
+
+### Private tarballs
+
+By default the firewall redirects the client to the registry after checking the version.
+If the registry also requires credentials for archives, set `proxyTarballs: true` as in
+the [internal profile](#multiple-profiles). The firewall uses the metadata credentials
+for archive probes and downloads. It streams the allowed archive with backpressure,
+without caching it or waiting for the entire file. Account for the extra network traffic.
+
+Scope the [npm token](https://docs.npmjs.com/cli/v11/configuring-npm/npmrc/#auth-related-configuration)
+to the firewall's HTTPS endpoint. Use a read-only token for installs.
+
+```ini
+registry=https://firewall.example.org/internal/
+//firewall.example.org/internal/:_authToken=${NPM_TOKEN}
+```
 
 ## Presets
 
@@ -190,7 +238,8 @@ waiting jobs and lets active calls finish.
 
 | Field | Default | Effect |
 | --- | ---: | --- |
-| `bulkMaxBytes` | 0 | Maximum JSON body bytes for [bulk checks](operations.md#verify-a-decision). Zero keeps transport defaults, unlimited on Node and 1 MiB on µWS. |
+| `bulkMaxBytes` | 1048576 | Incoming request body bytes, including chunked uploads. Only [bulk checks](operations.md#verify-a-decision) parse JSON. Zero selects the same 1 MiB default. |
+| `bulkMaxEntries` | 4096 | Maximum array length per bulk request, before grouping duplicates. |
 | `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
 | `auditConcurrency` | 10 | Active advisory batches across all registries. |
 | `auditBatchSize` | 128 | Names per batch. A full batch is ready immediately. |

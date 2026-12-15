@@ -1,12 +1,14 @@
+import {clientAuth} from '../../http/headers.js'
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
 import {stdPlugin, defaultFilter, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
-import {isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
+import {fitsName, maxPackageLength} from '../package.js'
+import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
 import {negated} from './rules.js'
-import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
+import {BAD_REQUEST, BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
 
 export {getPipeline, normalizePipeline} from './plugins.js'
 
@@ -27,12 +29,13 @@ const publicUrl = (ctx, base) => {
 
 export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.rules), shared) => {
   const {name, version} = opts
+  if (!fitsName(name) || version?.length > maxVersionLength) throw httpError(BAD_REQUEST)
   const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
   if (shared) return {...shared, name, version, org}
   const {rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}} = opts
   if (!pipeline) return getPipeline(rules, plugins).then(steps => getBoundContext(ctx, opts, steps))
   const {logExtra} = ctx
-  const authorization = getAuth(token, req.headers['authorization'])
+  const authorization = getAuth(token, ctx.forwarded ? ctx.forwarded.authorization : clientAuth(req.headers))
   const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization, !!token)
   const entrypoint = _entrypoint || publicUrl(ctx, req.base)
 
@@ -53,7 +56,11 @@ export const getDirectiveList = (ctx, args) => ctx.runExtension && args.boundCon
 export const validateVersions = (packument, cache) => {
   const keys = Object.keys(packument.versions)
   for (const key of keys) {
-    if (packument.versions[key]?.version !== key || !isVersion(key, cache)) throw httpError(BAD_GATEWAY)
+    const entry = packument.versions[key]
+    if (entry?.version !== key || !isVersion(key, cache)) throw httpError(BAD_GATEWAY)
+    if (entry.name != null && (typeof entry.name !== 'string' || entry.name.length > maxPackageLength)) {
+      throw httpError(BAD_GATEWAY)
+    }
   }
   return keys
 }

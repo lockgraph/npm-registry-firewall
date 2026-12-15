@@ -3,12 +3,10 @@ import {lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'no
 import {cachePrefix} from '../cache.js'
 import {invoke} from '../extension.js'
 import {log} from '../logger.js'
+import {isPackage, maxPackageLength} from './package.js'
 
-const maxPackageLength = 214
 const maxPending = 64
 const drainTimeout = 1000
-export const isPackage = name => typeof name === 'string' && name.length <= maxPackageLength &&
-  /^(?:@[a-z0-9._-]+\/)?[a-z0-9-][a-z0-9._-]*$/.test(name)
 
 const read = (ctx, file, maxBytes) => {
   try {

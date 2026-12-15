@@ -322,12 +322,17 @@ test('keeps requested versions and stops scheduling bulk extensions after discon
   assert.deepEqual(seen, versions.slice(0, 3))
 })
 
-test('preserves transport defaults for bulk bodies and rejects invalid JSON', async ({send}) => {
+test('bounds bulk bodies and array length before package lookups', async ({send, base}) => {
   const post = body => send('/registry/_check/bulk', {method: 'POST', body})
   await assert.rejects(post('['), {statusCode: 400})
-  const large = post(' '.repeat(1024 * 1024) + '[]')
-  if (transport === 'uws') await assert.rejects(large, {statusCode: 400})
-  else assert.equal((await large).body, '{}')
+  // A declared overflow must get a response before we send any payload.
+  const req = http.request(base + '/registry/_check/bulk', {method: 'POST', headers: {'content-length': 1024 * 1024 + 1}})
+  req.flushHeaders()
+  const [res] = await once(req, 'response')
+  res.resume()
+  req.destroy()
+  assert.equal(res.statusCode, 400)
+  await assert.rejects(post(JSON.stringify(Array(4097).fill('missing@1'))), {statusCode: 400})
   assert.equal((await send('/healthcheck')).statusCode, 200)
 })
 
@@ -374,4 +379,42 @@ test.smoke('keeps concurrent metadata filtering and tarball rewrites local to ea
   const path = '/eventsource/-/eventsource-1.1.1.tgz'
   assert.equal(a['1.1.1'].dist.tarball, base + '/registry' + path)
   assert.equal(b['1.1.1'].dist.tarball, base + '/npm-proxy' + path)
+})
+
+test('bounds decoded package names and versions across routes before registry reads', async ({send}) => {
+  const name = '@' + 'x'.repeat(211) + '%2Fp'
+  const version = '1.0.0-' + 'v'.repeat(250)
+  const post = entry => send('/registry/_check/bulk', {method: 'POST', body: JSON.stringify(['missing@1', entry])})
+  // Valid boundary values reach the fixture, which has no such package.
+  await assert.rejects(send('/registry/' + name), {statusCode: 404})
+  await assert.rejects(post(name + '@' + version), {statusCode: 404})
+  assert.equal((await send('/registry/_check/d/' + version)).statusCode, 200)
+  for (const path of [name + 'x', 'p'.repeat(215), name + 'x/-/px-1.0.0.tgz',
+    '_check/' + name + 'x/1.0.0', '_check/d/' + version + 'x', 'p'.repeat(1000) + '?a=b']) {
+    await assert.rejects(send('/registry/' + path), {statusCode: 400})
+  }
+  for (const entry of [name + 'x@1', 'x'.repeat(215) + '@1', 'd@' + version + 'x', 'p'.repeat(1000)]) {
+    await assert.rejects(post(entry), {statusCode: 400})
+  }
+  await assert.rejects(send('/registry/eventsource/-/eventsource-1.1.0.tgz?x=1'), {statusCode: 403})
+})
+
+test('bounds the raw URL including query and the aggregate request headers', async ({registry}) => {
+  const app = createApp({server: {transport, port: 0, maxUrlBytes: 64, maxHeaderSize: 512},
+    firewall: {'/r': {registry}}, log: {level: 'error'}})
+  await app.start()
+  const url = 'http://127.0.0.1:' + app.server.address().port
+  try {
+    const [health] = await once(http.get(url + '/healthcheck/'.padEnd(64, '/')), 'response')
+    health.resume()
+    assert.equal(health.statusCode, 200)
+    for (const path of ['/r/d?', '/r/-/']) {
+      await assert.rejects(request({url: url + path.padEnd(65, 'x')}), {statusCode: 414})
+    }
+    const headers = {'x-one': 'a'.repeat(300), 'x-two': 'b'.repeat(300)}
+    await assert.rejects(request({url: url + '/healthcheck', headers}), {statusCode: 431})
+    assert.equal((await request({url: url + '/healthcheck'})).statusCode, 200)
+  } finally {
+    await app.stop()
+  }
 })

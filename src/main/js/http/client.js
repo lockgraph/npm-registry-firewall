@@ -8,6 +8,7 @@ import { gzip, gunzip } from '../zip.js'
 import { makeDeferred, normalizePath, dropNullEntries, time } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, BAD_GATEWAY } from './error.js'
 import { agentFor, checkCapacity } from './agent.js'
+import {matchesEncoding} from './headers.js'
 import { log } from '../logger.js'
 import { pushMetric } from '../metric.js'
 import {defaults} from '../performance.js'
@@ -19,25 +20,26 @@ const discard = res => {
 }
 
 const requestHeaders = (ctx, opts, method, host, body) => {
-  if (opts.streamTo) return {host, connection: 'keep-alive', 'accept-encoding': 'identity'}
-  const {headers: _headers, authorization = null, gzip: _gzip, pipe, packument} = opts
+  if (opts.streamTo) return {...opts.forwarded, host, connection: 'keep-alive', 'accept-encoding': opts.download?.value || 'identity'}
+  const {headers: _headers, authorization = opts.forwarded?.authorization ?? null, gzip: _gzip, pipe, packument} = opts
   const contentEncoding = _gzip && method === 'POST' ? 'gzip' : undefined
   const acceptEncoding = packument ? (ctx.config?.packumentEncoding ?? 'gzip') : _gzip ? 'gzip' : '*'
   const contentLength = !contentEncoding && body ? String(body.length) : undefined
   return dropNullEntries({
     connection: 'keep-alive',
     ...pipe?.req?.headers,
+    ...opts.forwarded,
     ..._headers,
     host,
     authorization,
     'Content-Encoding': contentEncoding,
     'content-length': contentLength,
-    'Accept-Encoding': acceptEncoding
+    'Accept-Encoding': opts.download?.value || acceptEncoding
   })
 }
 
-// Only buffer small responses of known size. Stream the rest with backpressure.
-const forward = (ctx, res, target, abort, {resolve, reject}) => {
+// Always stream archives. Only ordinary pass-through responses can use the small buffer.
+const forward = (ctx, res, {streamTo: target, tarball}, abort, {resolve, reject}) => {
   if (target.destroyed || target.writableEnded) {
     res.destroy()
     resolve()
@@ -45,7 +47,7 @@ const forward = (ctx, res, target, abort, {resolve, reject}) => {
   }
   const length = res.headers['content-length']
   const limit = ctx.config?.performance?.proxyBufferBytes ?? defaults.proxyBufferBytes
-  if (length !== undefined && Number(length) <= limit) return false
+  if (!tarball && length !== undefined && Number(length) <= limit) return false
   target.removeListener('close', abort)
   target.writeHead(res.statusCode, res.headers)
   pipeline(res, target, err => err ? reject(err) : resolve())
@@ -78,8 +80,14 @@ const collect = (res, opts, reject) => {
 const redirect = (ctx, opts, {url, location}, redirects, {resolve, reject}) => {
   if (!redirects) return reject(new Error('Too many redirects'))
   try {
-    const target = new URL(location, url).href
-    sendRequest(ctx, {...opts, url: target}, redirects - 1).then(resolve, reject)
+    const target = new URL(location, url)
+    const next = {...opts, url: target.href}
+    if (target.origin !== new URL(url).origin) {
+      delete next.forwarded
+      delete next.authorization
+      delete next.headers
+    }
+    sendRequest(ctx, next, redirects - 1).then(resolve, reject)
   } catch (error) {
     reject(error)
   }
@@ -162,7 +170,13 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
       return reject(httpError(statusCode, {url, method}))
     }
 
-    if (streamTo && forward(ctx, res, streamTo, abort, request)) return
+    if (opts.download && !matchesEncoding(opts.download, res.headers['content-encoding'])) {
+      streamTo?.removeListener('close', abort)
+      discard(res)
+      return reject(httpError(BAD_GATEWAY))
+    }
+    if (opts.tarball) res.headers.vary = '*'
+    if (streamTo && forward(ctx, res, opts, abort, request)) return
 
     res.on('error', err => {
       reject(httpError(statusCode, {url, method}))

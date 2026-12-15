@@ -2,18 +2,16 @@ import {httpError, BAD_REQUEST, NOT_FOUND, ACCESS_DENIED, METHOD_NOT_ALLOWED, NO
 import {getPackument, checkTarball, checkPolicy} from './engine/api.js'
 import {policyBatch} from './engine/packument.js'
 import {time} from '../util.js'
+import {sendRequest} from '../http/client.js'
+import {acceptsGzip, downloadEncoding} from '../http/headers.js'
 import {gzip} from '../zip.js'
 import {hasHit, hasKey, hasLocalKey, isNoCache, shareInFlight} from '../cache.js'
 import {bindLogger, log} from '../logger.js'
-import {isVersion} from '../semver.js'
+import {isVersion, maxVersionLength} from '../semver.js'
+import {encodedPackageLength, fitsName} from './package.js'
 import {defaults} from '../performance.js'
 import {getBoundContext, getPipeline, isExtension} from './engine/common.js'
 import {createWarmupQueue, warmupPipeline} from './warmup.js'
-
-const acceptsGzip = encoding => {
-  const match = encoding?.match(/(?:^|,)\s*gzip\s*(?:;\s*q\s*=\s*([\d.]+)\s*)?(?:,|$)/i)
-  return match && (match[1] === undefined || Number(match[1]) > 0)
-}
 
 const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
   const {queue, limit, seen} = traversal
@@ -46,20 +44,22 @@ const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
 }
 
 // Bound outstanding packuments per request, including when the cache is disabled.
+const maxEntryLength = encodedPackageLength + 1 + maxVersionLength
 const bulkEntry = /^((?:@[a-z0-9._-]+(?:%2f|\/))?([a-z0-9._-]+))@([^@/]+)$/i
 
 const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
-  if (!Array.isArray(data)) throw httpError(BAD_REQUEST)
-  const bulkConcurrency = ctx.config?.performance?.bulkConcurrency || defaults.bulkConcurrency
+  const {bulkConcurrency = defaults.bulkConcurrency, bulkMaxEntries = defaults.bulkMaxEntries} = ctx.config?.performance || {}
+  if (!Array.isArray(data) || data.length > bulkMaxEntries) throw httpError(BAD_REQUEST)
   const pipeline = ctx.pipelines?.get(rules) || await getPipeline(rules)
   // Extensions see the requested version. Only built-ins can share a package lookup.
   const shared = !pipeline.some(step => isExtension(step) || step[1]?.age)
   const groups = shared && new Map()
   const jobs = []
   const items = data.map(entry => {
-    const match = typeof entry === 'string' && bulkEntry.exec(entry)
+    const match = typeof entry === 'string' && entry.length <= maxEntryLength && bulkEntry.exec(entry)
     if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
     const [, name, , version] = match
+    if (!fitsName(name) || version.length > maxVersionLength) throw httpError(BAD_REQUEST)
     const item = {entry, name, version, policy: undefined}
     const group = shared && groups.get(name)
     if (group) group.push(item)
@@ -110,22 +110,27 @@ export const advisory = ({registry, rules, token}) => async (ctx, req, res, next
     req.timed = true
     return res.json({[`${name}@${version}`]: policy})
   }
-  const data = await req.json(ctx.config?.performance?.bulkMaxBytes || undefined)
+  const data = await req.json(ctx.config?.performance?.bulkMaxBytes || defaults.bulkMaxBytes)
   const result = await checkBulk(ctx, res, data, {registry, rules, token})
   if (res.destroyed || res.writableEnded) return
   req.timed = true
   res.json(result)
 }
 
-const redirectTarball = async (ctx, {name, version, registry}, decisions, res, next) => {
+const serveTarball = async (ctx, {name, version, registry, authorization}, decisions, res, {next, req, proxyTarballs}) => {
   const decision = decisions.get(version)
   if (decision === undefined) return next(httpError(NOT_FOUND))
   if (decision.policy === 'deny') return next(httpError(ACCESS_DENIED))
   if (decision.policy === 'warn') log(ctx, 'warn', `${name}@${version}`, 'warned by', decision.pluginName)
 
   const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
-  let tarball = checkTarball(ctx, {registry, url})
+  const forwarded = proxyTarballs && authorization ? {...ctx.forwarded, authorization} : ctx.forwarded
+  const download = proxyTarballs ? downloadEncoding(req.headers) : undefined
+  let tarball = checkTarball(ctx, {registry, url, forwarded, download})
   if (tarball.then) tarball = await tarball
+  if (proxyTarballs) {
+    return sendRequest(ctx, {url: tarball, method: req.method, forwarded, download, followRedirects: true, streamTo: res, tarball: true})
+  }
   return res.writeHead(FOUND, {Location: tarball}).end()
 }
 
@@ -161,10 +166,10 @@ const lookup = (ctx, boundContext, {version, depth, limit}, base) => {
   return getPackument(ctx, {boundContext, depsLimit, check: !!version, base: version ? undefined : base || ''})
 }
 
-export const firewall = ({base, record, registry, rules, entrypoint, token, queue = createWarmupQueue()}) => {
+export const firewall = ({base, record, registry, rules, entrypoint, token, proxyTarballs, queue = createWarmupQueue()}) => {
   const metadata = (ctx, options, res, result, boundContext) => {
     const {req, name} = options
-    if (record && (token || !req.headers.authorization)) record(ctx, base, name)
+    if (record && !ctx.forwarded && (token || !req.headers.authorization)) record(ctx, base, name)
     const {etag, vary} = result.headers
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(NOT_MODIFIED, {etag, vary}).end()
@@ -197,7 +202,7 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, queu
       result = await result
       if (res.destroyed || res.writableEnded) return
     }
-    if (version) return redirectTarball(ctx, options, result.decisions, res, next)
+    if (version) return serveTarball(ctx, boundContext, result.decisions, res, {next, req, proxyTarballs})
     if (!result.body) return next(httpError(NOT_FOUND))
 
     let response = metadata(ctx, options, res, result, boundContext)

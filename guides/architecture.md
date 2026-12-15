@@ -20,12 +20,15 @@ npm client
 A **packument** is the registry's JSON document for a package, including its versions,
 publication times and distribution tags. The [firewall](../src/main/js/firewall/middleware.js)
 uses it for all three checks below. Paths are relative to the [profile](configuration.md#multiple-profiles).
-Scoped names can use `@scope/pkg` or `@scope%2Fpkg`.
+The [npm name limit](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#name) is
+214 characters including the scope. `@scope/pkg` and `@scope%2Fpkg` count equally.
+Versions are limited to [256 characters](https://github.com/npm/node-semver/blob/main/internal/constants.js).
+The query counts towards the [URL limit](configuration.md#server-options) and does not change the matched package.
 
 | Request | Response |
 | --- | --- |
 | `/pkg` (GET or HEAD) | Filtered metadata. `404` if no versions remain, `304` for a matching ETag. |
-| `/pkg/-/pkg-1.0.0.tgz` (GET or HEAD) | `302` to the upstream archive, `403` if denied, `404` for an unknown release or mismatched package name. The client downloads the archive directly. |
+| `/pkg/-/pkg-1.0.0.tgz` (GET or HEAD) | `302` to the archive or a [proxied download](configuration.md#private-tarballs). `403` if denied, `404` for an unknown release or mismatched package name. |
 | [Single or bulk `_check`](operations.md#verify-a-decision) | JSON decisions without an archive request. |
 
 For a metadata response, the [renderer](../src/main/js/firewall/engine/packument.js) rewrites matching
@@ -44,8 +47,8 @@ Even with storage disabled, overlapping requests can share work within one app.
 
 | Work | When it can be reused |
 | --- | --- |
-| Metadata read | Same package, registry and authorization, even across overlapping registry lists. |
-| Tarball availability probe | Multiple registries trigger HEAD probes, shared by URL. |
+| Metadata read | Same package, registry, authorization and [forwarded headers](configuration.md#request-headers), even across overlapping registry lists. |
+| Tarball availability probe | Multiple registries trigger HEAD probes. Only probes without forwarded headers or credentials share a lookup by URL. |
 | Decompression and parsing | The same compressed buffer can share decompression. Built-ins can share parsing and version validation. Each request with a custom filter or plugin gets its own parsed object. |
 | Audit | Releases of a package can share an advisory lookup. If earlier rules decide every release, the engine skips the lookup. |
 | Rendered metadata and decisions | Static rules can share results. Age, custom filters, external plugins and audit require fresh evaluation. See [retention after a request](operations.md#cache-and-warmup). |

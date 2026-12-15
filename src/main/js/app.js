@@ -2,7 +2,8 @@ import { dirname } from 'node:path'
 import { genId, resolveFile } from './util.js'
 import { getPipeline } from './firewall/engine/plugins.js'
 import { closeAgents } from './http/agent.js'
-import { createServer } from './http/server.js'
+import { createServer, limitBody } from './http/server.js'
+import { forward } from './http/headers.js'
 import { createRouter } from './http/router.js'
 import {
   healthcheck,
@@ -54,8 +55,9 @@ export const createApp = (cfg, {
     const snapshot = createSnapshot(app, queue, startup, tuning.status)
     const ready = (ctx, req, res) => startup && !startup.ready ? res.json({status: 'warming'}, 503) : healthcheck(ctx, req, res)
     const router = createRouter([
-      ...(snapshot ? [snapshot.route] : []),
       timeout,
+      limitBody,
+      ...(snapshot ? [snapshot.route] : []),
       trace,
       ['GET', config.server.healthcheck, healthcheck],
       ['GET', config.server.metrics, metrics],
@@ -133,8 +135,9 @@ export const createApp = (cfg, {
 }
 
 export const createRoutes = (config, queue = queueFor(config), record) =>
-  config.firewall.map(({base, entrypoint, registry, token, rules}) => {
-    const f = firewall({base, record, registry, rules, entrypoint, token, queue})
+  config.firewall.map(({base, entrypoint, registry, token, rules, forwardHeaders, proxyTarballs}) => {
+    const wrap = forward(forwardHeaders, token)
+    const f = firewall({base, record, registry, rules, entrypoint, token, queue, proxyTarballs})
     const a = advisory({registry, rules, entrypoint, token})
 
     return createRouter([
@@ -142,29 +145,29 @@ export const createRoutes = (config, queue = queueFor(config), record) =>
       [
         '*',
         [
-          /^\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)(?:\/-\/([+.a-zA-Z0-9_-]+)\.tgz)?$/,
+          /^\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)(?:\/-\/([+.a-zA-Z0-9_-]+)\.tgz)?\/?(?:\?.*)?$/,
           ['name', 'org', 'archive']
         ],
-        f
+        wrap(f)
       ],
       // advisory
       [
         'GET',
         [
-          /^\/_check\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)\/(\d+\.\d+\.\d+(?:[-+][+.a-zA-Z0-9_-]+)?)\/?$/,
+          /^\/_check\/((?:(@[a-z0-9._-]+)(?:%2[fF]|\/))?[a-z0-9._-]+)\/(\d+\.\d+\.\d+(?:[-+][+.a-zA-Z0-9_-]+)?)\/?(?:\?.*)?$/,
           ['name', 'org', 'version']
         ],
-        a
+        wrap(a)
       ],
       [
         'POST',
         [
-          /^\/_check\/bulk\/?$/,
+          /^\/_check\/bulk\/?(?:\?.*)?$/,
           []
         ],
-        a
+        wrap(a)
       ],
-      proxy(registry),
+      wrap(proxy(registry)),
       errorBoundary,
     ], base)
   })

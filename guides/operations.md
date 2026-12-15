@@ -19,8 +19,8 @@ curl -sS "$base/_check/bulk" -H 'Content-Type: application/json' \
 no matching rule. Check upstream metadata to distinguish them. For private packages,
 check the [profile credentials](configuration.md#multiple-profiles) used by `_check`.
 
-Bulk requests validate the input before registry access. Malformed entries and oversized
-bodies return HTTP 400. [Body and concurrency limits](configuration.md#bulk-checks-and-advisories)
+Bulk requests validate the input before registry access. Malformed entries, oversized
+bodies and too many entries return HTTP 400. [Body and concurrency limits](configuration.md#bulk-checks-and-advisories)
 apply per request, including chunked uploads. Built-in checks can group versions by package.
 Age rules, custom filters and external plugins evaluate entries separately.
 
@@ -48,7 +48,7 @@ live entries to make room. Budget separately for indexes, objects, sockets and a
 
 | Data | Reuse across requests |
 | --- | --- |
-| Upstream metadata | Same package, ordered registry list and authorization. |
+| Upstream metadata | Same package, ordered registry list, authorization and [forwarded headers](configuration.md#request-headers). |
 | Advisory list | Same package and audit endpoint. |
 | Filtered response and decisions | A bounded in-memory store can retain one response including gzip and one decision table per source. They count against its budget and expire with it. |
 
@@ -171,7 +171,7 @@ do not wait for that queue.
 
 Enable counting with `popularity: {limit: 100}` or a positive `warmup.popular`. It works
 independently of caching. The proxy counts successful client metadata lookups per profile,
-excluding background loads and requests that forward client credentials.
+excluding background loads, client-authorized reads and profiles with `forwardHeaders` set.
 
 Read the ranking in JavaScript with `await app.popularity.top('/npm', 10)`.
 `app.popularity` is undefined when disabled. `popularity.limit` defaults to a positive

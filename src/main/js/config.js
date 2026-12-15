@@ -1,7 +1,9 @@
 import {strict as assert} from 'node:assert'
 import fs from 'node:fs'
+import {maxHeaderSize as defaultHeaderSize} from 'node:http'
 
 import {isSplitCache} from './cache.js'
+import {headerList} from './http/headers.js'
 import {poolOptions} from './http/agent.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
@@ -60,6 +62,8 @@ const populate = config => {
   const server = (({
     transport = 'node',
     maxConnections,
+    maxUrlBytes = 4096,
+    maxHeaderSize = defaultHeaderSize,
     host = '127.0.0.1',
     port = 8080,
     base = '/',
@@ -74,7 +78,9 @@ const populate = config => {
     requestTimeout = 30_000
   }) => {
     assert.ok(transport === 'node' || transport === 'uws', 'cfg: server.transport must be "node" or "uws"')
-    assert.ok(Number.isInteger(metricsInterval) && metricsInterval > 0 && metricsInterval <= 2 ** 31 - 1, 'cfg: server.metricsInterval')
+    for (const [key, value] of Object.entries({metricsInterval, maxUrlBytes, maxHeaderSize})) {
+      assert.ok(Number.isInteger(value) && value > 0 && value <= 2 ** 31 - 1, 'cfg: server.' + key)
+    }
     assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
     let secure = _secure || null
     if (transport === 'uws') {
@@ -90,6 +96,8 @@ const populate = config => {
     return {
       transport,
       maxConnections,
+      maxUrlBytes,
+      maxHeaderSize,
       secure,
       host,
       port,
@@ -109,6 +117,7 @@ const populate = config => {
     .map(([base, f]) => ({...populateExtra(f), base}))
     .map((f) => {
       assert.ok(f.registry, 'cfg: firewall.registry')
+      assert.ok(f.proxyTarballs === undefined || typeof f.proxyTarballs === 'boolean', 'cfg: firewall.proxyTarballs')
 
       const rules = asArray(f.rules || []).map(raw => {
         const rule = populateExtra(raw, expandRule)
@@ -120,6 +129,8 @@ const populate = config => {
         rules,
         registry: f.registry ? asArray(f.registry).map(normalizePath) : null,
         token: f.token,
+        forwardHeaders: headerList(f.forwardHeaders),
+        proxyTarballs: f.proxyTarballs,
         entrypoint: f.entrypoint ? normalizePath(f.entrypoint) : null,
         base: f.base
       }

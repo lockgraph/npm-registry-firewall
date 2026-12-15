@@ -1,10 +1,9 @@
 import {EventEmitter} from 'node:events'
-import {STATUS_CODES} from 'node:http'
+import {STATUS_CODES, maxHeaderSize as nativeHeaderSize} from 'node:http'
 import {Buffer} from 'node:buffer'
 import {require} from '../util.js'
 import {log} from '../logger.js'
-
-const maxBody = 1024 * 1024 // Bulk advisory request, in bytes.
+import {defaults} from '../performance.js'
 
 // µWS owns framing and the lifetime of the native response.
 class Response extends EventEmitter {
@@ -62,7 +61,7 @@ class Response extends EventEmitter {
       if (this.head || this.statusCode === 304 || this.statusCode === 204) {
         const size = this.headers?.['content-length'] ?? this.headers?.['Content-Length']
         this.raw.endWithoutBody(size == null ? undefined : Number(size))
-      } else this.raw.end(data)
+      } else this.raw.end(data, this.headers?.connection === 'close')
     })
     this.emit('finish')
     this.emit('close')
@@ -87,14 +86,20 @@ const bind = (server, maxConnections) => {
   server.any('/*', (raw, request) => {
     // Request data must be copied before the native callback returns.
     const headers = Object.create(null)
-    request.forEach((key, value) => { headers[key] = value })
+    let remaining = route.maxHeaderSize
+    request.forEach((key, value) => {
+      if (remaining < 0) return
+      remaining -= Buffer.byteLength(key) + Buffer.byteLength(value)
+      if (remaining >= 0) headers[key] = (key === 'connection' || key === 'accept-encoding') && headers[key] ? headers[key] + ',' + value : value
+    })
+    if (remaining < 0) return raw.writeStatus('431 Request Header Fields Too Large').end('', true)
     const query = request.getQuery()
     const method = request.getCaseSensitiveMethod()
     const req = {
       method, headers,
       url: request.getUrl() + (query ? '?' + query : ''),
       socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
-      body: (limit = maxBody) => new Promise((resolve, reject) => {
+      body: (limit = defaults.bulkMaxBytes) => new Promise((resolve, reject) => {
         raw.collectBody(limit, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
       })
     }
@@ -103,7 +108,7 @@ const bind = (server, maxConnections) => {
   return {server, route}
 }
 
-export const createUwsServer = (app, {host, port, secure, maxConnections}, handle) => {
+export const createUwsServer = (app, {host, port, secure, maxConnections, maxHeaderSize}, handle) => {
   // Reuse plain listeners up to peak concurrency. Never share TLS contexts.
   const pool = secure ? null : maxConnections ? limited : idle
   let uws, listener, address = null
@@ -140,6 +145,7 @@ export const createUwsServer = (app, {host, port, secure, maxConnections}, handl
         close()
         throw error
       }
+      listener.route.maxHeaderSize = maxHeaderSize ?? nativeHeaderSize
       listener.route.limit = maxConnections
       listener.route.handle = handle
       log(app, 'info', `µWS listening on ${host}:${address.port}`)

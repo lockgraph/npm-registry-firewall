@@ -1,6 +1,6 @@
 import {defaults} from './performance.js'
 
-const maxVersionLength = 256
+export const maxVersionLength = 256
 const maxRangeLength = 4096
 const maxTerms = 64
 

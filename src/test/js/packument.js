@@ -315,3 +315,11 @@ test('`guessDistTags` finds the latest version in the packument for each tag', a
     }
   )
 })
+
+test('bounds registry names before policy matching and dependency prefetch', async () => {
+  const name = 'x'.repeat(215)
+  const entry = {version: '1.0.0', name, dependencies: {[name]: '*', ok: '*'}}
+  const packument = {versions: {'1.0.0': entry}}
+  await assert.rejects(getDirectives({}, {packument, rules: [{deny: {name: /x/}}]}), {statusCode: 502})
+  assert.deepEqual(getDeps(packument, 1), ['ok'])
+})

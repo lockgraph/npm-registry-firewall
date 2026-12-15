@@ -4,7 +4,7 @@ import {log} from '../logger.js'
 import {getBoundContext} from './engine/common.js'
 import {loadPackument} from './engine/packument.js'
 import {warmupPipeline} from './warmup.js'
-import {isPackage} from './popularity.js'
+import {isPackage} from './package.js'
 
 const duration = n => Number.isInteger(n) && n > 0 && n <= 2 ** 31 - 1
 

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
 import {negated} from './rules.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
@@ -42,6 +43,7 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
     const fetch = r => sendRequest(ctx, {
       url: `${r}/${name}`,
       authorization,
+      forwarded: ctx.forwarded,
       maxBytes: limits?.packumentMaxBytes,
       maxDecodedBytes: limits?.packumentMaxDecodedBytes,
       packument: true
@@ -194,7 +196,7 @@ const prepare = async (ctx, boundContext, {raw, source: fresh}, {depsLimit, slot
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
   const body = jsonBuffer(packument)
   const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
-  const vary = headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
+  const vary = ctx.forwarded || headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
   const plain = dropNullEntries({
     ...headers, 'content-length': body.length, 'transfer-encoding': null, 'content-encoding': null, etag, vary
   })
@@ -315,7 +317,7 @@ export const getDeps = (packument, limit = Infinity, cache) => {
     const deps = release?.dependencies
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
     for (const name in deps) {
-      if (!Object.prototype.hasOwnProperty.call(deps, name)) continue
+      if (name.length > maxPackageLength || !Object.prototype.hasOwnProperty.call(deps, name)) continue
       names.add(name)
       if (names.size >= limit) return [...names]
     }

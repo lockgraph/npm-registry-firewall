@@ -33,6 +33,8 @@ type TAgentConfig = TPoolOptions & {http?: TPoolOptions, https?: TPoolOptions}
 type TServerConfig = {
   transport?: 'node' | 'uws'
   maxConnections?: number
+  maxHeaderSize?: number
+  maxUrlBytes?: number
   host?: string
   port?: string | number
   base?: string
@@ -119,6 +121,8 @@ type TFirewallConfigEntry = {
   registry: string | string[]
   entrypoint?: string
   token?: string
+  forwardHeaders?: string[] | '*'
+  proxyTarballs?: boolean
   rules?: TInputRule | TInputRule[]
   extend?: string
 }
@@ -145,6 +149,7 @@ type TConfig = {
     inflateQueueBytes?: number
     proxyBufferBytes?: number
     bulkMaxBytes?: number
+    bulkMaxEntries?: number
     bulkConcurrency?: number
     auditConcurrency?: number
     auditBatchSize?: number

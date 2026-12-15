@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { Buffer } from 'node:buffer'
 import { StringDecoder } from 'node:string_decoder'
 
+import {defaults} from '../performance.js'
 import { makeDeferred } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
 import { log } from '../logger.js'
@@ -34,7 +35,7 @@ const sendJson = function(data, code = 200) {
     .end(body)
 }
 
-const getBody = async function(limit = Infinity) {
+const getBody = async function(limit = defaults.bulkMaxBytes) {
   const decoder = new StringDecoder()
   let size = 0, body = ''
   await new Promise((resolve, reject) => {
@@ -71,6 +72,23 @@ const getJson = async function(limit) {
   }
 }
 
+const rejectBody = res => {
+  if (!res.destroyed && !res.writableEnded) res.writeHead(BAD_REQUEST, {connection: 'close'}).end()
+}
+
+// Only bulk consumes request bodies. Bound unknown-length uploads under the request timer.
+export const limitBody = (ctx, req, res, next) => {
+  const {headers} = req
+  const limit = ctx.config.performance.bulkMaxBytes || defaults.bulkMaxBytes
+  if (headers['content-length'] > limit) return rejectBody(res)
+  if (!headers['transfer-encoding']) return next()
+  return req.body(limit).then(body => {
+    if (res.destroyed || res.writableEnded) return
+    req.body = () => body
+    return next()
+  }, () => rejectBody(res))
+}
+
 const fail = (ctx, res, err) => {
   const code = err?.res?.statusCode || INTERNAL_SERVER_ERROR
   if (res.headersSent) res.destroy()
@@ -82,6 +100,9 @@ export const createServer = (app, config) => {
   const {host, port, secure, router, keepAliveTimeout, headersTimeout, requestTimeout} = config
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
   const handle = (req, res) => {
+    // Node exposes request-target bytes as Latin-1. µWS decodes UTF-8.
+    const size = config.transport === 'uws' ? Buffer.byteLength(req.url) : req.url.length
+    if (size > config.maxUrlBytes) return res.writeHead(414, {connection: 'close'}).end()
     const ctx = {...app}
     if (!req.body) req.body = getBody
     req.json = getJson
@@ -97,7 +118,7 @@ export const createServer = (app, config) => {
 
   const lib = secure ? https : http
   const sockets = createSocketPool()
-  const server = lib.createServer({...secure}, handle)
+  const server = lib.createServer({maxHeaderSize: config.maxHeaderSize, ...secure}, handle)
   if (config.maxConnections) server.maxConnections = config.maxConnections
   server.keepAliveTimeout = keepAliveTimeout
   server.headersTimeout = headersTimeout

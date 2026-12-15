@@ -31,14 +31,15 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   const overrides = {bulkConcurrency: 2, bulkMaxBytes: 1024, versionCacheSize: 0, proxyBufferBytes: 0, inflateMaxChunkBytes: 0, auditBatchDelay: 0}
   assert.deepEqual(options(overrides), {...options(), ...overrides})
   assert.equal(options().bulkConcurrency, 32)
-  assert.equal(options().bulkMaxBytes, 0)
+  assert.equal(options().bulkMaxBytes, 1024 * 1024)
+  assert.equal(options().bulkMaxEntries, 4096)
   assert.equal(options().packumentMaxBytes, 0)
   assert.equal(options().packumentMaxDecodedBytes, 0)
   assert.equal(options().gzipLevel, -1)
   for (const gzipLevel of [-1, 0, 1, 9]) assert.equal(options({gzipLevel}).gzipLevel, gzipLevel)
   assert.equal(options().inflateConcurrency, 0)
   assert.equal(options().backgroundConcurrency, 0)
-  for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {prefetchConcurrency: -1},
+  for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {bulkMaxEntries: 0}, {prefetchConcurrency: -1},
     {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1}, {backgroundConcurrency: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
     {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5}, {gzipLevel: -2}, {gzipLevel: 10},
@@ -154,6 +155,18 @@ test('resolves `preset` as string[]', () => {
       }]
     }]
   })
+})
+
+test('validates ingress limits and header lists at startup', () => {
+  const config = (server, forwardHeaders) => loadConfig({server, firewall: {'/r': {registry: 'http://localhost', forwardHeaders}}})
+  for (const key of ['maxUrlBytes', 'maxHeaderSize']) {
+    for (const n of [0, -1, 1.5, '4096', Infinity]) assert.throws(() => config({[key]: n}), /cfg: server/)
+  }
+  for (const list of ['authorization', [42], ['x y'], ['*'], ['a\nb']]) {
+    assert.throws(() => config({}, list), /forwardHeaders/)
+  }
+  assert.throws(() => loadConfig({server: {}, firewall: {'/r': {registry: 'http://localhost', proxyTarballs: 'false'}}}), /proxyTarballs/)
+  assert.deepEqual(config({}, ['X-Team']).firewall[0].forwardHeaders, ['x-team'])
 })
 
 test('handles `agent` opts', () => {

@@ -658,3 +658,191 @@ for (const path of ['stream', 'known']) test('streams before upstream finishes /
   const part = path === 'known' ? chunk.subarray(0, 512) : chunk
   assert.deepEqual(Buffer.concat(chunks), Buffer.concat([part, part]))
 })
+
+test('scopes forwarded headers to the profile, cache variant and redirect origin', async () => {
+  const calls = []
+  const other = http.createServer((req, res) => res.end(JSON.stringify(req.headers)))
+  other.listen(0, '127.0.0.1')
+  await once(other, 'listening')
+  const upstream = http.createServer(({headers, url}, res) => {
+    calls.push(headers)
+    if (url === '/-/away') return res.writeHead(302, {location: 'http://127.0.0.1:' + other.address().port}).end()
+    if (url === '/-/local') return res.writeHead(302, {location: '/-/echo'}).end()
+    if (url === '/-/echo') return res.end(JSON.stringify(headers))
+    const entry = {name: 'pkg', version: '1.0.0', dist: {tarball: 'url'}}
+    res.end(JSON.stringify({name: 'pkg', description: headers['x-team'], versions: {'1.0.0': entry}, time: {}, 'dist-tags': {}}))
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const registry = 'http://127.0.0.1:' + upstream.address().port
+  const forwardHeaders = ['Authorization', 'X-Team', 'X-Local']
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache: {ttl: 1}, warmup: false,
+    firewall: {
+      '/default': {registry}, '/none': {registry, forwardHeaders: []},
+      '/list': {registry, forwardHeaders}, '/all': {registry, forwardHeaders: '*'},
+      '/fixed': {registry, forwardHeaders, token: 'fixed'}
+    }
+  })
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port
+    const get = async (path, team = 'one', body) => {
+      const headers = {'X-Team': team, 'X-Local': 'local', cookie: 'secret', connection: 'keep-alive, X-Local'}
+      const res = await request({url: base + path, headers, authorization: 'Bearer test', method: body ? 'POST' : 'GET', body})
+      return JSON.parse(res.body)
+    }
+    const replies = await Promise.all(['one', 'two', 'one'].map(team => get('/list/pkg', team)))
+    assert.deepEqual(replies.map(r => r.description), ['one', 'two', 'one'])
+    assert.equal((await get('/list/pkg')).description, 'one')
+    assert.equal(calls.length, 2)
+    for (const h of calls) {
+      assert.equal(h.authorization, 'Bearer test')
+      assert.equal(h.cookie, undefined)
+      assert.equal(h['x-local'], undefined)
+    }
+    for (const key of app.cache.store.keys()) assert.doesNotMatch(key, /Bearer|one|two/)
+    await get('/list/_check/pkg/1.0.0', 'three')
+    assert.equal(calls[calls.length - 1]['x-team'], 'three')
+    await get('/list/_check/bulk', 'four', '["pkg@1.0.0"]')
+    assert.equal(calls[calls.length - 1]['x-team'], 'four')
+    await get('/none/pkg')
+    assert.equal(calls[calls.length - 1].authorization, undefined)
+    await get('/fixed/pkg')
+    assert.equal(calls[calls.length - 1].authorization, 'Bearer fixed')
+    const local = await get('/list/-/local')
+    assert.equal(local.authorization, 'Bearer test')
+    assert.equal(local.host, new URL(registry).host)
+    assert.equal(local.cookie, undefined)
+    assert.equal((await get('/default/-/echo')).authorization, undefined)
+    const all = await get('/all/-/echo')
+    assert.equal(all.cookie, 'secret')
+    assert.equal(all['x-local'], undefined)
+    assert.equal(all['accept-encoding'], 'identity')
+    const away = await get('/all/-/away')
+    for (const key of ['authorization', 'cookie', 'x-team']) assert.equal(away[key], undefined)
+  } finally {
+    await app.stop()
+    upstream.close()
+    other.close()
+  }
+})
+
+test('streams private tarballs with metadata credentials only after a policy decision', async () => {
+  const calls = []
+  let pending
+  const upstream = http.createServer((req, res) => {
+    const auth = req.headers.authorization
+    if (!auth) return res.writeHead(401).end()
+    if (req.url === '/pkg') {
+      const versions = {}
+      for (const version of ['1.0.0', '2.0.0']) {
+        versions[version] = {name: 'pkg', version, dist: {tarball: registry + '/pkg/-/pkg-' + version + '.tgz'}}
+      }
+      return res.end(JSON.stringify({name: 'pkg', versions, time: {}, 'dist-tags': {}}))
+    }
+    calls.push([req.method, auth, req.headers['x-client-id']])
+    if (auth === 'Bearer service') {
+      pending = res
+      res.writeHead(200, {'content-length': 6})
+      return res.write('abc')
+    }
+    res.end(chunk)
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const registry = 'http://127.0.0.1:' + upstream.address().port
+  const profile = {registry, proxyTarballs: true, rules: [{deny: {version: '2'}}]}
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, warmup: false,
+    firewall: {'/r': profile, '/fixed': {...profile, token: 'service', forwardHeaders: ['X-Client-ID']}}
+  })
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port
+    app.config.server.entrypoint = base
+    const get = (url, method = 'GET') => request({url, method, authorization: 'Bearer client', headers: {'x-client-id': 'ci'}})
+    const pkg = JSON.parse((await get(base + '/r/pkg')).body)
+    const url = pkg.versions['1.0.0'].dist.tarball
+    assert.equal(url, base + '/r/pkg/-/pkg-1.0.0.tgz')
+    await assert.rejects(get(url.replace('1.0.0', '2.0.0')), {statusCode: 403})
+    assert.deepEqual(calls, [])
+    assert.deepEqual((await get(url)).buffer, chunk)
+    assert.equal((await get(url, 'HEAD')).body, '')
+    // Even a six-byte archive must start reaching the client before the upstream finishes.
+    const client = http.get(url.replace('/r/', '/fixed/'), {headers: {'x-client-id': 'ci', authorization: 'Bearer ignored'}})
+    client.setTimeout(1500, () => client.destroy(Error('First bytes were buffered')))
+    const [response] = await once(client, 'response')
+    let body = ''
+    for await (const part of response) {
+      body += part
+      if (body === 'abc') pending.end('def')
+    }
+    assert.equal(body, 'abcdef')
+    assert.deepEqual(calls, [
+      ['GET', 'Bearer client', undefined], ['HEAD', 'Bearer client', undefined], ['GET', 'Bearer service', 'ci']
+    ])
+  } finally {
+    await app.stop()
+    upstream.close()
+  }
+})
+
+test('negotiates the HTTP encoding separately from the tarball format', async () => {
+  const tgz = gzipSync(chunk)
+  const seen = []
+  let encoding
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/pkg') {
+      const entry = {name: 'pkg', version: '1.0.0', dist: {tarball: 'pkg.tgz'}}
+      return res.end(JSON.stringify({name: 'pkg', versions: {'1.0.0': entry}, time: {}, 'dist-tags': {}}))
+    }
+    seen.push(req.headers['accept-encoding'])
+    if (encoding) res.setHeader('content-encoding', encoding)
+    res.end(encoding === 'gzip' ? gzipSync(tgz) : tgz)
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const registry = 'http://127.0.0.1:' + upstream.address().port
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, warmup: false,
+    firewall: {'/r': {registry, proxyTarballs: true, forwardHeaders: '*'}}
+  })
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port + '/r'
+    const get = async (value, path = '/pkg/-/pkg-1.0.0.tgz') => {
+      const headers = {'accept-encoding': value}
+      const [res] = await once(http.get(base + path, {headers}), 'response')
+      const parts = []
+      for await (const part of res) parts.push(part)
+      return {code: res.statusCode, encoding: res.headers['content-encoding'], body: Buffer.concat(parts)}
+    }
+    assert.equal((await get('*;q=0')).code, 406)
+    assert.deepEqual(seen, [])
+    const plain = await get('br, gzip, identity;q=1, *;q=0')
+    assert.equal(plain.encoding, undefined)
+    assert.deepEqual(plain.body, tgz)
+    assert.equal(seen.pop(), 'identity')
+    const onlyGzip = 'gzip, identity;q=0'
+    assert.equal((await get(onlyGzip)).code, 502)
+    encoding = 'gzip'
+    const zipped = await get(onlyGzip)
+    assert.equal(seen.pop(), onlyGzip)
+    assert.equal(zipped.encoding, 'gzip')
+    assert.deepEqual(zipped.body, gzipSync(tgz))
+    for (const value of ['identity', 'gzip;q=0, *;q=1, identity;q=0']) {
+      const rejected = await get(value)
+      assert.equal(rejected.code, 502)
+      assert.equal(rejected.encoding, undefined)
+      assert.equal(rejected.body.toString(), 'Bad Gateway')
+    }
+    assert.equal((await get('identity', '/-/other')).code, 502)
+    assert.equal((await get('br, identity;q=0', '/pkg')).code, 406)
+    assert.equal((await get('gzip;q=0.1, identity;q=1', '/pkg')).encoding, undefined)
+    assert.equal((await get('gzip, *;q=0', '/pkg')).encoding, 'gzip')
+  } finally {
+    await app.stop()
+    upstream.close()
+  }
+})

@@ -8,6 +8,7 @@ export const BAD_REQUEST =            400
 export const ACCESS_DENIED =          403
 export const NOT_FOUND =              404
 export const METHOD_NOT_ALLOWED =     405
+export const NOT_ACCEPTABLE =         406
 export const REQUEST_TIMEOUT =        408
 export const INTERNAL_SERVER_ERROR =  500
 export const BAD_GATEWAY =            502
@@ -27,6 +28,7 @@ export const statusMessages = {
   [BAD_GATEWAY]:            'Bad Gateway',
   [SERVICE_UNAVAILABLE]:    'Service Unavailable',
   [METHOD_NOT_ALLOWED]:     'Method Not Allowed',
+  [NOT_ACCEPTABLE]:         'Not Acceptable',
   [BAD_REQUEST]:            'Bad request',
 }
 
