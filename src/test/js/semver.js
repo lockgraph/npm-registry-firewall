@@ -7,7 +7,8 @@ const versions = ['0.0.0', '0.0.1', '0.0.2', '0.1.0', '0.2.0', '1.0.0', '1.2.0',
   .flatMap(v => [v + '-0', v + '-alpha.2', v + '-alpha.10', v + '-beta', v, 'v' + v + '+build.1'])
 
 test('keeps strict numeric validation on both sides of the short release path', () => {
-  for (const value of ['0.0.0', '12345.6789.1234', '12345.6789.12345', '9007199254740991.0.0']) {
+  for (const value of ['0.0.0', '12345.6789.1234', '12345.6789.12345', '9007199254740991.0.0',
+    '99999999999.0.0', '0.99999999999.0', '0.0.99999999999']) {
     assert.ok(isVersion(value))
     assert.equal(semver.compare(value, 'v' + value), 0)
   }

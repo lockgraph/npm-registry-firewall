@@ -95,6 +95,43 @@ test('prunes only definite name misses and preserves the first match for every r
   assert.deepEqual(await policies([{filter, policy: 'allow'}, miss]), ['deny', 'deny'])
 })
 
+test('shares scope checks per package and keeps negation, OR and scope changes local', async () => {
+  const rules = [
+    {deny: {'!org': ['team', '@trusted-*'], version: '1'}},
+    {warn: {org: 'other', version: '2', cond: 'or'}},
+    {allow: {org: '@team', name: '@team/pkg@1'}}
+  ]
+  const pipeline = await getPipeline(rules)
+  const check = async org => {
+    const name = org ? org + '/pkg' : 'pkg'
+    const versions = Object.fromEntries(['1.0.0', '2.0.0'].map(version => [version, {name, version}]))
+    const directives = await getDirectives({}, {packument: {name, versions}, boundContext: {name, org, pipeline}})
+    return Object.values(directives).map(r => r && r.policy)
+  }
+  assert.deepEqual(await check('@team'), ['allow', 'warn'])
+  assert.deepEqual(await check('@trusted-ci'), [false, 'warn'])
+  assert.deepEqual(await check(), ['deny', 'warn'])
+  pipeline[0][1].org.push(/^other$/g)
+  assert.deepEqual(await check('@other'), ['warn', 'warn'])
+  assert.deepEqual(await check('@team'), ['allow', 'warn'])
+})
+
+test('keeps all matching name ranges and negates their union once', async () => {
+  const name = '@team/pkg'
+  const versions = Object.fromEntries(['1.0.0', '2.0.0', '3.0.0'].map(version => [version, {name, version}]))
+  const patterns = ['other@2', '@team/*@1', '@team/pkg@3']
+  const pipeline = await getPipeline([{deny: {'!name': patterns}}, {warn: {name: patterns}}])
+  const check = async () => {
+    const result = await getDirectives({}, {packument: {name, versions}, boundContext: {name, pipeline}})
+    return Object.values(result).map(r => r?.policy)
+  }
+  assert.deepEqual(await check(), ['warn', 'deny', 'warn'])
+  pipeline[0][1].name.push(name)
+  assert.deepEqual(await check(), ['warn', undefined, 'warn'])
+  pipeline[1][1].name.push(/pkg$/g)
+  assert.deepEqual(await check(), ['warn', 'warn', 'warn'])
+})
+
 test('shares name checks only within a uniform package and keeps rule order', async () => {
   const name = '@team/pkg'
   const keys = ['1.0.0', '2.0.0']

@@ -1,6 +1,6 @@
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, defaultFilter, testFilter, matchPackageName} from '../plugins/std.js'
+import {stdPlugin, defaultFilter, testFilter, matchPackageName, matchByOrg} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
@@ -86,13 +86,14 @@ const pruneRanges = (run, keys, cache) => {
   const count = ranges.filter(Boolean).length
   if (!count) return
   run.ranges = ranges
-  if (count === 1) return
+  // Finding both extrema costs up to two comparisons per release.
+  if (count <= 2) return
   const overlaps = rangeOverlap(keys, cache)
   const keep = ranges.map(range => !range || overlaps(range))
   if (keep.every(Boolean)) return
   const retained = (_, i) => keep[i]
   run.pipeline = pipeline.filter(retained)
-  run.names = run.names?.filter(retained)
+  run.matched = run.matched?.filter(retained)
   run.ranges = run.pipeline.length > 1 ? ranges.filter(retained) : undefined
 }
 
@@ -103,23 +104,25 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   // Extensions may change entries or rules. Registry metadata can contain mixed names.
   const audit = pipeline.some(([plugin]) => plugin === auditPlugin)
   const standard = !extensions && !audit
-  const checkNames = !extensions && (keys.length > 1 || pipeline.length > 1) &&
-    pipeline.some(([plugin, opts]) => plugin === stdPlugin && typeof opts.name?.[0] === 'string')
-  const uniform = (checkNames || audit) && typeof name === 'string' && keys.every(key => versions[key].name === name)
-  let names
-  if (uniform && checkNames) {
+  const checkPackage = !extensions && (keys.length > 1 || pipeline.length > 1) &&
+    pipeline.some(([plugin, opts]) => plugin === stdPlugin && (typeof opts.name?.[0] === 'string' || standard && opts.org))
+  const uniform = (checkPackage || audit) && typeof name === 'string' && keys.every(key => versions[key].name === name)
+  let matched
+  if (uniform && checkPackage) {
     // Keep matches only for synchronous rules. Options can change while an audit is pending.
-    if (standard) names = []
+    if (standard) matched = []
     pipeline = pipeline.filter(([plugin, opts]) => {
-      const match = plugin === stdPlugin ? matchPackageName(opts, name) : undefined
-      if (match === false && opts.cond !== 'or') return false
-      names?.push(match)
+      if (plugin !== stdPlugin) return true
+      const byName = matchPackageName(opts, name, standard)
+      const org = standard && opts.org?.every(p => typeof p === 'string') ? matchByOrg(opts, boundContext?.org) : undefined
+      if (opts.cond !== 'or' && (byName === false || org === false)) return false
+      matched?.push({name: byName, org})
       return true
     })
   }
   // Extensions may mutate metadata. Only a leading audit can be batched in that case.
   const auditEnd = extensions ? 1 : pipeline.length
-  const run = {ctx, pipeline, boundContext, names, auditEnd: 0}
+  const run = {ctx, pipeline, boundContext, matched, auditEnd: 0}
   if (standard) pruneRanges(run, keys, ctx.cacheScope?.semver)
   run.timed = extensions || run.pipeline.some(([, opts]) => opts?.age || opts?.dateRange)
   if (audit && uniform && boundContext?.name) run.auditEnd = auditEnd
@@ -180,11 +183,11 @@ const failed = (ctx, plugin, error) => {
   log(ctx, 'error', `Error in plugin ${plugin.name}`, error)
 }
 
-const runRule = (run, entry, [plugin, options, rule], nameMatch) => {
+const runRule = (run, entry, [plugin, options, rule], matched) => {
   const {ctx, boundContext = {}, now} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, nameMatch)
+    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched?.name, matched?.org)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)
@@ -213,7 +216,7 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
     if (run.ranges?.[i] && !matchSets(version, run.ranges[i])) continue
     const step = pipeline[i]
     try {
-      const result = runRule(run, entry, step, run.names?.[i])
+      const result = runRule(run, entry, step, run.matched?.[i])
       if (!result) continue
       if (typeof result.then === 'function') return resume(result, step, run, entry, {start: i + 1, end})
       const match = decision(step, result)

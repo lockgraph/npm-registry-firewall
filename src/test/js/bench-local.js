@@ -26,7 +26,8 @@ const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
 const dependencies = number('dependencies', Math.min(96, packages), 0)
 assert(dependencies <= packages, '--dependencies exceeds --packages')
-const pkgName = i => 'pkg-' + String(i % packages).padStart(String(packages - 1).length, '0')
+const scopes = process.argv.includes('--scopes')
+const pkgName = i => (scopes ? '@bench/pkg-' : 'pkg-') + String(i % packages).padStart(String(packages - 1).length, '0')
 const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
 const bulk = process.argv.includes('--bulk')
@@ -39,11 +40,12 @@ const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
 const policy = process.argv.includes('--policy')
+assert(!scopes || ![audit, filter, names, ranges, bulk, policy].some(Boolean), 'Use --scopes with standard metadata rules')
 assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names with fixed releases and standard rules')
-assert(!ranges || ruleCount > 1, 'Use --ranges with --rules=2 or more')
+assert(!ranges || names || ruleCount > 1, 'Use --ranges with --names or --rules=2 or more')
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
-const rotating = names > 0 || ranges || mirrors || latest || diverse
+const rotating = [names, scopes, ranges, mirrors, latest, diverse].some(Boolean)
 const cold = rotating || process.argv.includes('--cold')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
@@ -65,11 +67,19 @@ function makeRules() {
   const version = latest ? length + (diverse ? '.x' : '.0.0') : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
-    : {policy: 'deny', name: /^pkg/, version}
-  if (names) rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
-  const rules = Array.from({length: ruleCount - 1}, (_, i) => ranges
-    ? {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
-    : {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'})
+    : {policy: 'deny', name: scopes ? '@bench/*' : /^pkg/, version}
+  if (names) {
+    rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
+    if (ranges) {
+      rule.name = rule.name.map(name => name + '@' + version)
+      delete rule.version
+    }
+  }
+  const rules = Array.from({length: ruleCount - 1}, (_, i) => {
+    if (ranges) return {policy: 'deny', version: '^' + (length + i + 1) + '.0.0'}
+    if (scopes) return {policy: 'deny', org: ['absent-' + i, '@other-' + i]}
+    return {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}
+  })
   rules.push(rule)
   return rules
 }
@@ -191,7 +201,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
-        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
+        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
     }
@@ -225,9 +235,10 @@ async function replyAudit(req, res) {
 
 function packageBody(registry, name, keys, dates, padding) {
   const versions = {}, time = {}
+  const archive = name.slice(name.indexOf('/') + 1)
   for (const [j, version] of keys.entries()) {
     if (latest) time[version] = dates[j]
-    versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${name}-${version}.tgz`}}
+    versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${archive}-${version}.tgz`}}
     if (padding) versions[version].description = padding
   }
   if (prefetch && !cold && name === 'pkg') {

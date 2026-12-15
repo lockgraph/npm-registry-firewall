@@ -50,8 +50,8 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--hot`, `--many` | One cached package, or 256 versions per package with both hot and rotating reads. |
 | `--cold` | Disable metadata and audit storage. Rotate through 128 packages with 64 versions each by default. |
 | `--filter`, `--audit` | Custom filter or local critical advisory. Add `--cold` to rotate packages. |
-| `--rules=N`, `--ranges --rules=N` | Put the matching rule last. Use `--ranges` with N ≥ 2 for uncached range checks. |
-| `--names=N` | Uncached standard rule with a matching wildcard last in a list of N names. |
+| `--rules=N` | Put the matching rule last. Add `--ranges` or `--scopes` with N ≥ 2 to measure uncached version or scope checks. |
+| `--names=N` | Uncached rule with a matching wildcard last in a list of N names. Add `--ranges` to test `name@range` lists. |
 | `--latest`, `--mixed`, `--diverse` | Replace a denied latest tag, interleave dates or vary minor versions by package. All disable storage. |
 | `--policy` | Tarball redirect and denied version lookup. |
 | `--bulk` | 64 checks per POST by default. Add `--many` to distribute standard checks across packages, `--bulk-bytes=N` to pad JSON or `--route-token` for a synthetic token. |

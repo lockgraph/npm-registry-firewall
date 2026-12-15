@@ -47,7 +47,20 @@ const parse = (input, partial = false, truncate = false) => {
 
 // In a short numeric release every component fits in a safe integer.
 const safeDigits = String(Number.MAX_SAFE_INTEGER).length - 1
-const release = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const release = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
+
+// The short release expression guarantees three numeric components.
+const numeric = value => {
+  let major = 0, minor = 0, patch = 0
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '.') {
+      major = minor
+      minor = patch
+      patch = 0
+    } else patch = patch * 10 + Number(value[i])
+  }
+  return {major, minor, patch, pre: undefined, precision: 3}
+}
 
 // Validation, comparison and advisory matching often read the same versions.
 export const createSemverCache = ({versionCacheSize, rangeCacheSize} = defaults) =>
@@ -58,10 +71,7 @@ export const parsedVersion = (value, {versions, versionCacheSize} = standalone) 
   if (typeof value !== 'string' || value.length > maxVersionLength) return null
   const hit = versions.get(value)
   if (hit) return hit
-  const parts = value.length <= safeDigits && release.exec(value)
-  const result = parts
-    ? {major: +parts[1], minor: +parts[2], patch: +parts[3], pre: undefined, precision: 3}
-    : parse(value)
+  const result = value.length <= safeDigits && release.test(value) ? numeric(value) : parse(value)
   if (result && versionCacheSize) {
     if (versions.size === versionCacheSize) versions.clear()
     versions.set(value, result)
