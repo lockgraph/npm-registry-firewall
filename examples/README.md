@@ -4,23 +4,22 @@
 
 ## Check install scripts before audit
 
-Run the following command from the repository root with port 8080 free.
+From the repository root, start the example on port 8080.
 
 ```sh
 node src/main/js/cli.js examples/plugins.json
 ```
 
-[plugins.json](plugins.json) loads [install-scripts.mjs](install-scripts.mjs) from the same directory.
-It denies versions that declare a `preinstall` or `postinstall` script in their registry metadata.
-Other versions proceed to the audit plugin. The example reads script names without running the scripts.
-
-Use `http://127.0.0.1:8080/npm/` as the registry. See [Operations](../guides/operations.md) for
-single-version and bulk checks.
+[plugins.json](plugins.json) runs [install-scripts.mjs](install-scripts.mjs) before
+[audit](../guides/policies.md#npm-audit-rules). Versions declaring `preinstall` or `postinstall`
+are denied immediately. [Check a decision](../guides/operations.md#verify-a-decision)
+using `http://127.0.0.1:8080/npm/`.
 
 ## Shared package ranking
 
-[redis-popularity.mjs](redis-popularity.mjs) works with a connected `redis` v5 client and Redis 7.
-Supply the client in your own application. The firewall has no Redis dependency.
+[redis-popularity.mjs](redis-popularity.mjs) implements the
+[ranking provider](../guides/operations.md#popularity-provider). Supply a connected
+`redis` v5 client for Redis 7 in your own application.
 
 ```js
 import {createApp} from 'npm-registry-firewall'
@@ -34,10 +33,9 @@ const app = createApp({
 await app.start()
 ```
 
-This example keeps up to 200 names per route in a sorted set. The ranking resets 24 hours after
-the first observation in each window. Each instance can read up to 100 names and warm the top 20.
-Use a dedicated Redis namespace for instances that should share rankings. Set client timeouts
-and close the client after stopping the apps. See the [provider contract](../guides/operations.md#popularity-provider).
+Each sorted set holds up to 200 names per profile and expires 24 hours after its first
+observation. Each instance can read up to 100 names and warm the top 20. Use a dedicated
+Redis namespace for instances sharing rankings.
 
 ## Historical rule examples
 

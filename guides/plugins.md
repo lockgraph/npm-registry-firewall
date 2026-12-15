@@ -1,74 +1,41 @@
 # Plugins
 
-[Home](../README.md) · [Policies](policies.md)
+[Home](../README.md) · [Policy rules](policies.md) · [Runnable example](../examples/README.md#check-install-scripts-before-audit)
 
-Plugins let a policy inspect registry metadata and return a decision for a package version. A plugin runs inside the firewall process with the same privileges as the process.
+Use a [custom filter](policies.md#custom-filters) for a predicate on one rule. Use a plugin
+to return a decision directly, share checks across profiles or prepare data in advance.
 
 ## Write a plugin
 
-A plugin is a function that receives a context object. It may return a policy immediately or return a promise.
+Export a function that checks one release. For example, warn when the publisher omits
+the license from the registry metadata.
 
 ```js
-export default function installScripts({entry, options, rule}) {
-  const hooks = options.hooks || ['preinstall', 'install', 'postinstall']
-  return hooks.some(hook => entry.scripts?.[hook]) && rule.policy
+export default function missingLicense({entry}) {
+  return entry.license ? false : 'warn'
 }
 ```
 
-The context contains `entry` with registry metadata for this version, `options` paired with the plugin, the containing `rule`, and `boundContext` with request details such as package `name`, `registry`, `entrypoint`, `authorization`, `logger`, and the resolved `pipeline`. Use `boundContext.traceId` for correlation. `boundContext.clientIp` is available for client requests.
+Return `'allow'`, `'warn'` or `'deny'` to decide, or `false` or `undefined` to continue.
+The engine stops on the first truthy result. Promises are supported.
 
-The CLI and `npm-registry-firewall/core` pass context explicitly. Use `boundContext.logger` after an `await` to keep the request or background job trace. Supply any other app-specific state through plugin options or a closure. If a plugin calls `getCtx()` or `getConfig()`, run it with `createApp` from the original `npm-registry-firewall` entry point until it uses explicit context.
+| Context field | Contents |
+| --- | --- |
+| `entry` | Registry metadata for this release. |
+| `rule` | The containing rule. |
+| `options` | The options paired with the plugin, defaulting to `rule`. |
+| `boundContext` | Package `name`, `registry`, `entrypoint`, `authorization`, resolved `pipeline`, `logger`, `traceId` and, for client requests, `clientIp`. |
 
-Return `allow`, `warn`, or `deny` to finish evaluation. Return `false`, `undefined`, or another falsy value to let the next plugin or rule run. The first truthy result ends evaluation, so return only a valid policy string.
-
-This example reads script names without executing package scripts.
-
-## Register plugins
-
-For object configuration, pass named functions through the app's `plugins` option. Registration is local to that app.
-
-```js
-import {createApp} from 'npm-registry-firewall'
-
-const scripts = ({entry, options, rule}) =>
-  options.hooks.some(hook => entry.scripts?.[hook]) && rule.policy
-
-const app = createApp({
-  server: {port: 8080},
-  firewall: {
-    '/npm': {
-      registry: 'https://registry.npmjs.org',
-      rules: [{policy: 'deny', plugin: ['scripts', {hooks: ['preinstall']}]}]
-    }
-  }
-}, {plugins: {scripts}})
-
-await app.start()
-```
-
-`assertPolicy` also accepts a `plugins` map in its options. The built-in names `npm-registry-firewall/std` and `npm-registry-firewall/audit` are resolved before entries in the custom map.
-
-You can put function references directly in JavaScript config. Use a tuple to give a function its own options.
-
-```js
-const deprecated = ({entry}) => entry.deprecated ? 'warn' : false
-const rule = {
-  policy: 'deny',
-  plugin: [[installScripts, {hooks: ['preinstall']}], deprecated]
-}
-```
-
-Plugin lists run left to right. A pair is `[plugin, options]`. When a rule has a policy but no plugin, the built-in `std` plugin evaluates it. With an explicit plugin, omitted options default to the containing rule.
+Use `boundContext.logger` across awaits to preserve the trace. Pass app-specific state through
+options or a closure. See [entry point compatibility](configuration.md#javascript-api) for
+plugins that rely on implicit context.
 
 ## Load modules from configuration
 
-String references can name a built-in, an installed package, or a file. File references can be relative paths, absolute paths, or `file:` URLs.
-
-Modules must provide a default export that is a function. ESM uses `export default`. CommonJS can use `module.exports = function`. A CommonJS package or file works when resolved by Node from the config directory.
-
-The CLI takes a config filename as its first argument. Relative plugin paths resolve from that file's directory. The loader looks for packages there using Node's `require.resolve` and falls back to a dynamic import from the firewall module. For an object passed directly to `createApp`, relative references resolve from the current working directory.
-
-The included [plugin example](../examples/plugins.json) loads [install-scripts.mjs](../examples/install-scripts.mjs) beside its config. Run it with `node src/main/js/cli.js examples/plugins.json`.
+In a profile's `rules`, reference the module by file, `file:` URL or package name.
+Pair it with an options object as `[plugin, options]`. The
+[install scripts example](../examples/install-scripts.mjs) checks the selected script
+names without executing them.
 
 ```json
 {
@@ -77,30 +44,63 @@ The included [plugin example](../examples/plugins.json) loads [install-scripts.m
 }
 ```
 
-For a chain, nest each plugin and its options as a pair, for example `[["@team/policy", {"mode":"strict"}], "./fallback.mjs"]`.
+Relative file references start in the configuration file's directory. For an object passed
+to `createApp`, they start in the working directory. The loader tries Node's `require.resolve`
+there, then falls back to dynamic import from the firewall module. Export a function using
+ESM `export default` or CommonJS `module.exports`.
+
+## Register plugins
+
+Register a name locally when [creating an app](configuration.md#javascript-api).
+Given a configuration whose rules refer to `"scripts"`, supply the function in the plugin map.
+
+```js
+import {createApp} from 'npm-registry-firewall'
+import scripts from './examples/install-scripts.mjs'
+
+const app = createApp(config, {plugins: {scripts}})
+await app.start()
+```
+
+`assertPolicy` accepts the same `plugins` map in its options. Built-in names
+`npm-registry-firewall/std` and `npm-registry-firewall/audit` take precedence over registered
+names, which take precedence over module lookup.
+
+In JavaScript you can pass functions directly. A list runs left to right. Nest each options
+pair inside the list. An explicit `plugin` replaces the implicit standard check.
+
+```js
+const deprecated = ({entry}) => entry.deprecated ? 'warn' : false
+const rule = {
+  policy: 'deny',
+  plugin: [[scripts, {hooks: ['preinstall']}], deprecated]
+}
+```
 
 ## Errors and hooks
 
-Plugin modules are resolved once per route before the server starts listening. A missing module or an export that is not a function makes `app.start()` reject. Fix the module reference or export, then start the app again.
+- **Startup.** Modules resolve once per profile before listening. A missing module or a
+  non-function export makes `app.start()` reject.
+- **Evaluation.** A thrown error or rejected promise is logged and the next step runs.
+  Catch errors and return `'deny'` if failure must block a release. The built-in audit
+  plugin has [specific failure responses](policies.md#failure-behavior).
+- **Warmup.** An optional `plugin.warmup(context)` can run during [startup, refresh](operations.md#startup-and-refresh)
+  or [prefetch](operations.md#dependency-prefetch), concurrently with requests. Errors are
+  logged. Keep the check usable with a cold cache.
 
-If a plugin throws or rejects while checking a version, the firewall logs the error and continues to the next plugin or rule. This is fail-open for that plugin. Return `deny` explicitly when a failed check must block the version. The built-in audit plugin returns HTTP 502 for invalid advisory ranges and HTTP 503 when its [queue](configuration.md#performance) is full.
-
-Plugins may define an optional `warmup` function. It can run during [startup, refresh or dependency prefetch](operations.md#cache-and-warmup), concurrently with requests.
-
-Use the hook to populate the same cache as the version check. Always support a cold cache.
-Limit concurrent work and keep per-package data bounded.
-
-Warmup receives `name`, `registry`, `logger`, optional `org`, `traceId`, `clientIp` and separate plugin options. If options are the rule itself, only the package context is passed. Errors are logged and do not stop the proxy.
+The hook receives `name`, `registry`, `logger` and optional `org`, `traceId` and `clientIp`.
+Explicit plugin options merge into this object. The containing rule is omitted when no
+separate options are provided.
 
 ## Trust and TypeScript
 
-Treat every plugin as trusted code. It runs in the proxy process and can access registry credentials through `boundContext.authorization`. Load only code you have reviewed and keep credentials out of plugin logs.
+Plugins run with the proxy's privileges and can access registry credentials. Review modules
+before loading them and keep authorization data out of logs.
 
-The package exports TypeScript definitions for `TPlugin`, `TValidationContext`, and `TPolicy`. Use `TPlugin` to type the options and return value.
+The package exports `TPlugin`, `TValidationContext` and `TPolicy`.
 
 ```ts
 import type {TPlugin} from 'npm-registry-firewall'
 
-const policy: TPlugin<{hooks: string[]}> = ({entry, options, rule}) =>
-  options.hooks.some(hook => entry.scripts?.[hook]) ? rule.policy || 'deny' : false
+const deprecated: TPlugin = ({entry}) => entry.deprecated ? 'warn' : false
 ```
