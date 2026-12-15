@@ -37,9 +37,12 @@ Each sorted set holds up to 200 names per profile and expires 24 hours after its
 observation. Each instance can read up to 100 names and warm the top 20. Use a dedicated
 Redis namespace for instances sharing rankings.
 
+## OSI preset
+
+Load the [OSI preset](osi-compliant-licenses.json) with
+`extends: './examples/osi-compliant-licenses.json'` on a profile. See [license matching](../guides/policies.md#osi-licenses).
+
 ## Historical rule examples
 
-[QIWI rules](qiwi-std-firewall-rules.js) combine version restrictions with publisher exceptions.
-[License filtering](osi-compliant-licenses.js) shows a custom predicate using a historical license list.
-Both files are CommonJS snippets. Review the policies and save them as `.cjs` before reusing them in an
-ES module project. Check the current license list and handle missing license metadata in your own filter.
+[QIWI rules](qiwi-std-firewall-rules.js) combine version restrictions with
+publisher exceptions. Review them and save as `.cjs` before reuse in an ES module project.

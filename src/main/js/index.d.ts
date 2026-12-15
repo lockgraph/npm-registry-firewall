@@ -55,9 +55,10 @@ export type TPolicy = 'allow' | 'deny' | 'warn'
 
 type TRule = {
   policy?: TPolicy
+  cond?: 'and' | 'or'
   name?: string | RegExp | Array<string | RegExp>
   org?: string | RegExp | Array<string | RegExp>
-  dateRange?: [string, string]
+  dateRange?: [string | number, string | number]
   age?: number | [number] | [number, number]
   version?: string,
   license?: string | RegExp | Array<string | RegExp>
@@ -66,6 +67,20 @@ type TRule = {
   extend?: string
   plugin?: TPluginConfig
 }
+
+type TFields = Pick<TRule, 'name' | 'org' | 'dateRange' | 'age' | 'version'> & {
+  license?: string | string[]
+  username?: string | string[]
+}
+type TConditions = TFields & {[K in keyof TFields as `!${K}`]?: TFields[K]} & Pick<TRule, 'cond'>
+type TFilter = NonNullable<TRule['filter']>
+type TBody = TConditions & {filter?: never, '!filter'?: never}
+  | Partial<Record<keyof TConditions, never>> & ({filter: TFilter, '!filter'?: never} | {'!filter': TFilter, filter?: never})
+type TEnvelope = {
+  [K in TPolicy]: Record<K, TBody> & Partial<Record<Exclude<TPolicy, K> | keyof TRule, never>>
+}[TPolicy]
+type TInputRule = TRule & Partial<Record<TPolicy, never>> | TEnvelope
+  | TRule & {plugin: TPluginConfig} & Partial<Record<TPolicy, string>>
 
 type TPluginRef = string | TPlugin
 type TPluginSpec = TPluginRef | [TPluginRef, any]
@@ -104,7 +119,7 @@ type TFirewallConfigEntry = {
   registry: string | string[]
   entrypoint?: string
   token?: string
-  rules?: TRule | TRule[]
+  rules?: TInputRule | TInputRule[]
   extend?: string
 }
 
@@ -202,7 +217,7 @@ export function getMetricsDigest(): Record<string, any>
 export function assertPolicy(opts: {
   name: string
   version: string
-  rules: TRule | TRule[]
+  rules: TInputRule | TInputRule[]
   registry: string
   plugins?: Record<string, TPlugin>
   token?: string

@@ -5,15 +5,15 @@ import {isSplitCache} from './cache.js'
 import {poolOptions} from './http/agent.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
-import {normalizeFilters, pluginList} from './firewall/engine/rules.js'
+import {expandRule, normalizeFilters, pluginList} from './firewall/engine/rules.js'
 
-const populateExtra = (target) => {
+const populateExtra = (target, normalize) => {
   const preset = target.extends || target.preset
   const res = preset
     ? mergeDeep({}, ...asArray(preset).map(load), target)
     : target
 
-  return {...res, _raw: {...target}}
+  return {...(normalize ? normalize(res) : res), _raw: {...target}}
 }
 
 const store = opts => !opts || typeof opts.get === 'function' ? opts || null : {
@@ -110,7 +110,8 @@ const populate = config => {
     .map((f) => {
       assert.ok(f.registry, 'cfg: firewall.registry')
 
-      const rules = asArray(f.rules || []).map(populateExtra).map(rule => {
+      const rules = asArray(f.rules || []).map(raw => {
+        const rule = populateExtra(raw, expandRule)
         assert.ok(rule.policy || rule.plugin, 'cfg: firewall.rules.policy or firewall.rules.plugin')
         return normalizeFilters({...rule, plugin: rule.plugin ? pluginList(rule.plugin) : null})
       })

@@ -4,14 +4,14 @@
 
 ## Decisions and ordering
 
-For each release, the firewall evaluates the profile's `rules` in order. **The first decision
-wins**, including `allow` and `warn`. Put exceptions before broader rules.
+Give each standard rule one outer key, `allow`, `deny` or `warn`. Put the conditions inside.
+For each release, the firewall evaluates `rules` in order. **The first decision wins.**
 
 ```js
 const rules = [
-  {policy: 'allow', name: 'legacy-lib', version: '1.2.3'},
-  {policy: 'deny', name: 'legacy-lib'},
-  {policy: 'warn', age: [0, 7]}
+  {allow: {name: 'legacy-lib', version: '1.2.3'}},
+  {deny: {name: 'legacy-lib'}},
+  {warn: {age: [0, 7]}}
 ]
 ```
 
@@ -22,14 +22,18 @@ const rules = [
 | `deny` | Hide the version | Reject |
 | No matching rule | Keep the version | Permit |
 
-Here `legacy-lib@1.2.3` bypasses both later rules. Only releases of other packages reach
-the age check. See [request flow](architecture.md#request-flow) for HTTP responses.
+Here `legacy-lib@1.2.3` bypasses the age check. To keep that check for this version,
+replace the first two rules with `{deny: {name: 'legacy-lib', '!version': '1.2.3'}}`.
+See [request flow](architecture.md#request-flow) for HTTP responses.
 
 ## Standard fields
 
-A rule without `plugin` uses `npm-registry-firewall/std`. Specify a `policy` and the fields
-to match. All specified fields must match by default (`cond: 'and'`). Use `cond: 'or'` to
-accept any matching field. A standard rule with just `policy` matches every release.
+All conditions must match by default. Set `cond: 'or'` alongside the fields to match
+any condition. An empty body such as `{deny: {}}` matches every release.
+
+Prefix a field name with `!` to negate the entire match. For example,
+`{deny: {'!license': ['MIT', 'ISC']}}` blocks releases with neither license,
+including releases without license metadata. Use each field once, with or without `!`.
 
 | Field | Example value | Match |
 | --- | --- | --- |
@@ -38,7 +42,7 @@ accept any matching field. A standard rule with just `policy` matches every rele
 | `version` | `">=2.0.0 <3.0.0"` | Semver range for all matching packages. |
 | `age` | `[0, 7]` | Days since publication. A number sets a minimum. A pair gives inclusive bounds. |
 | `dateRange` | `["2024-01-01", "2024-12-31T23:59:59.999Z"]` | Inclusive timestamps as date strings or Unix milliseconds. |
-| `license` | `"mit"` | License identifier, case-insensitive. |
+| `license` | `"mit"` | License ID or [OSI group](#osi-licenses), case-insensitive. |
 | `username` | `"trusted-bot"` | Publisher's npm username, case-insensitive. |
 
 `name`, `org`, `license` and `username` accept one string, comma-separated values or an array.
@@ -51,16 +55,26 @@ Use `"name": "eventsource@<1.1.1"` to restrict a range to one name. The built-in
 `^`, `~` and `*`. A standalone `*` matches stable releases. Each range, including the range in
 `name@range`, can contain up to 4096 characters and 64 terms.
 
+### OSI licenses
+
+The [OSI preset](../examples/osi-compliant-licenses.json) uses `{"deny": {"!license": "OSI"}}`.
+Only releases declaring a single listed ID reach the next rule. To accept additional IDs,
+use `"!license": ["OSI", "LicenseRef-Team"]`.
+
+The [bundled list](../src/main/js/firewall/plugins/osi.js) combines IDs marked `isOsiApproved`
+in [SPDX 3.29.0](https://github.com/spdx/license-list-data/blob/v3.29.0/json/licenses.json)
+with IDs in the [OSI directory](https://opensource.org/licenses), including legacy IDs.
+Matching requires no network lookup. Missing or non-string values, `UNLICENSED`, the literal
+`OSI` and compound expressions such as `MIT OR ISC` are denied by this preset.
+
 ## Custom filters
 
-A `filter` **replaces the standard field checks** on its rule. A truthy result applies the
-rule's `policy`. A falsy result continues evaluation. Filters may be asynchronous.
+Use `filter` or `!filter` as the only field inside an action. A truthy filter result
+triggers the action. With `!filter`, a falsy result triggers it instead. The firewall
+waits for asynchronous filters to resolve before applying negation.
 
 ```js
-const rule = {
-  policy: 'deny',
-  filter: ({entry}) => Boolean(entry.deprecated)
-}
+const rule = {deny: {filter: ({entry}) => Boolean(entry.deprecated)}}
 ```
 
 Filters receive the [plugin context](plugins.md#write-a-plugin) with rule settings in
@@ -112,3 +126,9 @@ All ranges still undergo validation, including excluded ones.
 | Network error without a successful fallback | Log the error and continue to the next rule. |
 | Malformed advisory data or invalid ranges | HTTP 502 if no usable response is available. The limit is 256 range terms across a package's advisories. |
 | [Audit queue](configuration.md#bulk-checks-and-advisories) at capacity | HTTP 503. |
+
+## Compatibility
+
+Existing flat rules with a `policy` field still work alongside action rules and support
+rule-level presets. Both forms use `npm-registry-firewall/std`. To negate a field, move
+the conditions inside the action and prefix the field name with `!`.

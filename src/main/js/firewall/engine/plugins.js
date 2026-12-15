@@ -1,7 +1,7 @@
 import {isAbsolute} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {asArray, require} from '../../util.js'
-import {normalizeFilters, pluginList} from './rules.js'
+import {expandRule, normalizeFilters, pluginList} from './rules.js'
 import {policyRange} from '../../semver.js'
 import std from '../plugins/std.js'
 import audit, {auditAliases, prepareAuditOptions} from '../plugins/audit.js'
@@ -23,7 +23,7 @@ const moduleUrl = (name, dir) => {
   }
 }
 
-export const normalizePipeline = rules => asArray(rules).flatMap(rule =>
+export const normalizePipeline = rules => asArray(rules).map(expandRule).flatMap(rule =>
   rule.plugin
     ? pluginList(rule.plugin).map(([plugin, options = rule]) => [plugin, options, rule])
     : [['npm-registry-firewall/std', rule, rule]]

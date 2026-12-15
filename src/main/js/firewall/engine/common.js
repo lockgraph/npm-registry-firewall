@@ -5,6 +5,7 @@ import {prefixFor} from '../../cache.js'
 import {isVersion, versionMatcher} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
+import {negated} from './rules.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
 
 export {getPipeline, normalizePipeline} from './plugins.js'
@@ -71,9 +72,10 @@ export const getDirectives = async (ctx, args) => {
 
 const configuredRanges = (pipeline, configured) => {
   if (!configured?.size || pipeline.length < 2) return
-  const ranges = pipeline.map(([, {cond, version, name}]) => {
+  const ranges = pipeline.map(([, {cond, version, name, [negated]: not}]) => {
     if (cond === 'or') return
-    if (version) return configured.get(version)
+    if (version && !not?.version) return configured.get(version)
+    if (not?.name) return
     const single = name?.length === 1 && name[0]
     const at = typeof single === 'string' ? single.indexOf('@', 1) : -1
     if (at > 0) return configured.get(single.slice(at + 1))

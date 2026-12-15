@@ -11,11 +11,11 @@ one endpoint with your team.
 
 ## Key Features
 
-- Filter releases by [standard fields][fields]
+- Combine [standard fields][fields] and negate individual checks with `!`
   - `name` — package name
   - `org` — npm scope
   - `version` — semver range
-  - `license` — license identifier
+  - `license` — license identifier or the [OSI group][osi]
   - `dateRange` — publication dates
   - `age` — days since publication
   - `username` — npm publisher
@@ -37,7 +37,7 @@ one endpoint with your team.
   "firewall": {
     "/npm": {
       "registry": "https://registry.npmjs.org",
-      "rules": [{"policy": "deny", "name": "eventsource", "version": "1.1.0"}]
+      "rules": [{"deny": {"name": "eventsource", "version": "1.1.0"}}]
     }
   }
 }
@@ -87,6 +87,7 @@ registries, lockfile URLs, local caches and direct Git or tarball dependencies.
 [uws]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/configuration.md#optional-µws-transport
 [policies]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/policies.md
 [fields]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/policies.md#standard-fields
+[osi]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/policies.md#osi-licenses
 [filters]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/policies.md#custom-filters
 [flow]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/architecture.md#request-flow
 [audit]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/policies.md#npm-audit-rules

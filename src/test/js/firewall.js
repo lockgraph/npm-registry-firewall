@@ -5,6 +5,57 @@ import {createRegistry} from '../fixtures/registry.js'
 const test = testFactory('firewall', import.meta)
 const api = testFactory('policy', import.meta, createRegistry)
 
+test('inverts each envelope predicate after matching its entire value', async () => {
+  const entry = {name: '@team/pkg', version: '1.2.3', license: 'MIT', _npmUser: {name: 'bot'},
+    time: Date.parse('2025-01-01'), now: Date.parse('2025-01-03')}
+  const check = async deny => (await getDirective({
+    entry, boundContext: {org: '@team'}, rules: [{deny}, {policy: 'allow'}]
+  })).policy
+  for (const [field, hit, miss] of [
+    ['name', ['other', '@team/pkg@1.x'], /^other/],
+    ['org', [/^other/, 'team'], 'unknown'],
+    ['version', '^1 || ^3', '2.x'],
+    ['age', [0, 2], 3],
+    ['dateRange', ['2024-01-01', '2025-01-01'], [0, 1]],
+    ['license', 'ISC, MIT', ['ISC', 'Apache-2.0']],
+    ['username', ['admin', 'Bot'], 'admin'],
+    ['filter', async ({entry}) => entry.license === 'MIT', () => false]
+  ]) {
+    assert.equal(await check({[field]: hit}), 'deny', field)
+    assert.equal(await check({['!' + field]: hit}), 'allow', field)
+    assert.equal(await check({['!' + field]: miss}), 'deny', field)
+  }
+  assert.equal(await check({name: '@team/pkg', '!version': '2.x', '!dateRange': [0, 1]}), 'deny')
+  assert.equal(await check({name: 'other', '!version': '2.x'}), 'allow')
+  assert.equal(await check({name: 'other', '!version': '2.x', cond: 'or'}), 'deny')
+  assert.equal(await check({'!version': '^1', '!license': 'OSI', cond: 'or'}), 'allow')
+  assert.equal(await check({license: '!MIT'}), 'allow')
+  assert.equal(await check({'!age': [0, 0]}), 'deny')
+  assert.equal((await getDirective({entry, rules: {policy: 'deny', age: [0, 0]}})).policy, 'deny')
+})
+
+api('accepts envelope rules alongside flat audit options in assertPolicy', async ({registry}) => {
+  const rules = [{warn: {'!version': '1.1.0'}}, {plugin: 'npm-registry-firewall/audit', deny: 'critical'}]
+  const opts = {registry, name: 'eventsource', rules}
+  assert.equal(await assertPolicy({...opts, version: '1.1.0'}), 'deny')
+  assert.equal(await assertPolicy({...opts, version: '1.1.1'}), 'warn')
+})
+
+test('matches OSI license IDs and explicit exceptions without trusting the group name', async () => {
+  const match = async (license, pattern = 'OSI') => !!await getDirective({
+    rules: [{policy: 'allow', license: pattern}], entry: {license}
+  })
+  for (const id of ['mit', 'Apache-2.0', '0BSD', 'GPL-2.0+', 'LGPL-3.0-only', 'MIT-CMU', 'Unlicense']) {
+    assert.equal(await match(id), true, id)
+  }
+  for (const value of [undefined, null, '', 'OSI', 'LicenseRef-X', 'UNLICENSED', 'MIT OR ISC', ['MIT'], {type: 'MIT'}]) {
+    assert.equal(await match(value), false)
+  }
+  assert.equal(await match('ISC', ['osi', 'LicenseRef-X']), true)
+  assert.equal(await match('licenseref-x', 'OSI, LicenseRef-X'), true)
+  assert.equal(await match('ISC', 'MIT'), false)
+})
+
 test('reuses global and sticky patterns consistently across versions', async () => {
   for (const rule of [{name: [/^pkg$/g]}, {org: [/^team$/y]}]) {
     const rules = [{policy: 'deny', ...rule}]

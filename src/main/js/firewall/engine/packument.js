@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {stdPlugin} from '../plugins/std.js'
+import {negated} from './rules.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, httpError} from '../../http/error.js'
@@ -68,7 +69,7 @@ const copy = items => Array.isArray(items)
   ? items.map(v => v instanceof RegExp ? [v.source, v.flags] : v)
   : items
 const snapshot = ([, opts]) => ({
-  policy: opts.policy, cond: opts.cond, version: opts.version,
+  policy: opts.policy, cond: opts.cond, version: opts.version, not: opts[negated],
   name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
   username: copy(opts.username), dateRange: copy(opts.dateRange)
 })
@@ -86,7 +87,7 @@ const same = (value, saved) => {
 }
 
 const matches = (a, b) => {
-  if (a.policy !== b.policy || a.cond !== b.cond || a.version !== b.version) return false
+  if (a.policy !== b.policy || a.cond !== b.cond || a.version !== b.version || a[negated] !== b.not) return false
   return same(a.name, b.name) && same(a.org, b.org) && same(a.license, b.license) &&
     same(a.username, b.username) && same(a.dateRange, b.dateRange)
 }

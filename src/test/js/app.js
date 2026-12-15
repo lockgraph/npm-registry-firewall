@@ -58,6 +58,47 @@ const test = testFactory('app', import.meta, async () => {
   }
 })
 
+test('applies the OSI preset to metadata, bulk checks and direct tarball requests', async ({registry}) => {
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache: {ttl: 1, limit: 65536},
+    firewall: {'/r': {registry, extends: './examples/osi-compliant-licenses.json', rules: [{policy: 'warn', name: 'licensed'}]}}
+  })
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port + '/r/'
+    const pkg = await request({url: base + 'licensed'})
+    assert.deepEqual(Object.keys(JSON.parse(pkg.body).versions), ['1.0.0'])
+    const body = '["licensed@1.0.0","licensed@2.0.0"]'
+    const result = await request({url: base + '_check/bulk', method: 'POST', body})
+    assert.deepEqual(JSON.parse(result.body), {'licensed@1.0.0': 'warn', 'licensed@2.0.0': 'deny'})
+    await assert.rejects(request({url: base + 'licensed/-/licensed-2.0.0.tgz'}), {statusCode: 403})
+  } finally { await app.stop() }
+})
+
+test('keeps opposite envelope rules distinct in range checks and cached decisions', async ({registry}) => {
+  const route = deny => ({registry, rules: [{deny}, {allow: {}}]})
+  const app = createApp({
+    server: {transport, port: 0}, log: {level: 'error'}, cache: {ttl: 1, limit: 65536},
+    firewall: {
+      '/one': route({version: '1.x'}),
+      '/two': route({'!version': '1.x'}),
+      '/name': route({'!name': 'licensed@1.x'}),
+      '/other': route({'!name': 'licensed'})
+    }
+  })
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port
+    const body = '["licensed@1.0.0","licensed@2.0.0"]'
+    for (const [path, first, second] of [['one', 'deny', 'allow'], ['two', 'allow', 'deny'],
+      ['name', 'allow', 'deny'], ['other', 'allow', 'allow'], ['one', 'deny', 'allow']]) {
+      const url = base + '/' + path + '/_check/bulk'
+      const res = await request({url, method: 'POST', body})
+      assert.deepEqual(JSON.parse(res.body), {'licensed@1.0.0': first, 'licensed@2.0.0': second}, path)
+    }
+  } finally { await app.stop() }
+})
+
 test('serves uncached packages without warming their dependencies', async ({send, warmups}) => {
   const res = await send('/limited/oversized')
   assert.equal(res.statusCode, 200)

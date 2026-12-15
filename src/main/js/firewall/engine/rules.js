@@ -10,6 +10,64 @@ export const pluginList = value => {
 }
 
 const checkRange = range => assert.ok(policyRange(range), 'cfg: firewall.rules.version semver')
+const timestamp = d => typeof d === 'string' ? Date.parse(d) : Number(d)
+
+export const negated = Symbol('negated')
+
+const validField = (key, value) => {
+  if (key === 'version') return typeof value === 'string' && value.trim()
+  const items = asArray(value)
+  if (key === 'age') return items.length >= 1 && items.length <= 2 &&
+    items.every(n => Number.isFinite(n) && n >= 0) && (items.length === 1 || items[0] <= items[1])
+  if (key === 'dateRange') return items.length === 2 &&
+    items.every(d => typeof d === 'string' || Number.isFinite(d)) && timestamp(items[0]) <= timestamp(items[1])
+  return ['name', 'org', 'license', 'username'].includes(key) && items.length &&
+    items.every(v => typeof v === 'string' ? v.split(',').every(s => s.trim())
+      : (key === 'name' || key === 'org') && v instanceof RegExp)
+}
+
+const invertFilter = filter => args => {
+  const result = filter(args)
+  return typeof result?.then === 'function' ? Promise.resolve(result).then(v => !v) : !result
+}
+
+const expandBody = (policy, body, fields) => {
+  const result = {policy}, not = {}
+  for (const field of fields) {
+    const value = body[field]
+    if (field === 'cond') {
+      assert.ok(fields.length > 1 && (value === 'and' || value === 'or'), 'cfg: firewall.rules.cond')
+      result.cond = value
+      continue
+    }
+    const invert = field[0] === '!'
+    const key = invert ? field.slice(1) : field
+    assert.ok(!(key in result) && validField(key, value),
+      `cfg: firewall.rules invalid or duplicate field ${field}`)
+    result[key] = key === 'age' ? asArray(value) : value
+    if (invert) not[key] = true
+  }
+  result[negated] = Object.freeze(not)
+  return result
+}
+
+// Audit rules also use action names as severity options, e.g. deny: 'critical'.
+export const expandRule = rule => {
+  const keys = Object.keys(rule)
+  const policy = keys.find(k => ['allow', 'deny', 'warn'].includes(k) && (!rule.plugin || isPlainObject(rule[k])))
+  if (!policy) {
+    assert.ok(rule.plugin || !keys.some(k => k[0] === '!'), 'cfg: firewall.rules negation requires an action body')
+    return rule
+  }
+  const body = rule[policy]
+  assert.ok(keys.length === 1 && isPlainObject(body), 'cfg: firewall.rules expected one action with an object')
+  const fields = Object.keys(body)
+  const field = fields[0]
+  if (field !== 'filter' && field !== '!filter') return expandBody(policy, body, fields)
+  const filter = body[field]
+  assert.ok(fields.length === 1 && typeof filter === 'function', 'cfg: firewall.rules expected a single filter function')
+  return {policy, filter: field === 'filter' ? filter : invertFilter(filter)}
+}
 
 const normalizeName = name => {
   const at = name.indexOf('@', 1)
@@ -27,7 +85,7 @@ export const normalizeFilters = options => {
     org: asStrOrRegexpArray(org),
     license: asStrOrRegexpArray(license),
     username: asStrOrRegexpArray(username),
-    dateRange: dateRange ? dateRange.map(d => typeof d === 'string' ? Date.parse(d) : Number(d)) : null,
+    dateRange: dateRange ? dateRange.map(timestamp) : null,
     age: age ? asArray(age) : null
   }
 }

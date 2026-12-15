@@ -32,14 +32,13 @@ plugins that rely on implicit context.
 
 ## Load modules from configuration
 
-In a profile's `rules`, reference the module by file, `file:` URL or package name.
-Pair it with an options object as `[plugin, options]`. The
+Use `plugin` as the outer key in `rules`. The plugin returns its own decision.
+Reference it by file, `file:` URL or package name. Pair it with options as `[plugin, options]`. The
 [install scripts example](../examples/install-scripts.mjs) checks the selected script
 names without executing them.
 
 ```json
 {
-  "policy": "deny",
   "plugin": ["./install-scripts.mjs", {"hooks": ["preinstall", "postinstall"]}]
 }
 ```
@@ -72,7 +71,6 @@ pair inside the list. An explicit `plugin` replaces the implicit standard check.
 ```js
 const deprecated = ({entry}) => entry.deprecated ? 'warn' : false
 const rule = {
-  policy: 'deny',
   plugin: [[scripts, {hooks: ['preinstall']}], deprecated]
 }
 ```

@@ -6,6 +6,7 @@ import {gzipSync, gunzipSync} from 'node:zlib'
 const packages = {
   d: ['0.1.0'],
   plain: ['1.0.0'],
+  licensed: ['1.0.0', '2.0.0'],
   ranges: ['1.0.0'],
   releases: ['1.0.0-RC.1', '1.0.0-rc.1', '1.0.0+build-name', '2.0.0-beta-1.0.0'],
   oversized: ['1.0.0'],
@@ -48,6 +49,7 @@ export const createRegistry = async ({advisories = defaultAdvisories, graph = {}
       const tarball = `${registry}/${name}/-/${name.split('/').pop()}-${version}.tgz`
       packument.time[version] = '2023-01-01'
       packument.versions[version] = {name, version, dist: {tarball}}
+      if (name === 'licensed' && version === '1.0.0') packument.versions[version].license = 'MIT'
     }
     if (Array.isArray(graph[name])) {
       packument.versions['1.0.0'].dependencies = Object.fromEntries(graph[name].map(dep => [dep, '*']))

@@ -78,7 +78,7 @@ module.exports = {
   firewall: {
     '/public': {
       registry: 'https://registry.npmjs.org',
-      rules: [{policy: 'deny', age: [0, 7]}]
+      rules: [{deny: {age: [0, 7]}}]
     },
     '/internal': {
       registry: 'https://packages.example.org/npm',
@@ -100,15 +100,15 @@ Use separate profiles for registries with different access boundaries.
 
 ## Presets
 
-On `server`, a profile or a rule, `extends` and `preset` are aliases. Give either one or more
-JSON or CommonJS references. Presets load synchronously via `require` in order, followed by
-local settings. Paths start in the working directory. Arrays concatenate, so inherited
-rules take precedence. Top-level configuration does not load presets.
+Set `extends` (alias `preset`) on `server` or a profile. To share rules, put them in a
+profile preset. Pass one or more JSON or CommonJS paths relative to the working directory.
+Presets load synchronously via `require` in order, followed by local settings. Arrays
+concatenate, so inherited rules take precedence. Top-level configuration does not load presets.
 
 For example, save this profile fragment as `rules.json`.
 
 ```json
-{"rules": [{"policy": "deny", "name": "eventsource@1.1.0"}]}
+{"rules": [{"deny": {"name": "eventsource@1.1.0"}}]}
 ```
 
 Use `{registry: 'https://registry.npmjs.org', extends: './rules.json'}` as the profile.
@@ -248,7 +248,7 @@ await assertPolicy({
   registry: 'https://registry.npmjs.org',
   name: 'eventsource',
   version: '1.1.0',
-  rules: [{policy: 'deny', name: 'eventsource@1.1.0'}]
+  rules: [{deny: {name: 'eventsource@1.1.0'}}]
 }, 'deny')
 ```
 

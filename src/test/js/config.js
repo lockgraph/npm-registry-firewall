@@ -12,6 +12,20 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const test = testFactory('config', import.meta)
 
+test('rejects ambiguous envelopes and invalid negated fields at startup', () => {
+  const config = rules => loadConfig({server: {}, firewall: {'/r': {registry: 'http://localhost', rules}}})
+  for (const rule of [
+    {allow: {}, deny: {}}, {warn: {}, policy: 'deny'}, {allow: {}, name: 'pkg'}, {deny: {}, plugin: 'other'},
+    {allow: null}, {deny: []}, {warn: 'pkg'}, {deny: {plugin: 'other'}}, {allow: {policy: 'deny'}},
+    {deny: {unknown: true}}, {allow: {'!!name': 'pkg'}}, {warn: {'!cond': 'or'}}, {deny: {cond: 'all', age: 2}},
+    {policy: 'allow', '!name': 'pkg'}, {allow: {cond: 'and'}}, {deny: {filter: () => true, name: 'pkg'}},
+    {deny: {name: 'pkg', '!name': 'other'}}, {allow: {'!age': 1, age: 2}}, {deny: {'!license': []}},
+    {allow: {'!org': '  '}}, {deny: {'!username': [1]}}, {deny: {'!dateRange': ['bad', 1]}},
+    {deny: {'!age': [7, 0]}}, {allow: {'!version': '^1 ||'}}, {deny: {'!name': 'pkg@^1 ||'}},
+    {warn: {'!filter': true}}, {deny: {name: 'pkg', filter: () => true}}
+  ]) assert.throws(() => config(rule), /firewall.rules/, JSON.stringify(rule))
+})
+
 test('merges per-app performance defaults and rejects unusable limits', () => {
   const options = performance => loadConfig({server: {}, firewall: {}, performance}).performance
   const overrides = {bulkConcurrency: 2, bulkMaxBytes: 1024, versionCacheSize: 0, proxyBufferBytes: 0, inflateMaxChunkBytes: 0, auditBatchDelay: 0}
