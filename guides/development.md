@@ -75,6 +75,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--packages=N`, `--versions=N` | Pool size and releases per package, with at least two releases. |
 | `--dependencies=N` | Direct dependencies selected from the pool. |
 | `--bytes=N`, `--payload=N` | Description bytes per release before compression and large pass-through response bytes. |
+| `--integrity` | Add distinct synthetic `dist.integrity` and `dist.shasum` values per release to reduce compressibility. |
 | `--slow-every=N --slow-ms=MS` | Delay every Nth package starting with the first. Try `--bulk --many --cold --concurrency=1`. |
 
 ### Read the results

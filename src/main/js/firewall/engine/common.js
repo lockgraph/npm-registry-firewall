@@ -168,6 +168,17 @@ const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, re
   }
 }
 
+// Synchronous rules share one lazy timestamp per release. Plugins get a copy.
+const timedEntry = (run, entry, time) => {
+  if (!run.standard) return {...entry, time: Date.parse(time)}
+  run.time = typeof time === 'string' ? time : Date.parse(time)
+  if (!run.timestamp) run.timestamp = () => {
+    if (typeof run.time === 'string') run.time = Date.parse(run.time)
+    return run.time
+  }
+  return entry
+}
+
 const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   const steps = boundContext?.pipeline || await getPipeline(rules)
   if (!steps.length || !keys.length) return []
@@ -178,15 +189,8 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   const apply = (start, end) => {
     for (let j = 0; j < keys.length; j++) {
       if (results[j]) continue
-      const key = keys[j]
-      let entry = versions[key]
-      if (timed) {
-        const time = Date.parse(packument.time[key])
-        // Only synchronous rules can reuse the same slot across releases.
-        if (run.standard) run.time = time
-        else entry = {...entry, time}
-      }
-      results[j] = evaluate(run, entry, start, end)
+      const key = keys[j], entry = versions[key]
+      results[j] = evaluate(run, timed ? timedEntry(run, entry, packument.time[key]) : entry, start, end)
     }
   }
 
@@ -218,7 +222,7 @@ const runRule = (run, entry, [plugin, options, rule], matched) => {
   const {ctx, boundContext = {}, now} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched, run.time)
+    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched, run.timestamp)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)

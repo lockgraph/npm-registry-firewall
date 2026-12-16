@@ -7,6 +7,27 @@ import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engi
 
 const test = testFactory('packument', import.meta)
 
+test('parses a publication date once and only when a rule needs it', async () => {
+  const keys = ['1.0.0', '2.0.0', '3.0.0']
+  const versions = Object.fromEntries(keys.map(version => [version, {version}]))
+  const time = {'1.0.0': '2020-01-01', '2.0.0': '2021-01-01', '3.0.0': '2022-01-01'}
+  const range = ['2021-01-01', '2022-01-01']
+  const pipeline = await getPipeline([
+    {allow: {cond: 'or', version: '1', '!dateRange': range}},
+    {deny: {'!version': '2', dateRange: range}},
+    {warn: {age: 0}}
+  ])
+  const parse = Date.parse, reads = []
+  try {
+    Date.parse = value => { reads.push(value); return parse(value) }
+    const result = await getDirectives({}, {packument: {versions, time}, boundContext: {pipeline}})
+    assert.deepEqual(keys.map(key => result[key].policy), ['allow', 'warn', 'deny'])
+    assert.deepEqual(reads, ['2021-01-01', '2022-01-01'])
+  } finally {
+    Date.parse = parse
+  }
+})
+
 test('uses publication dates for built-ins and isolates asynchronous filter edits', async () => {
   const keys = ['1.0.0', '2.0.0', '3.0.0']
   const versions = Object.fromEntries(keys.map(version => [version, Object.freeze({version, time: 0})]))

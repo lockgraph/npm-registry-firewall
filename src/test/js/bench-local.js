@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {createHash} from 'node:crypto'
 import {fork} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
@@ -38,6 +39,7 @@ const bulkBytes = number('bulk-bytes', 0, 0)
 const mixed = process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
 const dated = process.argv.includes('--dated')
+const integrity = process.argv.includes('--integrity')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
@@ -211,7 +213,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, integrity, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -250,6 +252,11 @@ function packageBody(registry, name, keys, dates, padding) {
   for (const [j, version] of keys.entries()) {
     if (dates) time[version] = dates[j]
     versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${archive}-${version}.tgz`}}
+    if (integrity) {
+      const id = name + '@' + version
+      versions[version].dist.integrity = 'sha512-' + createHash('sha512').update(id).digest('base64')
+      versions[version].dist.shasum = createHash('sha256').update(id).digest('hex').slice(0, 40)
+    }
     if (dated) Object.assign(versions[version], {
       license: 'MIT', main: 'index.js', type: 'module', exports: './index.js', engines: {node: '>=14'},
       keywords: ['foo', 'bar'], author: 'example', _npmUser: {name: 'me'}, gitHead: '234',

@@ -37,7 +37,12 @@ export const packageMatches = (opts, name, org) => {
 
 const signed = (match, invert) => invert && match !== undefined ? !match : match
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry, now}, cache, matched, time = entry.time) => {
+const publicationTime = (entry, timestamp) => {
+  if (timestamp === undefined) return entry.time
+  return typeof timestamp === 'function' ? timestamp() : timestamp
+}
+
+export const defaultFilter = ({options: opts, boundContext: {org}, entry, now}, cache, matched, timestamp) => {
   const {name, version, license, _npmUser} = entry
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'
@@ -55,10 +60,13 @@ export const defaultFilter = ({options: opts, boundContext: {org}, entry, now}, 
   }
   if ((matched?.org ?? matchByOrg(opts, org)) === decisive ||
       signed(matchByLicense(opts, license), not?.license) === decisive ||
-      signed(matchByUsername(opts, _npmUser), not?.username) === decisive) return decisive
-  if (signed(matchByAge(opts, time, now), not?.age) === decisive ||
-      signed(matchByDateRange(opts, time), not?.dateRange) === decisive ||
+      signed(matchByUsername(opts, _npmUser), not?.username) === decisive ||
       signed(matchByVersion(opts, version, cache), not?.version) === decisive) return decisive
+  if (opts.age || opts.dateRange) {
+    const time = publicationTime(entry, timestamp)
+    if (signed(matchByAge(opts, time, now), not?.age) === decisive ||
+        signed(matchByDateRange(opts, time), not?.dateRange) === decisive) return decisive
+  }
   return !decisive
 }
 
