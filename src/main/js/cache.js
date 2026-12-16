@@ -149,7 +149,7 @@ export const hasKey = (ctx, name) => {
 
 export const isNoCache = (ctx, kind = 'packument') => !current(ctx).caches[kind]
 
-export const shareInFlight = (ctx, name, load) => {
+export const shareInFlight = (ctx, name, load, until) => {
   const scope = current(ctx)
   const hits = ctx.round?.hits || scope.hits
   const pending = hits.get(name)
@@ -157,7 +157,8 @@ export const shareInFlight = (ctx, name, load) => {
   const work = load(scope)
   hits.set(name, work)
   const done = () => hits.delete(name)
-  work.then(done, done)
+  const lifetime = until || work
+  lifetime.then(done, done)
   return work
 }
 

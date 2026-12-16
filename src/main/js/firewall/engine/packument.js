@@ -55,7 +55,7 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
       return shareInFlight(ctx, 'GET ' + prefix + name, () => fetch(r))
     }
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
-    // Validate before cache admission. Only the loader can reuse this parsed object.
+    // Validate before cache admission. Store only the original bytes.
     if (validate || !isNoCache(ctx)) parsed = await readPackument(ctx, reply, name)
     return reply
   })
@@ -140,14 +140,15 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   // Static checks can select releases unless a retained table or denial log needs them all.
   const select = check && id && !views && !infoEnabled(ctx) && typeof version === 'string'
   const targets = select ? group?.map(item => item.version) || [version] : undefined
+  const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
     const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets})
     if (id && (check || result.body)) views?.set(key, loaded.raw, id, result, slot)
+    if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
-  const pending = targets ? JSON.stringify([key, targets]) : key
-  return (id ? shareInFlight(ctx, id + pending, load) : load()).then(report)
+  return (pending ? shareInFlight(ctx, pending, load) : load()).then(report)
 }
 
 const selectVersions = (parsed, targets, boundContext) => {
@@ -173,8 +174,9 @@ const decisionsFor = (versions, keys, results) => {
 const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets}) => {
   const {headers} = raw
   const {registry, entrypoint, name} = boundContext
-  const read = () => readPackument(ctx, raw, name)
-  const parsed = fresh || await (boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
+  // Share the admission check with other built-in policies waiting on the same bytes.
+  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
+  const parsed = await (boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
   const {source} = parsed
   const keys = selectVersions(parsed, targets, boundContext)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
@@ -200,6 +202,7 @@ const isStable = version => !/^[^+]*-/.test(version)
 
 // Keep the first release on ties. Invalid dates need the original stable sort.
 const latestVersion = (keys, time) => {
+  if (keys.length === 1) return keys[0]
   let latest, stable, latestTime = -Infinity, stableTime = -Infinity
   for (const version of keys) {
     const date = Date.parse(time[version])
@@ -254,10 +257,24 @@ const restoreTags = (tags, missing, keys, time) => {
   return tags
 }
 
+// A single remaining release needs no scan to preserve timestamp order for the ETag.
+const releaseTimes = (source, versions, only) => {
+  const time = {created: source.created, modified: source.modified}
+  if (only) {
+    if (Object.prototype.hasOwnProperty.call(source, only)) time[only] = source[only]
+    return time
+  }
+  for (const key of Object.keys(source)) {
+    if (Object.prototype.hasOwnProperty.call(versions, key)) time[key] = source[key]
+  }
+  return time
+}
+
 export const patchPackument = ({packument, directives, entrypoint, registry,
   keys = Object.keys(packument.versions), results = keys.map(key => directives[key])}) => {
   const versions = {}
   const registries = asArray(registry)
+  let count = 0, only
   for (let i = 0; i < keys.length; i++) {
     if (results[i]?.policy === 'deny') continue
     const v = packument.versions[keys[i]]
@@ -265,11 +282,10 @@ export const patchPackument = ({packument, directives, entrypoint, registry,
     if (typeof tarball !== 'string') throw httpError(BAD_GATEWAY)
     for (const r of registries) tarball = tarball.replace(r, entrypoint)
     versions[v.version] = {...v, dist: {...v.dist, tarball}}
+    only = v.version
+    count++
   }
-  const time = {created: packument.time.created, modified: packument.time.modified}
-  for (const key of Object.keys(packument.time)) {
-    if (Object.prototype.hasOwnProperty.call(versions, key)) time[key] = packument.time[key]
-  }
+  const time = releaseTimes(packument.time, versions, count === 1 ? only : undefined)
   const distTags = guessDistTags(packument['dist-tags'], versions, time)
   const latestEntry = versions[distTags.latest]
 

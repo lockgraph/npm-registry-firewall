@@ -236,13 +236,16 @@ test('keeps keyed directives and original URLs when rendering multiple routes', 
   const registry = 'https://registry.example'
   const tarball = registry + '/pkg/-/pkg-1.0.0.tgz'
   const versions = {'2.0.0': {version: '2.0.0'}, '1.0.0': {version: '1.0.0', dist: {tarball}}}
-  const packument = {versions, time: {}, 'dist-tags': {latest: '2.0.0'}}
+  const time = {created: '2021-01-01', modified: '2023-01-01', '2.0.0': '2023-01-01', '1.0.0': '2022-01-01'}
+  const packument = {versions, time, 'dist-tags': {latest: '2.0.0'}}
   const directives = await getDirectives({}, {packument, rules: [{version: '2', policy: 'deny'}]})
   assert.equal(directives['1.0.0'], false)
   assert.equal(directives['2.0.0'].policy, 'deny')
   for (const entrypoint of ['/a', '/b']) {
     const patched = patchPackument({packument, directives, registry, entrypoint})
     assert.deepEqual(Object.keys(patched.versions), ['1.0.0'])
+    assert.equal(patched['dist-tags'].latest, '1.0.0')
+    assert.deepEqual(patched.time, {created: time.created, modified: time.modified, '1.0.0': time['1.0.0']})
     assert.equal(patched.versions['1.0.0'].dist.tarball, entrypoint + '/pkg/-/pkg-1.0.0.tgz')
   }
   assert.equal(versions['1.0.0'].dist.tarball, tarball)

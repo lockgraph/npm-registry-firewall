@@ -180,7 +180,14 @@ export const firewall = ({base, record, registry, rules, entrypoint, token, prox
     }
     if (result.deps.length) prefetchDeps(ctx, boundContext, result, queue, options)
     if (!acceptsGzip(req.headers['accept-encoding'])) return result
-    return result.gzip || compress(ctx, boundContext.packumentPrefix, name, result)
+    if (result.gzip) return result.gzip
+    const response = compress(ctx, boundContext.packumentPrefix, name, result)
+    // Keep the plain response available to late arrivals only while gzip is running.
+    if (result.pendingKey) {
+      result.gzip = response
+      shareInFlight(ctx, result.pendingKey, () => Promise.resolve(result), response)
+    }
+    return response
   }
 
   return async (ctx, req, res, next) => {

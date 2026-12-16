@@ -11,7 +11,7 @@ import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor, poolStats} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {getDirectives} from '../../main/js/firewall/engine/common.js'
-import {loadPackument} from '../../main/js/firewall/engine/packument.js'
+import {getPackument, loadPackument} from '../../main/js/firewall/engine/packument.js'
 import {checkTarball} from '../../main/js/firewall/engine/tarball.js'
 import {createCacheScope, cachePrefix} from '../../main/js/cache.js'
 import {createRegistry} from '../fixtures/registry.js'
@@ -660,6 +660,69 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
     assert.deepEqual(JSON.parse(response.body), {'a@1.0.0': 'deny', 'a@1.0.1': 'deny'})
   } finally {
     await app.stop()
+  }
+})
+
+test('shares the first parse across routes without sharing their tarball URLs', async () => {
+  const {registry, close} = await createRegistry()
+  const cacheScope = createCacheScope({ttl: 10000})
+  let reads = 0
+  const ctx = {cacheScope, config: {}, inflater: {run(ctx, data) {
+    reads++
+    return gunzip(ctx, data)
+  }}}
+  const bound = {registry, name: 'd', pipeline: [], packumentPrefix: cachePrefix('packument', registry)}
+  const read = async base => {
+    const result = await getPackument(ctx, {base, boundContext: {...bound, entrypoint: base}})
+    return JSON.parse(result.body).versions['0.1.0'].dist.tarball
+  }
+  try {
+    assert.deepEqual(await Promise.all([read('/a'), read('/b')]), ['/a/d/-/d-0.1.0.tgz', '/b/d/-/d-0.1.0.tgz'])
+    assert.equal(reads, 1)
+    assert.equal(cacheScope.hits.size, 0)
+  } finally {
+    cacheScope.stop()
+    closeAgents(ctx.config)
+    await close()
+  }
+})
+
+test('shares uncached metadata only until gzip succeeds or fails', async () => {
+  const zlib = new URL('../fixtures/paused-gzip.js', import.meta.url).href
+  const {events} = await import(zlib)
+  const {registry, close} = await createRegistry()
+  const app = createApp({
+    server: {transport, port: 0}, cache: false, zlib, log: {level: 'error'}, firewall: {'/r': {registry}}
+  })
+  let reads = 0, release, compressed
+  events.on('read', () => reads++)
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/d'
+    for (const error of [null, Error('gzip failed')]) {
+      reads = 0
+      const started = once(events, 'compress')
+      compressed = request({url, gzip: true})
+      release = (await started)[0]
+      const plain = await request({url})
+      await assert.rejects(request({url, headers: {'if-none-match': plain.headers.etag}}), {statusCode: 304})
+      assert.equal(reads, 1)
+      const other = await request({url, authorization: 'Bearer private-token'})
+      assert.equal(JSON.parse(other.body).description, 'Private')
+      assert.equal(reads, 2)
+      release(error)
+      release = undefined
+      if (error) await assert.rejects(compressed, {statusCode: 500})
+      else assert.equal((await compressed).body, plain.body)
+      await request({url})
+      assert.equal(reads, 3)
+    }
+  } finally {
+    release?.()
+    await compressed?.catch(() => {})
+    events.removeAllListeners()
+    await app.stop()
+    await close()
   }
 })
 
