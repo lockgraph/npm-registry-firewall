@@ -780,6 +780,16 @@ test('round-trips incompressible gzip input across the native chunk boundary', a
   }
 })
 
+test('keeps distant gzip matches across history window boundaries', async () => {
+  for (const size of [512, 1024, 4096, 8192, 16384]) {
+    const data = randomBytes(size)
+    data.copy(data, size * 3 / 4, 0, size / 4)
+    const body = await gzip({}, data)
+    assert.ok(body.length < size)
+    assert.deepEqual(await gunzip({}, body), data)
+  }
+})
+
 test('filters uncached metadata on every read regardless of the actual registry encoding', async () => {
   const seen = []
   const server = http.createServer((req, res) => {

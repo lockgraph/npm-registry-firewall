@@ -96,6 +96,9 @@ npm run bench:local -- --core --memory --mixed --packages=64 --bytes=256 --reque
   `peakMB` is peak RSS since process start.
 - `heapMB` measures used V8 heap, `heapTotalMB` its capacity. Where available,
   `v8BytesPerRequest` includes temporary allocations. Array buffers count toward external memory.
+- With `--memory`, runtimes that expose `process.getActiveResourcesInfo()` also report
+  `resources` after each idle interval. Check for sockets and timers that survive shutdown.
+  The benchmark's IPC pipe stays open until the last result reaches the parent.
 
 On macOS, if RSS stays high as heap and buffers shrink, compare a run prefixed with
 `MallocMediumZone=0`. The effect depends on the [allocator](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c)

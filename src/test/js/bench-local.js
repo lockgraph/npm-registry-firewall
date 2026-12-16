@@ -63,9 +63,15 @@ assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standar
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
 const mib = bytes => +(bytes / 1048576).toFixed(1)
-const snapshot = () => {
+const snapshot = (includeResources = false) => {
   const {rss, heapUsed, heapTotal, external, arrayBuffers} = process.memoryUsage()
-  return {rssMB: mib(rss), heapMB: mib(heapUsed), heapTotalMB: mib(heapTotal), externalMB: mib(external), buffersMB: mib(arrayBuffers)}
+  const usage = {rssMB: mib(rss), heapMB: mib(heapUsed), heapTotalMB: mib(heapTotal), externalMB: mib(external), buffersMB: mib(arrayBuffers)}
+  if (includeResources && process.getActiveResourcesInfo) {
+    const resources = Object.create(null)
+    for (const type of process.getActiveResourcesInfo()) resources[type] = (resources[type] || 0) + 1
+    usage.resources = resources
+  }
+  return usage
 }
 
 const absentOrgs = i => regex ? [new RegExp('^absent-' + i), /^@other/] : ['absent-' + i, '@other-' + i]
@@ -138,7 +144,7 @@ async function serve(root, registry, mode, dir) {
       await new Promise(resolve => setTimeout(resolve, idleMs))
       global.gc()
     }
-    const after = snapshot()
+    const after = snapshot(memory)
     const peakMB = mib(process.resourceUsage().maxRSS * 1024)
     process.send({round, idleMs, stopped: last, busy, allocatedBytes, cpu: user + system,
       peakMB, ...after, performance: app.config.performance, samples})

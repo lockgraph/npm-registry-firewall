@@ -6,6 +6,9 @@ import {createSlots, defaults} from './performance.js'
 import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE} from './http/error.js'
 import {makeDeferred} from './util.js'
 
+// Keep room for deflate lookahead even on tiny inputs.
+const minGzipWindow = 1024
+
 // The last gzip member can only shrink the estimate. Leave one byte free
 // so an exact fit doesn't trigger another allocation.
 export const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = defaults, maxOutputLength) => {
@@ -28,9 +31,12 @@ const codec = method => {
       const options = ctx.config?.performance
       if (method === 'gunzip') return native(buffer, inflateOptions(buffer, options, maxOutputLength))
       // Leave room for gzip framing. zlib can allocate another chunk if needed.
-      const {Z_DEFAULT_CHUNK, Z_MIN_CHUNK} = zlib.constants
+      const {Z_DEFAULT_CHUNK, Z_MIN_CHUNK, Z_DEFAULT_WINDOWBITS} = zlib.constants
       const chunkSize = Math.min(Z_DEFAULT_CHUNK, buffer.length + Z_MIN_CHUNK)
-      return native(buffer, {level: options?.gzipLevel, chunkSize})
+      // Size the history window to the known input, capped at the codec default.
+      const window = Math.max(minGzipWindow, 2 * buffer.length)
+      const windowBits = Math.min(Z_DEFAULT_WINDOWBITS, Math.ceil(Math.log2(window)))
+      return native(buffer, {level: options?.gzipLevel, chunkSize, windowBits})
     }
 
     return invoke(ctx, async () => {
