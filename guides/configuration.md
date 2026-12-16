@@ -241,7 +241,7 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this size. Zero streams all nonempty bodies. |
 | `gzipLevel` | -1 | Native gzip level for responses and outgoing requests. −1 uses the codec default, 0 stores blocks, 1–9 increase effort. |
 | `inflateMaxChunkBytes` | 262144 | Maximum estimated native gunzip output chunk in bytes. Zero uses the codec default. |
-| `inflateRatio` | 16 | Multiplier on compressed bytes for chunk estimation. |
+| `inflateRatio` | 64 | Multiplier on compressed bytes when estimating the gunzip buffer size. |
 | `inflateConcurrency` | 0 | Simultaneous metadata decompressions. Zero delegates scheduling to the codec. |
 | `inflateQueueSize` | 128 | Waiting jobs. Zero disables waiting. |
 | `inflateQueueBytes` | 16777216 | Compressed bytes waiting. Zero disables waiting. |
@@ -256,7 +256,8 @@ HTTP 502, upstream inactivity with 504 and a total deadline with 408. Once strea
 has started, it closes the connection instead. The firewall does not retry failed transfers.
 
 Native gunzip enforces the decoded limit across gzip members during decompression.
-The configured chunk cap, decoded limit and gzip trailer can reduce the chunk estimate.
+The chunk estimate is capped by `inflateMaxChunkBytes`, the decoded limit and
+the final gzip member's reported size plus one byte to avoid a second allocation.
 Small estimates use the codec default. A custom codec allocates its output before the size check.
 
 With positive `inflateConcurrency`, client and background work share slots. One buffer

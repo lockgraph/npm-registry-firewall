@@ -20,7 +20,7 @@
     "versionCacheSize": 256,
     "rangeCacheSize": 64,
     "inflateMaxChunkBytes": 262144,
-    "inflateRatio": 16,
+    "inflateRatio": 64,
     "inflateConcurrency": 0,
     "inflateQueueSize": 128,
     "inflateQueueBytes": 16777216,

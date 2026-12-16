@@ -4,7 +4,7 @@ import {EventEmitter, once} from 'node:events'
 import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {constants, gzipSync} from 'node:zlib'
-import {createInflater, gzip, gunzip} from '../../main/js/zip.js'
+import {createInflater, gzip, gunzip, inflateOptions} from '../../main/js/zip.js'
 import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
@@ -825,6 +825,19 @@ test('applies current packument limits to entries from a cache provider', async 
   }
 })
 
+test('bounds the gunzip estimate independently of the reported size', () => {
+  const input = Buffer.alloc(1024)
+  const estimate = (size, options, limit) => {
+    input.writeUInt32LE(size, input.length - 4)
+    return inflateOptions(input, options, limit).chunkSize
+  }
+  assert.equal(estimate(48000), 48001)
+  assert.equal(estimate(0xffffffff), 64 * input.length)
+  assert.equal(estimate(48000, {inflateRatio: 64, inflateMaxChunkBytes: 32768}), 32768)
+  assert.equal(estimate(48000, undefined, 24000), 24000)
+  assert.equal(estimate(0), undefined)
+})
+
 test('keeps gunzip output intact across chunk sizes and rejects truncation', async () => {
   const body = randomBytes(96 * 1024)
   const input = gzipSync(body)
@@ -837,6 +850,9 @@ test('keeps gunzip output intact across chunk sizes and rejects truncation', asy
   }
   const joined = Buffer.concat([input, gzipSync('!')])
   assert.deepEqual(await gunzip({}, joined), Buffer.concat([body, Buffer.from('!')]))
+  const invalid = Buffer.from(input)
+  invalid.writeUInt32LE(0xffffffff, invalid.length - 4)
+  await assert.rejects(gunzip({}, invalid))
 })
 
 for (const path of ['stream', 'known']) test('streams before upstream finishes /' + path, async ({url, finish}) => {

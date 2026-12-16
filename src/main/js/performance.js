@@ -10,7 +10,7 @@ export const defaults = Object.freeze({
   proxyMaxBytes: 512 * 1024 * 1024,
   gzipLevel: constants.Z_DEFAULT_COMPRESSION,
   inflateMaxChunkBytes: 256 * 1024,
-  inflateRatio: 16,
+  inflateRatio: 64,
   inflateConcurrency: 0,
   inflateQueueSize: 128,
   inflateQueueBytes: 16 * 1024 * 1024,

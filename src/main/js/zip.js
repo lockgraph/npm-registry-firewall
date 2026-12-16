@@ -6,14 +6,14 @@ import {createSlots, defaults} from './performance.js'
 import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE} from './http/error.js'
 import {makeDeferred} from './util.js'
 
-// The last gzip member's size can only shrink the estimate. Round up to the next
-// native chunk so an exact fit doesn't trigger a second allocation.
-const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = defaults, maxOutputLength) => {
+// The last gzip member can only shrink the estimate. Leave one byte free
+// so an exact fit doesn't trigger another allocation.
+export const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = defaults, maxOutputLength) => {
   const chunk = zlib.constants.Z_DEFAULT_CHUNK
   let chunkSize = Math.min(buffer.length * inflateRatio, inflateMaxChunkBytes, maxOutputLength || Infinity)
   if (chunkSize > chunk && Buffer.isBuffer(buffer) && buffer.length >= 4) {
     const size = buffer.readUInt32LE(buffer.length - 4)
-    chunkSize = Math.min(chunkSize, (Math.floor(size / chunk) + 1) * chunk)
+    chunkSize = Math.min(chunkSize, size + 1)
   }
   const options = maxOutputLength ? {maxOutputLength} : {}
   if (chunkSize > chunk) options.chunkSize = chunkSize
