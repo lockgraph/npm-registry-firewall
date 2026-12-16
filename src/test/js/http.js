@@ -1,6 +1,6 @@
 import http from 'node:http'
 import {Buffer} from 'node:buffer'
-import {once} from 'node:events'
+import {EventEmitter, once} from 'node:events'
 import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
@@ -8,7 +8,7 @@ import {createInflater, gzip, gunzip} from '../../main/js/zip.js'
 import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
-import {closeAgents, agentFor} from '../../main/js/http/agent.js'
+import {closeAgents, agentFor, poolStats} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {getDirectives} from '../../main/js/firewall/engine/common.js'
 import {loadPackument} from '../../main/js/firewall/engine/packument.js'
@@ -281,7 +281,8 @@ test('isolates registry pools on one host through saturation and redirects', asy
     release.resolve()
     await Promise.all(pending)
     assert.equal((await get(a)).body, 'ok')
-    assert.equal(sockets.size, 3)
+    // Bun owns socket reuse independently of the configured agent.
+    if (!process.versions.bun) assert.equal(sockets.size, 3)
   } finally {
     release.resolve()
     await Promise.allSettled(pending)
@@ -331,13 +332,14 @@ test('limits queued work per protocol and resumes after saturation', async () =>
   }
 })
 
-const withStalledRegistry = async (requestTimeout, check) => {
+const withStalledRegistry = async (requestTimeout, check, maxPending) => {
   const started = makeDeferred()
   let held, closed = false, reads = 0
   const server = http.createServer((req, res) => {
     if (req.url === '/-/ok') return res.end('ok')
     if (++reads > 1) return res.writeHead(500).end()
     held = res
+    req.once('aborted', () => { closed = true })
     res.once('close', () => { closed = true })
     if (req.url === '/-/drip') {
       const timer = setInterval(() => res.write('x'), 20)
@@ -348,18 +350,18 @@ const withStalledRegistry = async (requestTimeout, check) => {
     else if (req.url === '/-/redirect') res.writeHead(302, {location: '/-/ok'})
     else res.writeHead(200, {'content-length': 512})
     res.write('x')
-    started.resolve()
+    started.resolve(res)
   }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const registry = 'http://127.0.0.1:' + server.address().port
   const app = createApp({
     server: {transport, port: 0, requestTimeout}, log: {level: 'error'},
-    agent: {keepAlive: true, maxSockets: 1}, firewall: {'/r': {registry}}
+    agent: {keepAlive: true, maxSockets: 1, maxPending}, firewall: {'/r': {registry}}
   })
   try {
     await app.start()
     const get = path => request({url: 'http://127.0.0.1:' + app.server.address().port + '/r/' + path})
-    await check(get, app, started.promise)
+    await check(get, app, started.promise, registry)
     for (let i = 0; i < 100 && !closed; i++) await sleep(5)
     assert.ok(closed)
     assert.equal(reads, 1)
@@ -369,6 +371,101 @@ const withStalledRegistry = async (requestTimeout, check) => {
     server.close()
   }
 }
+
+test('resumes queued requests after cancellation before socket assignment', async ({url}) => {
+  for (const keepAlive of [true, false]) {
+    const app = createApp({server: {}, firewall: {}, agent: {maxSockets: 1, keepAlive}})
+    const streamTo = new EventEmitter()
+    const get = target => sendRequest(app, {url: url + 'small', streamTo: target})
+    try {
+      const first = get(streamTo)
+      const next = get()
+      streamTo.emit('close')
+      await first
+      assert.equal((await next).body, 'small')
+      assert.equal(poolStats(app.config).http.queued, 0)
+    } finally {
+      await app.stop()
+    }
+  }
+})
+
+test('frees a waiting slot on disconnect before the active download finishes', () =>
+  withStalledRegistry(0, async (get, app, started) => {
+    const open = path => {
+      const socket = connect(app.server.address().port, '127.0.0.1')
+      socket.on('error', () => {})
+      socket.write(`GET /r/-/${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`)
+      return socket
+    }
+    const wait = async n => {
+      for (let i = 0; i < 100 && poolStats(app.config).http.queued !== n; i++) await sleep(5)
+      assert.equal(poolStats(app.config).http.queued, n)
+    }
+    const active = open('small')
+    await started
+    const abandoned = open('unused')
+    await wait(1)
+    assert.equal(Object.keys(agentFor(app, false).requests).length, 0)
+    abandoned.destroy()
+    await wait(0)
+    const next = get('-/ok')
+    await wait(1)
+    active.destroy()
+    assert.equal((await next).body, 'ok')
+  }, 1))
+
+test('removes expired reads and admits other origins while the queue is full', () =>
+  withStalledRegistry(100, async (_, app, started, registry) => {
+    const held = sendRequest(app, {url: registry + '/held'})
+    const response = await started
+    const ctx = {config: app.config, upstream: {pending: new Set()}}
+    const local = 'http://127.0.0.1:' + app.server.address().port
+    const expired = assert.rejects(sendRequest(ctx, {url: registry + '/expired'}), {statusCode: 408})
+    try {
+      assert.equal(poolStats(app.config).http.queued, 1)
+      assert.equal((await sendRequest(ctx, {url: local + '/healthcheck'})).statusCode, 200)
+      await expired
+      assert.equal(poolStats(app.config).http.queued, 0)
+      assert.equal(poolStats(app.config).http.active, 1)
+    } finally {
+      response.end(Buffer.alloc(511))
+      await Promise.all([held, expired])
+    }
+  }, 1))
+
+test('rejects queued calls on shutdown without dispatching them', () =>
+  withStalledRegistry(0, async (_, app, started, registry) => {
+    const active = sendRequest(app, {url: registry + '/held'})
+    const response = await started
+    const waiting = assert.rejects(sendRequest(app, {url: registry + '/waiting'}), {statusCode: 503})
+    try {
+      assert.equal(poolStats(app.config).http.queued, 1)
+      await app.stop()
+      await waiting
+    } finally {
+      response.end(Buffer.alloc(511))
+      await active
+    }
+  }))
+
+test('reclaims idle sockets when the pool cap blocks another origin', async ({url}) => {
+  const app = createApp({
+    server: {transport, port: 0}, firewall: {},
+    agent: {keepAlive: true, maxTotalSockets: 1, maxPending: 2}
+  })
+  await app.start()
+  const ctx = {config: app.config, upstream: {pending: new Set()}}
+  try {
+    assert.equal((await sendRequest(ctx, {url: url + 'small'})).body, 'small')
+    const local = 'http://127.0.0.1:' + app.server.address().port + '/healthcheck'
+    assert.equal((await sendRequest(ctx, {url: local})).statusCode, 200)
+    assert.equal(poolStats(app.config).http.queued, 0)
+    assert.equal(poolStats(app.config).http.idle, process.versions.bun ? 0 : 1)
+  } finally {
+    await app.stop()
+  }
+})
 
 for (const path of ['-/small', '-/missing', '-/redirect', 'pkg']) {
   test('releases the only socket after an unfinished registry response for ' + path, () =>
@@ -393,14 +490,14 @@ test('enforces the total deadline even if bytes keep arriving', () =>
 
 test('cancels active and queued reads on stop even without a request deadline', () =>
   withStalledRegistry(0, async (get, app, started) => {
-    const agent = agentFor(app, false)
+    const pool = () => poolStats(app.config).http
     const pending = Promise.allSettled([get('a'), get('b')])
     await started
-    for (let i = 0; i < 100 && !Object.keys(agent.requests).length; i++) await sleep(5)
-    assert.equal(Object.keys(agent.requests).length, 1)
+    for (let i = 0; i < 100 && !pool().queued; i++) await sleep(5)
+    assert.equal(pool().queued, 1)
     await app.stop()
     await pending
-    assert.equal(Object.keys(agent.requests).length, 0)
+    assert.equal(pool().queued, 0)
   }))
 
 test('keeps a shared metadata read alive when the first client disconnects', async () => {

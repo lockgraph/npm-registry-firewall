@@ -212,7 +212,12 @@ Each pool has independent limits. Use positive integers.
 | --- | --- |
 | `maxSockets`, `maxFreeSockets` | Open and idle sockets per origin within the pool. |
 | `maxTotalSockets` | All sockets in this pool across origins (Node.js 14.5+). Defaults to unlimited. |
-| `maxPending` | [Requests waiting for sockets](https://nodejs.org/api/http.html#agentrequests) in this pool. Defaults to unlimited. A full queue returns HTTP 503. |
+| `maxPending` | Requests waiting for sockets in this pool. Defaults to unlimited. When full, only requests that would need to wait receive HTTP 503. |
+
+Built-in pools drop cancelled downloads and expired requests from the queue immediately.
+At `maxTotalSockets`, Node.js can release an idle connection to another origin to free a slot.
+Bun manages its own sockets. On Bun, `maxSockets` and `maxTotalSockets` limit concurrent
+requests, `active` counts those requests and `idle` reports zero.
 
 A flat `agent` object without `http`, `https` or `registries` replaces the firewall defaults
 with [Node.js agent options](https://nodejs.org/api/http.html#new-agentoptions).

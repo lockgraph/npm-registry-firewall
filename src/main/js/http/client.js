@@ -6,7 +6,7 @@ import { Buffer } from 'node:buffer'
 import { gzip, gunzip } from '../zip.js'
 import { makeDeferred, normalizePath, dropNullEntries } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, upstreamError } from './error.js'
-import { agentFor, checkCapacity } from './agent.js'
+import { agentFor, checkCapacity, pending } from './agent.js'
 import {matchesEncoding, matchesLength, responseHeaders} from './headers.js'
 import { log } from '../logger.js'
 import { pushMetric } from '../metric.js'
@@ -142,13 +142,15 @@ const redirect = (ctx, opts, {url, location}, redirects, {resolve, reject}) => {
   }
 }
 
-const track = (ctx, owner, req, request) => {
+const track = (ctx, owner, request) => {
   const {promise, reject} = request
   const {round} = ctx
   const cancel = () => {
     request.stopped = true
     reject(httpError(REQUEST_TIMEOUT))
-    if (req.res?.complete || req.destroyed) return
+    if (request.dequeue) return request.dequeue()
+    const req = request.req
+    if (!req || req.res?.complete || req.destroyed) return
     // Node keeps destroyed requests in the agent queue until a socket frees up.
     const closed = round && !req.socket && new Promise(done => req.once('close', done))
     req.destroy()
@@ -170,12 +172,11 @@ const unbracket = hostname => hostname.startsWith('[') ? hostname.slice(1, -1) :
 
 export const sendRequest = async (ctx, opts, redirects = 10) => {
   const {url, method = 'GET', postData, data, body = postData || data, pipe, gzip: _gzip,
-    followRedirects, timeout = ctx.config?.server?.upstreamIdleTimeout ?? 30_000} = opts
+    timeout = ctx.config?.server?.upstreamIdleTimeout ?? 30_000} = opts
   const {streamTo} = opts
   if (closed(streamTo)) return
   const {protocol, host, hostname, port, pathname, search} = new URL(normalizePath(url))
   const isSecure = protocol === 'https:'
-  const lib = isSecure ? https : http
   const _body = body && (_gzip ? await gzip(ctx, Buffer.from(body)) : Buffer.from(body))
   const {round, upstream} = ctx
   if (round?.cancelled || upstream?.cancelled) throw httpError(REQUEST_TIMEOUT)
@@ -192,15 +193,30 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   }
   log(ctx, 'debug', 'HTTP >', method, url)
 
-  const s = performance.now()
-  checkCapacity(agent)
+  const queue = agent?.[pending]
+  if (!queue) checkCapacity(agent)
   const request = makeDeferred()
-  const {promise, resolve, reject} = request
-  const abort = () => {
+  request.started = performance.now()
+  request.redirects = redirects
+  if (streamTo) request.abort = () => {
     request.stopped = true
-    if (!req.res?.complete) req.destroy()
-    resolve()
+    if (request.dequeue) request.dequeue()
+    else if (request.req && !request.req.res?.complete) request.req.destroy()
+    request.resolve()
   }
+  const start = () => dispatch(ctx, opts, params, _body, request)
+  if (!queue?.defer(params, request, start)) start()
+  if (streamTo) streamTo.once('close', request.abort)
+  const owner = round || (!streamTo && !pipe && upstream)
+  if (owner) track(ctx, owner, request)
+  return request.promise
+}
+
+const dispatch = (ctx, opts, params, body, request) => {
+  const lib = params.protocol === 'https:' ? https : http
+  const {streamTo, url, followRedirects, pipe} = opts
+  const {method} = params
+  const {abort, reject, started, redirects} = request
   const fail = reason => {
     if (request.stopped) return
     request.stopped = true
@@ -208,12 +224,11 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     reject(upstreamError(ctx, reason))
     if (!req.res?.complete) req.destroy()
   }
-  request.abort = abort
   request.fail = fail
-  const req = lib.request(params, res => {
+  const req = request.req = lib.request(params, res => {
     res.req = req
     req.res = res
-    res._latency = Math.round((performance.now() - s) * 1000) / 1000
+    res._latency = Math.round((performance.now() - started) * 1000) / 1000
     pushMetric('http-time', res._latency, ctx)
     log(ctx, 'debug', 'HTTP < latency', `${res._latency}ms`, method, url)
 
@@ -227,6 +242,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
 
     if ([FOUND, PERMANENT_REDIRECT, TEMPORARY_REDIRECT].includes(statusCode) && followRedirects && location) {
       discard(res)
+      request.release?.()
       return redirect(ctx, opts, {url, location}, redirects, request)
     }
 
@@ -247,7 +263,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     receive(ctx, res, opts, request)
   })
   req.on('error', err => {
-    if (!request.stopped && (upstream || opts.download || opts.packument)) fail()
+    if (!request.stopped && (ctx.upstream || opts.download || opts.packument)) fail()
     else reject(err)
     log(ctx, 'debug', 'HTTP REQ ERROR <', method, url, err)
   })
@@ -257,11 +273,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     fail()
   })
 
-  if (streamTo) streamTo.once('close', abort)
+  params.agent?.[pending]?.slots.track(params, request)
   if (pipe) pipe.req.on('error', reject).pipe(req)
-  else req.end(_body || undefined)
-
-  const owner = round || (!streamTo && !pipe && upstream)
-  if (owner) track(ctx, owner, req, request)
-  return promise
+  else req.end(body || undefined)
 }

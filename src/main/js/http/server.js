@@ -104,11 +104,14 @@ const fail = (ctx, res, err) => {
 export const createServer = (app, config) => {
   const {host, port, secure, router, keepAliveTimeout, headersTimeout, requestTimeout} = config
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
+  const bun = process.versions.bun && config.transport !== 'uws'
   const handle = (req, res) => {
     // Node exposes request-target bytes as Latin-1. µWS decodes UTF-8.
     const size = config.transport === 'uws' ? Buffer.byteLength(req.url) : req.url.length
     if (size > config.maxUrlBytes) return res.writeHead(414, {connection: 'close'}).end()
     const ctx = {...app}
+    // Bun signals a disconnect on the request but can leave the response open.
+    if (bun) req.once('aborted', () => res.destroy())
     if (!req.body) req.body = getBody
     req.json = getJson
     res.json = sendJson

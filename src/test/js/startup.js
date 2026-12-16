@@ -230,9 +230,11 @@ test('bounds cancelled refresh requests behind a busy socket and resumes when it
     await upstream.started
     await app.start()
     for (let i = 0; i < 100 && !pool().queued; i++) await sleep(5)
-    await sleep(120)
     assert.equal(pool().queued, 1)
+    for (let i = 0; i < 100 && pool().queued; i++) await sleep(2)
+    assert.equal(pool().queued, 0)
     assert.equal(pool().active, 1)
+    assert.equal(upstream.reads, 1)
     upstream.release()
     await busy
     for (let i = 0; i < 100 && upstream.reads === 1; i++) await sleep(5)
