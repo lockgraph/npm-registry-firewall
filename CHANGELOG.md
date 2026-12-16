@@ -1,3 +1,13 @@
+## [2.16.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.0...v2.16.1) (2026-12-16)
+
+### Fixes & improvements
+* perf: adapt gzip history windows to payload size ([ab8b834](https://github.com/lockgraph/npm-registry-firewall/commit/ab8b83445ac5663f7bc258f8c16f64d2ae6de47f))
+* perf: share in-flight packument parsing and gzip responses ([5691e71](https://github.com/lockgraph/npm-registry-firewall/commit/5691e71a26a4121f4ea982b20ce97221ae8860e5))
+* perf: defer publication date parsing until required by policy rules ([56fa8dc](https://github.com/lockgraph/npm-registry-firewall/commit/56fa8dc81535d06c701cb96414d6350db4d4e061))
+* perf: reduce gunzip allocations for highly compressed metadata ([1e8baf3](https://github.com/lockgraph/npm-registry-firewall/commit/1e8baf39e85a6116c469a3149149b25e7a90ebc1))
+* perf: reduce gzip buffers and avoid copying releases for date rules ([79af62e](https://github.com/lockgraph/npm-registry-firewall/commit/79af62e4d0ed4b83806074657d4512aaed49c195))
+* fix: release cancelled registry requests and reclaim idle pool capacity ([8fed84d](https://github.com/lockgraph/npm-registry-firewall/commit/8fed84d835d69d88c6bd4e772b941adf5978cfca))
+
 ## [2.16.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.15.0...v2.16.0) (2026-12-16)
 
 ### Features
