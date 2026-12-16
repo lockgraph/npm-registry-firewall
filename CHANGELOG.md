@@ -1,3 +1,12 @@
+## [2.16.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.15.0...v2.16.0) (2026-12-16)
+
+### Features
+* feat: isolate registry connection pools and bound upstream transfers ([95a5c75](https://github.com/lockgraph/npm-registry-firewall/commit/95a5c75f1db56a9dd8a1c30c54e98289e5447a85))
+* feat: bound request inputs and stream authenticated registry downloads ([3ab3aaf](https://github.com/lockgraph/npm-registry-firewall/commit/3ab3aaf09324527de8a2d3a040aa2a444ed119a9))
+
+### Fixes & improvements
+* docs: add collapsible legacy policy syntax example ([ff77874](https://github.com/lockgraph/npm-registry-firewall/commit/ff778744bdd36080e6e49671537d2cd010e53539))
+
 ## [2.15.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.14.3...v2.15.0) (2026-12-15)
 
 ### Fixes & improvements
