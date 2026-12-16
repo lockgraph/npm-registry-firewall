@@ -2,13 +2,14 @@ import http from 'node:http'
 import https from 'node:https'
 import { once } from 'node:events'
 import { Buffer } from 'node:buffer'
-import { StringDecoder } from 'node:string_decoder'
+import { TextDecoder } from 'node:util'
 
 import {defaults} from '../performance.js'
 import { makeDeferred } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
 import { log } from '../logger.js'
 import { createUwsServer } from './uws.js'
+import {matchesLength} from './headers.js'
 
 const createSocketPool = () => {
   const sockets = new Set()
@@ -36,7 +37,7 @@ const sendJson = function(data, code = 200) {
 }
 
 const getBody = async function(limit = defaults.bulkMaxBytes) {
-  const decoder = new StringDecoder()
+  const decoder = new TextDecoder('utf-8', {fatal: true})
   let size = 0, body = ''
   await new Promise((resolve, reject) => {
     const overflow = () => {
@@ -49,9 +50,9 @@ const getBody = async function(limit = defaults.bulkMaxBytes) {
       size += chunk.length
       if (size > limit) return overflow()
       try {
-        body += decoder.write(chunk)
+        body += decoder.decode(chunk, {stream: true})
       } catch {
-        overflow() // The decoded string can also exceed the runtime limit.
+        overflow()
       }
     }
     this.once('error', reject)
@@ -61,7 +62,8 @@ const getBody = async function(limit = defaults.bulkMaxBytes) {
   // The request and its listeners can outlive the parsed JSON.
   const text = body
   body = ''
-  return text + decoder.end()
+  if (!matchesLength(this.headers, size)) throw httpError(BAD_REQUEST)
+  return text + decoder.decode()
 }
 const getJson = async function(limit) {
   try {
@@ -76,12 +78,15 @@ const rejectBody = res => {
   if (!res.destroyed && !res.writableEnded) res.writeHead(BAD_REQUEST, {connection: 'close'}).end()
 }
 
-// Only bulk consumes request bodies. Bound unknown-length uploads under the request timer.
+// Finish bounded uploads under the request timer before starting registry work.
 export const limitBody = (ctx, req, res, next) => {
   const {headers} = req
+  const length = headers['content-length']
+  const transfer = headers['transfer-encoding']
+  if (!transfer && (length === undefined || length === '0')) return next()
   const limit = ctx.config.performance.bulkMaxBytes || defaults.bulkMaxBytes
-  if (headers['content-length'] > limit) return rejectBody(res)
-  if (!headers['transfer-encoding']) return next()
+  if (length !== undefined && (!/^\d+$/.test(length) || length > limit)) return rejectBody(res)
+  if (transfer && (length !== undefined || transfer.toLowerCase() !== 'chunked')) return rejectBody(res)
   return req.body(limit).then(body => {
     if (res.destroyed || res.writableEnded) return
     req.body = () => body
@@ -122,7 +127,7 @@ export const createServer = (app, config) => {
   if (config.maxConnections) server.maxConnections = config.maxConnections
   server.keepAliveTimeout = keepAliveTimeout
   server.headersTimeout = headersTimeout
-  server.timeout = requestTimeout * 2 // Final bastion
+  server.timeout = Math.min(requestTimeout * 2, 2 ** 31 - 1)
 
   server.on('connection', socket => sockets.add(socket))
 

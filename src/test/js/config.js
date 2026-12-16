@@ -33,8 +33,10 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   assert.equal(options().bulkConcurrency, 32)
   assert.equal(options().bulkMaxBytes, 1024 * 1024)
   assert.equal(options().bulkMaxEntries, 4096)
-  assert.equal(options().packumentMaxBytes, 0)
-  assert.equal(options().packumentMaxDecodedBytes, 0)
+  assert.equal(options().packumentMaxBytes, 64 * 1024 * 1024)
+  assert.equal(options().packumentMaxDecodedBytes, 128 * 1024 * 1024)
+  assert.equal(options().proxyMaxBytes, 512 * 1024 * 1024)
+  assert.equal(options().auditMaxBytes, 8 * 1024 * 1024)
   assert.equal(options().gzipLevel, -1)
   for (const gzipLevel of [-1, 0, 1, 9]) assert.equal(options({gzipLevel}).gzipLevel, gzipLevel)
   assert.equal(options().inflateConcurrency, 0)
@@ -42,10 +44,19 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {bulkMaxEntries: 0}, {prefetchConcurrency: -1},
     {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1}, {backgroundConcurrency: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
-    {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5}, {gzipLevel: -2}, {gzipLevel: 10},
+    {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5}, {proxyMaxBytes: 0}, {auditMaxBytes: Infinity},
+    {gzipLevel: -2}, {gzipLevel: 10},
     {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},
     {inflateMaxChunkBytes: 2 ** 31}, {proxyBufferBytes: Infinity}, {bulkMaxBytes: -1}, {bulkMaxBytes: 1.5}]) {
     assert.throws(() => options(invalid), /performance/)
+  }
+})
+
+test('validates total and idle timeouts independently', () => {
+  const config = server => loadConfig({server, firewall: {}}).server
+  assert.equal(config({requestTimeout: 0}).upstreamIdleTimeout, 30_000)
+  for (const server of [{requestTimeout: -1}, {requestTimeout: 2 ** 31}, {upstreamIdleTimeout: 0}, {upstreamIdleTimeout: NaN}]) {
+    assert.throws(() => config(server), /Timeout/)
   }
 })
 
@@ -199,6 +210,17 @@ test('handles `agent` opts', () => {
   objectContaining(config2, {
     agent
   })
+})
+
+test('rejects invalid or duplicate registry pools at startup', () => {
+  const config = registries => loadConfig({server: {}, firewall: {}, agent: {registries}})
+  const url = 'https://example.org/npm'
+  for (const entry of [
+    null, {}, {url: 'file:///local'}, {url: url + '?a'}, {url: 'https://user@example.org'},
+    {url, maxSockets: 0}, {url, maxPending: 1.5}, {url, maxSocket: 1}
+  ]) assert.throws(() => config({npm: entry}), /agent\./)
+  assert.throws(() => config([]), /registries/)
+  assert.throws(() => config({a: {url}, b: {url: 'https://EXAMPLE.org:443/npm/'}}), /duplicates/)
 })
 
 test('processes `logger` opts', () => {

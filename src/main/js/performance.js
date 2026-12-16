@@ -4,8 +4,10 @@ import {log} from './logger.js'
 export const defaults = Object.freeze({
   versionCacheSize: 256,
   rangeCacheSize: 64,
-  packumentMaxBytes: 0,
-  packumentMaxDecodedBytes: 0,
+  packumentMaxBytes: 64 * 1024 * 1024,
+  packumentMaxDecodedBytes: 128 * 1024 * 1024,
+  auditMaxBytes: 8 * 1024 * 1024,
+  proxyMaxBytes: 512 * 1024 * 1024,
   gzipLevel: constants.Z_DEFAULT_COMPRESSION,
   inflateMaxChunkBytes: 256 * 1024,
   inflateRatio: 16,

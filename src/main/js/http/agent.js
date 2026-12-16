@@ -1,35 +1,10 @@
 import http from 'node:http'
 import https from 'node:https'
 import {isPlainObject} from '../util.js'
+import {defaults} from './pool-options.js'
 import {httpError, SERVICE_UNAVAILABLE} from './error.js'
 
 const pools = new WeakMap()
-const defaults = {
-  keepAliveMsecs: 20_000,
-  keepAlive: true,
-  maxSockets: 1_000,
-  timeout: 20_000
-}
-
-// Flat options keep their original Node defaults. Protocol overrides inherit shared settings.
-export const poolOptions = agent => {
-  if (!isPlainObject(agent)) return agent
-  const {http, https, ...shared} = agent
-  const flat = http === undefined && https === undefined
-  if (flat && agent.maxPending === undefined) return agent
-  const pool = (overrides = {}) => {
-    if (!isPlainObject(overrides)) throw TypeError('agent.http and agent.https must be options objects')
-    const opts = flat ? agent : {...defaults, ...shared, ...overrides}
-    for (const key of ['maxSockets', 'maxTotalSockets', 'maxFreeSockets', 'maxPending']) {
-      const n = opts[key]
-      if (n !== undefined && n !== Infinity && !(Number.isSafeInteger(n) && n > 0)) {
-        throw TypeError(`agent.${key} must be a positive integer`)
-      }
-    }
-    return opts
-  }
-  return flat ? pool() : {http: pool(http), https: pool(https)}
-}
 
 // Read the agent's waiting lists immediately before dispatch. No duplicate queue.
 export const checkCapacity = agent => {
@@ -42,15 +17,23 @@ export const checkCapacity = agent => {
   }
 }
 
-export const agentFor = (ctx, secure) => {
+const matchRegistry = (routes, secure, pathname) => {
+  for (const route of routes) {
+    if (route.secure === secure && (pathname === route.path || pathname.startsWith(route.prefix))) return route
+  }
+}
+
+export const agentFor = (ctx, secure, host, pathname) => {
   const config = ctx.config || defaults
   const opts = config.agent || defaults
   if (!isPlainObject(opts)) return opts
 
   let pool = pools.get(config)
   if (!pool) pools.set(config, pool = {})
-  const key = secure ? 'https' : 'http'
-  if (!pool[key]) pool[key] = new (secure ? https.Agent : http.Agent)(opts[key] || opts)
+  const routes = opts.registries?.get(host)
+  const route = routes && matchRegistry(routes, secure, pathname)
+  const key = route ? route.key : secure ? 'https' : 'http'
+  if (!pool[key]) pool[key] = new (secure ? https.Agent : http.Agent)(route ? route.opts : opts[key] || opts)
   return pool[key]
 }
 
@@ -68,7 +51,14 @@ export const poolStats = config => {
   const opts = config.agent || defaults
   if (!isPlainObject(opts)) return {external: stats(opts)}
   const pool = pools.get(config)
-  return {http: stats(pool?.http, opts.http || opts), https: stats(pool?.https, opts.https || opts)}
+  const result = {http: stats(pool?.http, opts.http || opts), https: stats(pool?.https, opts.https || opts)}
+  if (opts.registries) {
+    result.registries = Object.create(null)
+    for (const routes of opts.registries.values()) {
+      for (const r of routes) result.registries[r.name] = stats(pool?.[r.key], r.opts)
+    }
+  }
+  return result
 }
 
 export const closeAgents = config => {

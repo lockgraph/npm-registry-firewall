@@ -40,7 +40,7 @@ const codec = method => {
 
 export const gzip = codec('gzip')
 export const gunzip = codec('gunzip')
-export const inflatePackument = (ctx, buffer) => gunzip(ctx, buffer, ctx.config?.performance?.packumentMaxDecodedBytes)
+export const inflatePackument = (ctx, buffer) => gunzip(ctx, buffer, ctx.config?.performance?.packumentMaxDecodedBytes ?? defaults.packumentMaxDecodedBytes)
 
 // Hold compressed input only. Readers of the same packument already share one job.
 export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes}) => {

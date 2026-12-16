@@ -1,9 +1,10 @@
 import {EventEmitter} from 'node:events'
 import {STATUS_CODES, maxHeaderSize as nativeHeaderSize} from 'node:http'
 import {Buffer} from 'node:buffer'
-import {require} from '../util.js'
+import {require, utf8} from '../util.js'
 import {log} from '../logger.js'
 import {defaults} from '../performance.js'
+import {matchesLength} from './headers.js'
 
 // µWS owns framing and the lifetime of the native response.
 class Response extends EventEmitter {
@@ -74,6 +75,7 @@ class Response extends EventEmitter {
 
 // µWS retains native callbacks after close. Isolate them from the server and app.
 const idle = [], limited = []
+const combine = new Set(['connection', 'accept-encoding', 'content-length', 'transfer-encoding'])
 const bind = (server, maxConnections) => {
   const route = {}
   if (maxConnections) {
@@ -90,7 +92,7 @@ const bind = (server, maxConnections) => {
     request.forEach((key, value) => {
       if (remaining < 0) return
       remaining -= Buffer.byteLength(key) + Buffer.byteLength(value)
-      if (remaining >= 0) headers[key] = (key === 'connection' || key === 'accept-encoding') && headers[key] ? headers[key] + ',' + value : value
+      headers[key] = headers[key] !== undefined && combine.has(key) ? headers[key] + ',' + value : value
     })
     if (remaining < 0) return raw.writeStatus('431 Request Header Fields Too Large').end('', true)
     const query = request.getQuery()
@@ -100,7 +102,10 @@ const bind = (server, maxConnections) => {
       url: request.getUrl() + (query ? '?' + query : ''),
       socket: {remoteAddress: Buffer.from(raw.getRemoteAddressAsText()).toString()},
       body: (limit = defaults.bulkMaxBytes) => new Promise((resolve, reject) => {
-        raw.collectBody(limit, data => data ? resolve(Buffer.from(data).toString()) : reject(Error('Body too large')))
+        raw.collectBody(limit, data => {
+          if (!data || !matchesLength(headers, data.byteLength)) return reject()
+          try { resolve(utf8.decode(data)) } catch (error) { reject(error) }
+        })
       })
     }
     route.handle(req, new Response(raw, method === 'HEAD'))

@@ -234,8 +234,10 @@ last good snapshot. Until one succeeds, the endpoint returns HTTP 503.
 | --- | --- |
 | `ready`, `tuning` | Sampled readiness, [limits revision and transition state](configuration.md#live-concurrency-limits). Short transitions can fall between samples. |
 | `responses`, `errors` | Responses and HTTP 5xx responses since startup. Divide deltas by elapsed seconds for rates. |
+| `timeouts` | Client requests that reached the total deadline, including interrupted streams. |
+| `upstream` | Registry failures by cause. `oversized` counts size violations, `idle` counts socket stalls and `invalid` includes malformed or interrupted responses. |
 | `cache` | Source `hits` and `misses`, response or decision reuse (`viewHits`) and shared work keys outside startup and refresh (`inFlight`). |
-| `pools.http`, `pools.https` | Active, idle and queued counts with [limits](configuration.md#connection-pools). Unknown or unbounded limits are `null`. A supplied agent appears under `pools.external`. |
+| `pools.http`, `pools.https`, `pools.registries.<name>` | Active, idle and queued counts with [limits](configuration.md#connection-pools). Named pools appear under their configured names without URLs. Unknown or unbounded limits are `null`. A supplied agent appears under `pools.external`. |
 | `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate` is `null` when disabled. |
 | `metrics` | Flat metrics with app-local timings and process-wide CPU and memory. |
 

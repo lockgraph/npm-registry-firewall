@@ -4,7 +4,7 @@ import {maxHeaderSize as defaultHeaderSize} from 'node:http'
 
 import {isSplitCache} from './cache.js'
 import {headerList} from './http/headers.js'
-import {poolOptions} from './http/agent.js'
+import {poolOptions} from './http/pool-options.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
 import {expandRule, normalizeFilters, pluginList} from './firewall/engine/rules.js'
@@ -75,10 +75,12 @@ const populate = config => {
     entrypoint = `${_secure ? 'https' : 'http'}://${host}:${port}`,
     keepAliveTimeout = 61_000,
     headersTimeout = 62_000,
-    requestTimeout = 30_000
+    requestTimeout = 30_000,
+    upstreamIdleTimeout = 30_000
   }) => {
     assert.ok(transport === 'node' || transport === 'uws', 'cfg: server.transport must be "node" or "uws"')
-    for (const [key, value] of Object.entries({metricsInterval, maxUrlBytes, maxHeaderSize})) {
+    assert.ok(Number.isInteger(requestTimeout) && requestTimeout >= 0 && requestTimeout <= 2 ** 31 - 1, 'cfg: server.requestTimeout')
+    for (const [key, value] of Object.entries({metricsInterval, maxUrlBytes, maxHeaderSize, upstreamIdleTimeout})) {
       assert.ok(Number.isInteger(value) && value > 0 && value <= 2 ** 31 - 1, 'cfg: server.' + key)
     }
     assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
@@ -108,6 +110,7 @@ const populate = config => {
       healthcheck,
       ready,
       requestTimeout,
+      upstreamIdleTimeout,
       headersTimeout,
       keepAliveTimeout,
     }

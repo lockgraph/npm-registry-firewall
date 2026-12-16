@@ -58,7 +58,8 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const items = data.map(entry => {
     const match = typeof entry === 'string' && entry.length <= maxEntryLength && bulkEntry.exec(entry)
     if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
-    const [, name, , version] = match
+    const [, raw, , version] = match
+    const name = raw.includes('%') ? raw.replace(/%2f/i, '/') : raw
     if (!fitsName(name) || version.length > maxVersionLength) throw httpError(BAD_REQUEST)
     const item = {entry, name, version, policy: undefined}
     const group = shared && groups.get(name)
@@ -110,6 +111,8 @@ export const advisory = ({registry, rules, token}) => async (ctx, req, res, next
     req.timed = true
     return res.json({[`${name}@${version}`]: policy})
   }
+  const encoding = req.headers?.['content-encoding']
+  if (encoding && encoding.toLowerCase() !== 'identity') throw httpError(BAD_REQUEST)
   const data = await req.json(ctx.config?.performance?.bulkMaxBytes || defaults.bulkMaxBytes)
   const result = await checkBulk(ctx, res, data, {registry, rules, token})
   if (res.destroyed || res.writableEnded) return

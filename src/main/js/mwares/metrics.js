@@ -12,13 +12,16 @@ export const createSnapshot = (app, queue, startup, tuning) => {
   const {metrics: path, metricsInterval: intervalMs} = app.config.server
   if (!path) return
   const telemetry = app.telemetry = {samples: new Map(), responses: 0, errors: 0, hits: 0, misses: 0, viewHits: 0}
+  telemetry.upstream = {invalid: 0, oversized: 0, idle: 0}
+  telemetry.timeouts = 0
   let timer, body, headers
   const collect = () => {
     try {
       const {samples, responses, errors, hits, misses, viewHits} = telemetry
       const data = {
         timestamp: Date.now(), intervalMs, ready: startup?.ready ?? true, tuning,
-        responses, errors, cache: {hits, misses, viewHits, inFlight: app.cacheScope.hits.size},
+        responses, errors, timeouts: telemetry.timeouts, upstream: telemetry.upstream,
+        cache: {hits, misses, viewHits, inFlight: app.cacheScope.hits.size},
         metrics: getMetricsDigest(app, samples),
         pools: poolStats(app.config),
         queues: {...queue.stats(), audit: app.auditQueue.stats(), inflate: app.inflater?.stats() ?? null}

@@ -8,7 +8,7 @@ import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap} fro
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
 import {negated} from './rules.js'
-import {BAD_REQUEST, BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError} from '../../http/error.js'
+import {BAD_REQUEST, BAD_GATEWAY, REQUEST_TIMEOUT, INTERNAL_SERVER_ERROR, httpError, upstreamError} from '../../http/error.js'
 
 export {getPipeline, normalizePipeline} from './plugins.js'
 
@@ -202,8 +202,8 @@ export const getDirective = async ({rules, entry, boundContext}) => {
 }
 
 const failed = (ctx, plugin, error) => {
-  if (plugin === auditPlugin && error?.statusCode === SERVICE_UNAVAILABLE) throw error
-  if (error instanceof InvalidAdvisoryRange) throw httpError(BAD_GATEWAY)
+  if (plugin === auditPlugin && (error?.statusCode >= INTERNAL_SERVER_ERROR || error?.statusCode === REQUEST_TIMEOUT)) throw error
+  if (error instanceof InvalidAdvisoryRange) throw upstreamError(ctx)
   log(ctx, 'error', `Error in plugin ${plugin.name}`, error)
 }
 

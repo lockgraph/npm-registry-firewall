@@ -3,49 +3,49 @@ import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
 import {negated} from './rules.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
+import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
-import {BAD_GATEWAY, httpError} from '../../http/error.js'
+import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError, upstreamError} from '../../http/error.js'
 import {infoEnabled, log} from '../../logger.js'
-import {asArray, tryQueue, time, jsonBuffer, dropNullEntries} from '../../util.js'
-import {prefixFor, shareInFlight, cached} from '../../cache.js'
+import {asArray, tryQueue, time, jsonBuffer, utf8} from '../../util.js'
+import {prefixFor, shareInFlight, cached, isNoCache} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {inflatePackument} from '../../zip.js'
+import {defaults} from '../../performance.js'
 
-// Each extension gets its own parsed object, even when decompression is shared.
-const readPackument = async (ctx, buffer, name, encoding) => {
-  // Cached entries may have been written under different limits.
-  const limits = ctx.config?.performance
-  if (limits?.packumentMaxBytes && buffer.length > limits.packumentMaxBytes) throw httpError(BAD_GATEWAY)
-  const max = limits?.packumentMaxDecodedBytes
-  if (!encoding || encoding === 'identity') {
-    if (max && buffer.length > max) throw httpError(BAD_GATEWAY)
-    return JSON.parse(buffer.toString('utf8'))
+const record = value => value && typeof value === 'object' && !Array.isArray(value)
+const validPackage = (pkg, name) => pkg?.name === name && record(pkg.versions) && record(pkg.time) && record(pkg['dist-tags'])
+
+// Check cached bytes too. Extensions get separate objects but can share decompression.
+const readPackument = async (ctx, {buffer, headers}, name) => {
+  const limits = ctx.config?.performance || defaults
+  const encoding = headers['content-encoding']?.toLowerCase() ?? 'identity'
+  if (limits.packumentMaxBytes && buffer.length > limits.packumentMaxBytes) throw upstreamError(ctx, 'oversized')
+  if (encoding !== 'identity' && encoding !== 'gzip') throw upstreamError(ctx)
+  try {
+    const data = encoding === 'gzip' ? await shareInFlight(ctx, buffer, () =>
+      time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer)) : buffer
+    if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
+    const source = JSON.parse(utf8.decode(data))
+    if (!validPackage(source, name)) throw upstreamError(ctx)
+    return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
+  } catch (error) {
+    if (error.statusCode === SERVICE_UNAVAILABLE || error.upstream) throw error
+    throw upstreamError(ctx, error.code === 'ERR_BUFFER_TOO_LARGE' ? 'oversized' : 'invalid')
   }
-  const text = await shareInFlight(ctx, buffer, async () => {
-    let data
-    try {
-      data = await time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer)
-    } catch (error) {
-      if (error.code === 'ERR_BUFFER_TOO_LARGE') throw httpError(BAD_GATEWAY)
-      throw error
-    }
-    if (max && data.length > max) throw httpError(BAD_GATEWAY)
-    return data.toString('utf8')
-  })
-  return JSON.parse(text)
 }
 
 export const loadPackument = async (ctx, {registry, authorization, packumentPrefix, name}, validate = false) => {
-  let source
+  let parsed
   const raw = await cached(ctx, packumentPrefix + name, async () => {
-    const limits = ctx.config?.performance
+    const limits = ctx.config?.performance || defaults
     const sources = asArray(registry)
     const fetch = r => sendRequest(ctx, {
       url: `${r}/${name}`,
       authorization,
       forwarded: ctx.forwarded,
-      maxBytes: limits?.packumentMaxBytes,
-      maxDecodedBytes: limits?.packumentMaxDecodedBytes,
+      maxBytes: limits.packumentMaxBytes,
+      maxDecodedBytes: limits.packumentMaxDecodedBytes,
       packument: true
     })
     // Share individual reads across overlapping lists. Selection and storage stay ordered per route.
@@ -55,14 +55,11 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
       return shareInFlight(ctx, 'GET ' + prefix + name, () => fetch(r))
     }
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
-    // Check decoded size before admission. Only the loader reuses this parsed object.
-    if (validate || limits?.packumentMaxDecodedBytes) {
-      source = await readPackument(ctx, reply.buffer, name, reply.headers['content-encoding'])
-      if (validate && (source.name !== name || !source.versions || !source.time || !source['dist-tags'])) throw Error('Invalid packument')
-    }
+    // Validate before cache admission. Only the loader can reuse this parsed object.
+    if (validate || !isNoCache(ctx)) parsed = await readPackument(ctx, reply, name)
     return reply
   })
-  return {raw, source}
+  return {raw, parsed}
 }
 
 // Rules can change in place. Keep one value snapshot per pipeline, never client credentials.
@@ -173,16 +170,11 @@ const decisionsFor = (versions, keys, results) => {
   return decisions
 }
 
-const prepare = async (ctx, boundContext, {raw, source: fresh}, {depsLimit, slot, targets}) => {
-  const {buffer, headers} = raw
+const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets}) => {
+  const {headers} = raw
   const {registry, entrypoint, name} = boundContext
-  const read = async () => {
-    const source = fresh ?? await readPackument(ctx, buffer, name, headers['content-encoding'])
-    if (!source?.versions || !source.time || !source['dist-tags']) throw httpError(BAD_GATEWAY)
-    return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
-  }
-  // Built-ins only read the source. Never share decisions that depend on the request.
-  const parsed = boundContext.pipeline.some(isExtension) ? await read() : await shareInFlight(ctx, raw, read)
+  const read = () => readPackument(ctx, raw, name)
+  const parsed = fresh || await (boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
   const {source} = parsed
   const keys = selectVersions(parsed, targets, boundContext)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
@@ -196,10 +188,11 @@ const prepare = async (ctx, boundContext, {raw, source: fresh}, {depsLimit, slot
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
   const body = jsonBuffer(packument)
   const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
-  const vary = ctx.forwarded || headers.vary === '*' ? '*' : [headers.vary, 'Accept-Encoding', 'Authorization'].filter(Boolean).join(', ')
-  const plain = dropNullEntries({
-    ...headers, 'content-length': body.length, 'transfer-encoding': null, 'content-encoding': null, etag, vary
-  })
+  const plain = responseHeaders(headers, true)
+  if (!plain) throw upstreamError(ctx)
+  plain['content-length'] = body.length
+  plain.etag = etag
+  plain.vary = ctx.forwarded || plain.vary === '*' ? '*' : (plain.vary ? plain.vary + ', ' : '') + 'Accept-Encoding, Authorization'
   return {body, headers: plain, deps, denied}
 }
 
@@ -268,7 +261,8 @@ export const patchPackument = ({packument, directives, entrypoint, registry,
   for (let i = 0; i < keys.length; i++) {
     if (results[i]?.policy === 'deny') continue
     const v = packument.versions[keys[i]]
-    let tarball = v.dist.tarball
+    let tarball = v.dist?.tarball
+    if (typeof tarball !== 'string') throw httpError(BAD_GATEWAY)
     for (const r of registries) tarball = tarball.replace(r, entrypoint)
     versions[v.version] = {...v, dist: {...v.dist, tarball}}
   }

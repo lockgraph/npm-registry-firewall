@@ -1,9 +1,11 @@
+import {TextDecoder} from 'node:util'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {Buffer} from 'node:buffer'
 
 import {log} from './logger.js'
 
+export const utf8 = new TextDecoder('utf-8', {fatal: true})
 export const require = createRequire(import.meta.url)
 
 export const makeDeferred = () => {

@@ -3,7 +3,7 @@ import {sendRequest} from '../../http/client.js'
 import {httpError, SERVICE_UNAVAILABLE} from '../../http/error.js'
 import {createSlots, defaults} from '../../performance.js'
 import {prefixFor, isNoCache, cached} from '../../cache.js'
-import {asArray, genId, makeDeferred, setFnName, tryQueue} from '../../util.js'
+import {asArray, genId, makeDeferred, setFnName, tryQueue, utf8} from '../../util.js'
 import {log} from '../../logger.js'
 
 const severityOrder = ['critical', 'high', 'moderate', 'low']
@@ -220,7 +220,9 @@ export const fetchBatch = async (ctx, batch = [], registry) => {
     'content-type': 'application/json',
     accept: '*/*'
   }
-  const {body} = await sendRequest(ctx, {
+  const maxBytes = ctx.config?.performance?.auditMaxBytes ?? defaults.auditMaxBytes
+  const {buffer} = await sendRequest(ctx, {
+    maxBytes, maxDecodedBytes: maxBytes,
     method: 'POST',
     url: `${registry}/-/npm/v1/security/advisories/bulk`,
     data,
@@ -229,7 +231,7 @@ export const fetchBatch = async (ctx, batch = [], registry) => {
   })
 
   try {
-    return JSON.parse(body)
+    return JSON.parse(utf8.decode(buffer))
   } catch {
     throw new InvalidAdvisoryRange('Invalid audit JSON')
   }

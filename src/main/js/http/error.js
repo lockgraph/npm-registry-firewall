@@ -13,6 +13,7 @@ export const REQUEST_TIMEOUT =        408
 export const INTERNAL_SERVER_ERROR =  500
 export const BAD_GATEWAY =            502
 export const SERVICE_UNAVAILABLE =    503
+export const GATEWAY_TIMEOUT =        504
 
 export const statusMessages = {
   [OK]:                     'OK',
@@ -27,6 +28,7 @@ export const statusMessages = {
   [INTERNAL_SERVER_ERROR]:  'Internal Server Error',
   [BAD_GATEWAY]:            'Bad Gateway',
   [SERVICE_UNAVAILABLE]:    'Service Unavailable',
+  [GATEWAY_TIMEOUT]:        'Gateway Timeout',
   [METHOD_NOT_ALLOWED]:     'Method Not Allowed',
   [NOT_ACCEPTABLE]:         'Not Acceptable',
   [BAD_REQUEST]:            'Bad request',
@@ -42,4 +44,11 @@ export const httpError = (code = INTERNAL_SERVER_ERROR, {
   err.statusMessage = message
 
   return err
+}
+
+export const upstreamError = (ctx, reason = 'invalid') => {
+  if (ctx.telemetry?.upstream) ctx.telemetry.upstream[reason]++
+  const error = httpError(reason === 'idle' ? GATEWAY_TIMEOUT : BAD_GATEWAY)
+  error.upstream = reason
+  return error
 }

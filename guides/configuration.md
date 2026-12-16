@@ -29,7 +29,8 @@ All profiles share this app's listener, pools, stores and logger.
 | `maxUrlBytes` | 4096 | Request target including mount path and query, before normalization or routing. Oversize returns HTTP 414. |
 | `maxHeaderSize` | [Node default](https://nodejs.org/api/http.html#httpmaxheadersize) | Request header bytes. Node enforces this in its parser. µWS checks the combined names and values. Oversize returns HTTP 431. |
 | `keepAliveTimeout`, `headersTimeout` | 61000, 62000 ms | Node HTTP keep-alive and header timeouts. |
-| `requestTimeout` | 30000 ms | Request deadline. Zero disables it. |
+| `requestTimeout` | 30000 ms | Total deadline after request headers, including uploads and streamed downloads. Zero disables the deadline. |
+| `upstreamIdleTimeout` | 30000 ms | Maximum socket inactivity while waiting for registry headers or body data. Independent of the total deadline. |
 | `healthcheck` | `/healthcheck` | Liveness path. |
 | `ready` | `/ready` with a warmup object, otherwise off | [Readiness during startup](operations.md#startup-and-refresh). |
 | `metrics` | `/metrics` | [Live metrics and cached snapshot](operations.md#health-metrics-and-logs). |
@@ -178,10 +179,13 @@ Use `{registry: 'https://registry.npmjs.org', extends: './rules.json'}` as the p
 
 ## Connection pools
 
-Each app creates separate HTTP and HTTPS agents with `keepAlive: true`, `maxSockets: 1000`,
-`keepAliveMsecs: 20000` and `timeout: 20000`. Protocol overrides inherit those defaults,
-then shared `agent` settings. A flat options object replaces the defaults. If you supply
-an agent instance, you own its lifetime.
+[`server.maxConnections`](#server-options) limits incoming clients. For outbound requests,
+each app has separate HTTP and HTTPS pools. Both default to `keepAlive: true`,
+`maxSockets: 1000`, `keepAliveMsecs: 20000` and `timeout: 20000`.
+
+Use `agent.registries` to give a registry its own sockets and queue. Use letters (A–Z, a–z),
+digits, dots, hyphens or underscores for pool names. Limits apply in order
+from shared `agent` settings to protocol overrides to named registry overrides.
 
 ```json
 {
@@ -189,15 +193,30 @@ an agent instance, you own its lifetime.
     "maxFreeSockets": 32,
     "maxPending": 256,
     "http": {"maxSockets": 64, "maxTotalSockets": 128},
-    "https": {"maxSockets": 256, "maxTotalSockets": 512}
+    "https": {"maxSockets": 256, "maxTotalSockets": 512},
+    "registries": {
+      "nexus": {"url": "https://nexus.example.org/repository/npm/", "maxSockets": 128},
+      "npm": {"url": "https://registry.npmjs.org", "maxSockets": 16, "maxPending": 32}
+    }
   }
 }
 ```
 
-Use positive integers. `maxSockets` and `maxFreeSockets` cap open and idle sockets per origin.
-`maxTotalSockets` caps the protocol pool across origins (Node.js 14.5+).
-`maxPending` bounds [requests waiting for sockets](https://nodejs.org/api/http.html#agentrequests)
-across that pool. At capacity new requests fail with HTTP 503. Omit it for an unlimited queue.
+Each request, including redirects, uses the longest matching base URL on the same origin.
+Paths match whole segments. Unmatched URLs use the protocol pool. Profiles targeting
+the same URL share a pool. Use HTTP(S) URLs without credentials, queries or fragments.
+
+Each pool has independent limits. Use positive integers.
+
+| Limit | Scope |
+| --- | --- |
+| `maxSockets`, `maxFreeSockets` | Open and idle sockets per origin within the pool. |
+| `maxTotalSockets` | All sockets in this pool across origins (Node.js 14.5+). Defaults to unlimited. |
+| `maxPending` | [Requests waiting for sockets](https://nodejs.org/api/http.html#agentrequests) in this pool. Defaults to unlimited. A full queue returns HTTP 503. |
+
+A flat `agent` object without `http`, `https` or `registries` replaces the firewall defaults
+with [Node.js agent options](https://nodejs.org/api/http.html#new-agentoptions).
+If you supply an agent instance, you own its lifetime.
 
 ## Performance
 
@@ -211,8 +230,9 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 | --- | ---: | --- |
 | `versionCacheSize` | 256 | Parsed versions. Clears on the next miss at capacity. Zero disables reuse. |
 | `rangeCacheSize` | 64 | Additional ranges for ad hoc checks and rule edits. Evicts oldest first. Zero also disables precompilation of configured ranges. |
-| `packumentMaxBytes` | 0 | Maximum registry body bytes before decoding. Zero disables the limit. |
-| `packumentMaxDecodedBytes` | 0 | Maximum metadata JSON bytes after decoding. Zero disables the limit. |
+| `packumentMaxBytes` | 67108864 | Maximum metadata bytes on the wire (64 MiB). Zero disables this limit. |
+| `packumentMaxDecodedBytes` | 134217728 | Maximum decoded metadata bytes (128 MiB). Zero disables this limit. |
+| `proxyMaxBytes` | 536870912 | Maximum body bytes per proxied archive or pass-through response (512 MiB). Redirected downloads bypass the firewall. |
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this size. Zero streams all nonempty bodies. |
 | `gzipLevel` | -1 | Native gzip level for responses and outgoing requests. −1 uses the codec default, 0 stores blocks, 1–9 increase effort. |
 | `inflateMaxChunkBytes` | 262144 | Maximum estimated native gunzip output chunk in bytes. Zero uses the codec default. |
@@ -221,10 +241,14 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 | `inflateQueueSize` | 128 | Waiting jobs. Zero disables waiting. |
 | `inflateQueueBytes` | 16777216 | Compressed bytes waiting. Zero disables waiting. |
 
-**Set both body limits** to bound a single metadata response. For example, `8388608` and
-`67108864` allow 8 MiB on the wire and 64 MiB decoded. Plain JSON must fit both limits.
-Oversized metadata returns HTTP 502 and skips storage. Reads recheck cached entries.
-These limits exclude archives and pass-through routes.
+Plain JSON must fit both metadata limits. The firewall checks decoded metadata before
+caching and rechecks cached entries. Size limits apply per response, so budget for
+concurrent reads when setting [pool limits](#connection-pools).
+
+The firewall checks declared lengths before reading and counts bytes as they arrive,
+including chunked responses. It rejects invalid, incomplete or oversized replies with
+HTTP 502, upstream inactivity with 504 and a total deadline with 408. Once streaming
+has started, it closes the connection instead. The firewall does not retry failed transfers.
 
 Native gunzip enforces the decoded limit across gzip members during decompression.
 The configured chunk cap, decoded limit and gzip trailer can reduce the chunk estimate.
@@ -242,6 +266,7 @@ waiting jobs and lets active calls finish.
 | `bulkMaxEntries` | 4096 | Maximum array length per bulk request, before grouping duplicates. |
 | `bulkConcurrency` | 32 | Concurrent package checks per bulk request. |
 | `auditConcurrency` | 10 | Active advisory batches across all registries. |
+| `auditMaxBytes` | 8388608 | Maximum advisory response size (8 MiB), checked both before and after decoding. |
 | `auditBatchSize` | 128 | Names per batch. A full batch is ready immediately. |
 | `auditBatchDelay` | 5 | Milliseconds to collect names for one registry. Zero sends separate lookups. |
 | `auditQueueSize` | 1024 | Names waiting for a batch or slot. At capacity new lookups fail with HTTP 503. |

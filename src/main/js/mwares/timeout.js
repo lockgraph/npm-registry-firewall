@@ -13,6 +13,9 @@ export const timeout = (ctx, req, res, next) => {
   next()
   // Cache hits can complete before dispatch returns.
   if (res.writableEnded || res.destroyed) return
-  timer = setTimeout(() => next(httpError(REQUEST_TIMEOUT)), t - (Date.now() - start))
+  timer = setTimeout(() => {
+    if (ctx.telemetry) ctx.telemetry.timeouts++
+    next(httpError(REQUEST_TIMEOUT))
+  }, t - (Date.now() - start))
   res.on('close', drop)
 }

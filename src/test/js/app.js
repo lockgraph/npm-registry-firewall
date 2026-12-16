@@ -246,6 +246,7 @@ test('handles scoped names, duplicates and invalid bulk inputs', async ({send}) 
   assert.deepEqual(JSON.parse((await post('/registry', entries)).body), {'eventsource@1.1.0': 'deny'})
   assert.deepEqual(JSON.parse((await post('/blocked', entries)).body), {'d@0.1.0': 'deny'})
   assert.equal((await post('/blocked', [])).body, '{}')
+  assert.equal((await post('/registry', ['@antongolub%2Fgit-root@1.5.6'])).body, '{}')
   for (const data of [{}, [null], ['unknown@1.0.0', 'bad'], ['@org/..@1.0.0']]) {
     await assert.rejects(post('/registry', data), {statusCode: 400})
   }

@@ -221,6 +221,75 @@ test('bounds upstream concurrency and reuses a single connection for queued requ
   }
 })
 
+test('selects the most specific registry pool and inherits protocol limits', async () => {
+  const url = 'https://example.org'
+  const app = createApp({server: {}, firewall: {}, agent: {
+    maxPending: 4, https: {maxSockets: 8, maxFreeSockets: 2},
+    registries: {root: {url, maxSockets: 6}, nested: {url: url + '/npm/', maxSockets: 1}}
+  }})
+  const pool = path => {
+    const {host, pathname} = new URL(url + path)
+    return agentFor(app, true, host, pathname)
+  }
+  const nested = pool('/npm')
+  try {
+    assert.equal(pool('/npm/pkg?query'), nested)
+    assert.equal(nested.maxSockets, 1)
+    assert.equal(nested.maxFreeSockets, 2)
+    assert.equal(nested.options.maxPending, 4)
+    assert.equal(pool('/npm2/pkg').maxSockets, 6)
+    assert.equal(pool(':8443/npm').maxSockets, 8)
+    assert.equal(agentFor(app, false, 'example.org', '/npm').maxSockets, 1000)
+  } finally {
+    await app.stop()
+  }
+  assert.equal(nested.keepAlive, false)
+})
+
+test('isolates registry pools on one host through saturation and redirects', async () => {
+  const release = makeDeferred()
+  const sockets = new Set()
+  const server = http.createServer(async (req, res) => {
+    if (req.url === '/redirect') return res.writeHead(302, {location: '/a/pkg'}).end()
+    sockets.add(req.socket)
+    await release.promise
+    res.end('ok')
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + server.address().port
+  const a = url + '/a', b = url + '/b'
+  const app = createApp({
+    server: {transport, port: 0, metricsInterval: 10}, log: {level: 'error'},
+    agent: {maxPending: 1, registries: {first: {url: a, maxSockets: 1}, second: {url: b, maxSockets: 2}}},
+    firewall: {'/r': {registry: a}}
+  })
+  await app.start()
+  const base = 'http://127.0.0.1:' + app.server.address().port
+  const get = url => sendRequest(app, {url, followRedirects: true})
+  const pending = [get(a), get(a), get(b), get(b)]
+  try {
+    await assert.rejects(request({url: base + '/r/-/small'}), {statusCode: 503})
+    await assert.rejects(get(url + '/redirect'), {statusCode: 503})
+    await sleep(30)
+    const snapshot = await request({url: base + '/metrics/snapshot'})
+    assert.ok(!snapshot.body.includes(url))
+    const {first, second} = JSON.parse(snapshot.body).pools.registries
+    assert.deepEqual(first, {active: 1, idle: 0, queued: 1, maxSockets: 1, maxTotalSockets: null, maxPending: 1})
+    assert.equal(second.active, 2)
+    assert.equal(second.queued, 0)
+    assert.equal(sockets.size, 3)
+    release.resolve()
+    await Promise.all(pending)
+    assert.equal((await get(a)).body, 'ok')
+    assert.equal(sockets.size, 3)
+  } finally {
+    release.resolve()
+    await Promise.allSettled(pending)
+    await app.stop()
+    server.close()
+  }
+})
+
 test('limits queued work per protocol and resumes after saturation', async () => {
   const release = makeDeferred()
   const server = http.createServer(async (_, res) => {
@@ -270,6 +339,11 @@ const withStalledRegistry = async (requestTimeout, check) => {
     if (++reads > 1) return res.writeHead(500).end()
     held = res
     res.once('close', () => { closed = true })
+    if (req.url === '/-/drip') {
+      const timer = setInterval(() => res.write('x'), 20)
+      res.once('close', () => clearInterval(timer))
+      return res.write('x')
+    }
     if (req.url === '/-/missing') res.writeHead(404)
     else if (req.url === '/-/redirect') res.writeHead(302, {location: '/-/ok'})
     else res.writeHead(200, {'content-length': 512})
@@ -304,6 +378,18 @@ for (const path of ['-/small', '-/missing', '-/redirect', 'pkg']) {
       assert.equal((await get('-/ok')).body, 'ok')
     }))
 }
+
+test('enforces the total deadline even if bytes keep arriving', () =>
+  withStalledRegistry(150, async (get, app) => {
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/-/drip'
+    const [res] = await once(http.get(url), 'response')
+    res.on('error', () => {})
+    const aborted = new Promise(resolve => res.once('aborted', resolve))
+    res.resume()
+    await aborted
+    assert.equal(res.complete, false)
+    assert.equal((await get('-/ok')).body, 'ok')
+  }))
 
 test('cancels active and queued reads on stop even without a request deadline', () =>
   withStalledRegistry(0, async (get, app, started) => {
@@ -844,5 +930,160 @@ test('negotiates the HTTP encoding separately from the tarball format', async ()
   } finally {
     await app.stop()
     upstream.close()
+  }
+})
+
+test('bounds archive streams, rejects incomplete replies and releases a single socket', async () => {
+  const pkg = JSON.stringify({name: 'pkg', time: {}, 'dist-tags': {}, versions: {
+    '1.0.0': {name: 'pkg', version: '1.0.0', dist: {tarball: 'url'}}
+  }})
+  let reply, calls = 0, closed = 0
+  const server = http.createServer((req, res) => {
+    if (req.url === '/pkg') return res.end(pkg)
+    if (req.url === '/-/ok') return res.end('ok')
+    calls++
+    res.once('close', () => { closed++ })
+    reply(res)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0, requestTimeout: 750, upstreamIdleTimeout: 100, metricsInterval: 10},
+    cache: {ttl: 1}, warmup: false, agent: {keepAlive: true, maxSockets: 1},
+    performance: {proxyMaxBytes: 6}, firewall: {'/r': {registry, proxyTarballs: true}}
+  }, {logger: {debug() {}, info() {}, error() {}}})
+  try {
+    await app.start()
+    const base = 'http://127.0.0.1:' + app.server.address().port
+    const url = base + '/r/pkg/-/pkg-1.0.0.tgz'
+    const get = (url, method) => request({url, method, timeout: 2000})
+    const released = async n => {
+      assert.equal((await get(base + '/r/-/ok')).body, 'ok')
+      for (let i = 0; closed < n && i < 50; i++) await sleep(5)
+      assert.equal(calls, n)
+      assert.equal(closed, n)
+    }
+    const reject = async (send, code = 502, path = url) => {
+      reply = send
+      const n = calls + 1
+      await assert.rejects(get(path), {statusCode: code})
+      await released(n)
+    }
+    await reject(res => res.writeHead(200, {'content-length': 7}).flushHeaders())
+    await reject(res => res.write('1234567'))
+    await reject(res => res.end())
+    await reject(res => res.writeHead(206).end('abc'))
+    await reject(res => res.writeHead(200, {'content-length': 2}).end('abc'))
+    await reject(res => res.writeHead(200, {'content-length': 6, connection: 'close'}).end('abc'), 502, base + '/r/-/short')
+    await reject(res => res.writeHead(200, {'content-length': 6}).flushHeaders(), 504)
+    await reject(() => {}, 504)
+    // Once bytes have reached the client, the only honest failure is a broken stream.
+    for (const finish of [res => res.write('4567'), res => res.destroy(), () => {}]) {
+      let pending
+      reply = res => { pending = res; res.write('123') }
+      const n = calls + 1
+      const [response] = await once(http.get(url), 'response')
+      const [first] = await once(response, 'data')
+      assert.equal(first.toString(), '123')
+      const done = new Promise(resolve => response.once('aborted', resolve))
+      response.on('error', () => {})
+      finish(pending)
+      await done
+      assert.equal(response.complete, false)
+      await released(n)
+    }
+    reply = res => res.writeHead(200, {'content-length': 6}).end('123456')
+    assert.equal((await get(url, 'HEAD')).headers['content-length'], '6')
+    assert.equal((await get(url)).body, '123456')
+    reply = res => { res.write('123'); res.end('456') }
+    assert.equal((await get(url)).body, '123456')
+    await sleep(30)
+    const {upstream, pools} = JSON.parse((await get(base + '/metrics/snapshot')).body)
+    assert.equal(upstream.oversized, 3)
+    assert.equal(upstream.idle, 3)
+    assert.ok(upstream.invalid >= 5)
+    assert.equal(pools.http.active + pools.http.queued, 0)
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
+test('rejects malformed registry data before caching it and bounds audit responses', async () => {
+  const pkg = JSON.stringify({name: 'pkg', time: {}, 'dist-tags': {}, versions: {
+    '1.0.0': {name: 'pkg', version: '1.0.0', dist: {tarball: 'url'}}
+  }})
+  let metadata, audit, encoding, reads = 0
+  const server = http.createServer((req, res) => {
+    req.resume()
+    if (req.method === 'POST') {
+      if (!audit) return res.writeHead(500).end()
+      return res.writeHead(200, {'content-encoding': 'gzip'}).end(audit)
+    }
+    reads++
+    if (encoding) res.setHeader('content-encoding', encoding)
+    res.end(metadata)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0}, cache: {ttl: 1}, warmup: false, agent: {maxSockets: 1},
+    performance: {auditMaxBytes: 64},
+    firewall: {'/r': {registry, rules: [{plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]}]}}
+  }, {logger: {debug() {}, info() {}, error() {}}})
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/pkg'
+    const invalid = ['{', pkg.replace('"pkg"', '"other"'), pkg.replace('"versions":', '"versions":[],"other":'),
+      pkg.replace('"version":"1.0.0"', '"version":"2.0.0"'), Buffer.concat([Buffer.from(pkg.slice(0, -1) + ',"x":"'), Buffer.from([255]), Buffer.from('"}')])]
+    for (metadata of invalid) {
+      await assert.rejects(request({url}), {statusCode: 502})
+      assert.equal(app.cache.size(), 0)
+    }
+    metadata = gzipSync(pkg).subarray(0, -5)
+    for (encoding of ['gzip', 'br']) {
+      await assert.rejects(request({url}), {statusCode: 502})
+      assert.equal(app.cache.size(), 0)
+    }
+    encoding = undefined
+    metadata = pkg
+    await assert.rejects(request({url}), {statusCode: 500})
+    for (audit of [Buffer.alloc(65), gzipSync(' '.repeat(64) + '{}'), Buffer.from('bad gzip')]) {
+      await assert.rejects(request({url}), {statusCode: 502})
+      assert.equal(app.cache.size(), 1)
+    }
+    audit = gzipSync('{}')
+    assert.equal(JSON.parse((await request({url})).body).name, 'pkg')
+    assert.equal(reads, invalid.length + 3)
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
+test('drops a stalled upload and rejects invalid UTF-8 before registry access', async () => {
+  let reads = 0
+  const server = http.createServer((req, res) => { reads++; res.end('ok') }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({server: {transport, port: 0, requestTimeout: 150}, log: {level: 'error'}, firewall: {'/r': {registry}}})
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk'
+    for (const headers of [{'content-length': 20}, {}]) {
+      const req = http.request(url, {method: 'POST', headers})
+      req.write('["pkg@1"]')
+      const [res] = await once(req, 'response')
+      res.resume()
+      assert.equal(res.statusCode, 408)
+      req.destroy()
+    }
+    const body = Buffer.concat([Buffer.from('["pkg@'), Buffer.from([255]), Buffer.from('"]')])
+    await assert.rejects(request({url, method: 'POST', body}), {statusCode: 400})
+    assert.equal((await request({url, method: 'POST', body: '[]'})).statusCode, 200)
+    assert.equal(reads, 0)
+  } finally {
+    await app.stop()
+    server.close()
   }
 })

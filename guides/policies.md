@@ -141,6 +141,8 @@ All ranges still undergo validation, including excluded ones.
 
 | Outcome | Result |
 | --- | --- |
-| Network error without a successful fallback | Log the error and continue to the next rule. |
+| Broken registry connection, incomplete response or oversized advisory batch | HTTP 502 if no configured mirror succeeds. |
+| Registry returns HTTP 5xx | Propagate the error if no configured mirror succeeds. |
+| Request deadline or idle registry connection | HTTP 408 or 504. See [server timeouts](configuration.md#server-options). |
 | Malformed advisory data or invalid ranges | HTTP 502 if no usable response is available. The limit is 256 range terms across a package's advisories. |
 | [Audit queue](configuration.md#bulk-checks-and-advisories) at capacity | HTTP 503. |

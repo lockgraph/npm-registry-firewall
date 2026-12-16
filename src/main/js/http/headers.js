@@ -2,11 +2,11 @@ import {strict as assert} from 'node:assert'
 import {httpError, NOT_ACCEPTABLE} from './error.js'
 
 // Connection options are per hop. The proxy also builds its own request and representation.
+const hop = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate',
+  'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', '__proto__'])
 const reserved = new Set([
-  'host', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate',
-  'te', 'trailer', 'transfer-encoding', 'upgrade', 'expect', 'content-length', 'content-encoding',
-  'accept-encoding', 'range', 'if-range', 'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since',
-  '__proto__'
+  ...hop, 'host', 'expect', 'content-length', 'content-encoding', 'accept-encoding', 'range',
+  'if-range', 'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since'
 ])
 
 export const headerList = value => {
@@ -19,6 +19,22 @@ export const headerList = value => {
 const connectionOptions = ({connection}) => {
   if (!connection || connection === 'keep-alive' || connection === 'close') return
   return new Set(connection.toLowerCase().split(',').map(s => s.trim()))
+}
+
+export const matchesLength = (headers, size) =>
+  headers['content-length'] === undefined || Number(headers['content-length']) === size
+
+// The transport owns framing. Rewritten metadata also gets a new representation.
+export const responseHeaders = (headers, metadata = false) => {
+  const local = connectionOptions(headers)
+  if (local?.has('content-encoding') || local?.has('content-length')) return
+  const result = {}
+  for (const key of Object.keys(headers)) {
+    if (hop.has(key) || local?.has(key)) continue
+    if (metadata && (key === 'content-encoding' || key === 'content-length')) continue
+    result[key] = headers[key]
+  }
+  return result
 }
 
 export const clientAuth = headers => headers.authorization && !connectionOptions(headers)?.has('authorization')

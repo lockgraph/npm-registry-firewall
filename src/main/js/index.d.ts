@@ -18,17 +18,24 @@ type TLogger = typeof console
 
 type TLogeLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
 
-type TPoolOptions = {
-  keepAliveMsecs?: number
-  keepAlive?: boolean | number
+type TPoolLimits = {
   maxSockets?: number
   maxTotalSockets?: number
   maxFreeSockets?: number
   maxPending?: number
+}
+
+type TPoolOptions = TPoolLimits & {
+  keepAliveMsecs?: number
+  keepAlive?: boolean | number
   timeout?: number
 }
 
-type TAgentConfig = TPoolOptions & {http?: TPoolOptions, https?: TPoolOptions}
+type TAgentConfig = TPoolOptions & {
+  http?: TPoolOptions
+  https?: TPoolOptions
+  registries?: Record<string, TPoolLimits & {url: string}>
+}
 
 type TServerConfig = {
   transport?: 'node' | 'uws'
@@ -48,6 +55,7 @@ type TServerConfig = {
     cert: string
   }
   requestTimeout?: number
+  upstreamIdleTimeout?: number
   headersTimeout?: number
   keepAliveTimeout?: number
   extend?: string
@@ -141,6 +149,8 @@ type TConfig = {
     rangeCacheSize?: number
     packumentMaxBytes?: number
     packumentMaxDecodedBytes?: number
+    auditMaxBytes?: number
+    proxyMaxBytes?: number
     gzipLevel?: number
     inflateMaxChunkBytes?: number
     inflateRatio?: number
