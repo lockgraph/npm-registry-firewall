@@ -37,6 +37,7 @@ const slowMs = number('slow-ms', 10)
 const bulkBytes = number('bulk-bytes', 0, 0)
 const mixed = process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
+const dated = process.argv.includes('--dated')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
@@ -47,7 +48,7 @@ assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names w
 assert(!ranges || names || ruleCount > 1, 'Use --ranges with --names or --rules=2 or more')
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
-const rotating = [names, scopes, ranges, mirrors, latest, diverse].some(Boolean)
+const rotating = [names, scopes, ranges, mirrors, latest, diverse, dated].some(Boolean)
 const cold = rotating || process.argv.includes('--cold')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
@@ -56,7 +57,7 @@ const many = process.argv.includes('--many')
 const memory = process.argv.includes('--memory')
 const idleMs = number('idle', memory || rounds > 1 ? 1000 : 0, 0)
 const length = number('versions', latest ? 512 : bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
-assert(!(latest || diverse) || !(bulk || filter || audit), 'Use the standard metadata rule for --latest and --diverse')
+assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standard rules for --latest, --diverse and --dated')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
 const mib = bytes => +(bytes / 1048576).toFixed(1)
@@ -80,6 +81,7 @@ function makeRules() {
   const rule = audit ? {plugin: [['npm-registry-firewall/audit', {critical: 'deny'}]]} : filter
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
     : {policy: 'deny', name: scopes ? '@bench/*' : /^pkg/, version: deniedVersion}
+  if (dated) rule.dateRange = ['2020-01-01', '9999-12-31']
   if (names) {
     rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
     if (regex) rule.name = rule.name.map(name => new RegExp('^' + name.replace('*', '.+')))
@@ -209,7 +211,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -246,8 +248,13 @@ function packageBody(registry, name, keys, dates, padding) {
   const versions = {}, time = {}
   const archive = name.slice(name.indexOf('/') + 1)
   for (const [j, version] of keys.entries()) {
-    if (latest) time[version] = dates[j]
+    if (dates) time[version] = dates[j]
     versions[version] = {name, version, dist: {tarball: `${registry}/${name}/-/${archive}-${version}.tgz`}}
+    if (dated) Object.assign(versions[version], {
+      license: 'MIT', main: 'index.js', type: 'module', exports: './index.js', engines: {node: '>=14'},
+      keywords: ['foo', 'bar'], author: 'example', _npmUser: {name: 'me'}, gitHead: '234',
+      dependencies: {foo: '^1.0.0'}, scripts: {test: 'node test.js'}, bin: 'cli.js'
+    })
     if (padding) versions[version].description = padding
   }
   if (prefetch && !cold && name === 'pkg') {
@@ -264,7 +271,7 @@ function fixtures(registry, metadata, delayed) {
     return Array.from({length}, (_, i) => (i + 1) + '.' + minor + '.0')
   }
   const releases = releasesFor(0)
-  const dates = latest && releases.map((_, i) => {
+  const dates = (latest || dated) && releases.map((_, i) => {
     // Alternate early and late dates, keeping the denied release last.
     const pair = Math.floor(i / 2)
     const day = !mixed || i === length - 1 ? i : i % 2 ? length - 2 - pair : pair

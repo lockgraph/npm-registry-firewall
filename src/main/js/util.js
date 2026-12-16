@@ -3,7 +3,7 @@ import path from 'node:path'
 import {createRequire} from 'node:module'
 import {Buffer} from 'node:buffer'
 
-import {log} from './logger.js'
+import {debugEnabled, log} from './logger.js'
 
 export const utf8 = new TextDecoder('utf-8', {fatal: true})
 export const require = createRequire(import.meta.url)
@@ -157,8 +157,8 @@ export const getByteLength = value => {
 }
 
 export const time = (ctx, fn, label, buffer) => {
+  if (!debugEnabled(ctx)) return fn(ctx, buffer)
   const b = Date.now()
-
   return fn(ctx, buffer).finally(() => log(ctx, 'debug', `${label} took ${Date.now() - b}ms`))
 }
 

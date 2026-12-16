@@ -1,7 +1,18 @@
 import {testFactory, assert} from '../test-utils.js'
-import {flatten, expand, makeDeferred, tryQueue} from '../../main/js/util.js'
+import {flatten, expand, makeDeferred, time, tryQueue} from '../../main/js/util.js'
 
 const test = testFactory('util', import.meta)
+
+test('skips disabled timers and reports both outcomes to a custom logger', async () => {
+  const task = Promise.resolve(42)
+  assert.equal(time({}, () => task, 'gzip'), task)
+  const messages = []
+  const ctx = {config: {log: {level: 'error'}}, logger: {debug: msg => messages.push(msg)}}
+  assert.equal(await time(ctx, () => task, 'gzip'), 42)
+  await assert.rejects(time(ctx, async () => { throw Error('failed') }, 'unzip'), /failed/)
+  assert.match(messages[0], /^gzip took \d+ms$/)
+  assert.match(messages[1], /^unzip took \d+ms$/)
+})
 
 test('flatten', () => {
   const obj = {

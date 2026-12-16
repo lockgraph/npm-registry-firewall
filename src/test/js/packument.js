@@ -7,6 +7,26 @@ import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engi
 
 const test = testFactory('packument', import.meta)
 
+test('uses publication dates for built-ins and isolates asynchronous filter edits', async () => {
+  const keys = ['1.0.0', '2.0.0', '3.0.0']
+  const versions = Object.fromEntries(keys.map(version => [version, Object.freeze({version, time: 0})]))
+  const time = {'1.0.0': '2020-01-01', '2.0.0': '2022-01-01'}
+  const packument = {versions, time}
+  const dates = {deny: {dateRange: ['2020-01-01', '2020-12-31']}}
+  const check = async rules => {
+    const result = await getDirectives({}, {packument, rules})
+    return keys.map(k => result[k]?.policy)
+  }
+  assert.deepEqual(await check([dates]), ['deny', undefined, undefined])
+  assert.deepEqual(await check([{allow: {age: 0}}]), ['allow', 'allow', undefined])
+  const filter = async ({entry}) => {
+    await Promise.resolve()
+    if (entry.version === '2.0.0') entry.time = Date.parse(time['1.0.0'])
+    return false
+  }
+  assert.deepEqual(await check([{allow: {filter}}, dates]), ['deny', 'deny', undefined])
+})
+
 test('prunes disjoint ranges without changing ordered decisions or cached name matches', async () => {
   const name = 'pkg'
   const keys = ['2.0.0', '3.0.0+build', '1.0.0-rc.2', '1.2.0', '2.1.0']

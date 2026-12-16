@@ -3,7 +3,7 @@ import {Buffer} from 'node:buffer'
 import {EventEmitter, once} from 'node:events'
 import {connect} from 'node:net'
 import {randomBytes} from 'node:crypto'
-import {gzipSync} from 'node:zlib'
+import {constants, gzipSync} from 'node:zlib'
 import {createInflater, gzip, gunzip} from '../../main/js/zip.js'
 import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
@@ -260,7 +260,7 @@ test('isolates registry pools on one host through saturation and redirects', asy
   const a = url + '/a', b = url + '/b'
   const app = createApp({
     server: {transport, port: 0, metricsInterval: 10}, log: {level: 'error'},
-    agent: {maxPending: 1, registries: {first: {url: a, maxSockets: 1}, second: {url: b, maxSockets: 2}}},
+    agent: {maxPending: 1, registries: {first: {url: a, maxSockets: 4, maxTotalSockets: 1}, second: {url: b, maxSockets: 2}}},
     firewall: {'/r': {registry: a}}
   })
   await app.start()
@@ -274,7 +274,8 @@ test('isolates registry pools on one host through saturation and redirects', asy
     const snapshot = await request({url: base + '/metrics/snapshot'})
     assert.ok(!snapshot.body.includes(url))
     const {first, second} = JSON.parse(snapshot.body).pools.registries
-    assert.deepEqual(first, {active: 1, idle: 0, queued: 1, maxSockets: 1, maxTotalSockets: null, maxPending: 1})
+    assert.deepEqual(first, {active: 1, idle: 0, queued: 1, maxSockets: 4, maxTotalSockets: 1, maxPending: 1})
+    assert.equal(Object.keys(agentFor(app, false, new URL(a).host, '/a').requests).length, 0)
     assert.equal(second.active, 2)
     assert.equal(second.queued, 0)
     assert.equal(sockets.size, 3)
@@ -706,6 +707,14 @@ test('applies native gzip levels per app and preserves the decoded data', async 
   const [stored, fast] = await Promise.all([compress(0), compress(1)])
   assert.ok(stored.length > fast.length)
   for (const body of [stored, fast]) assert.ok((await gunzip({}, body)).equals(chunk))
+})
+
+test('round-trips incompressible gzip input across the native chunk boundary', async () => {
+  const {Z_DEFAULT_CHUNK, Z_MIN_CHUNK} = constants
+  for (const size of [0, 1, Z_DEFAULT_CHUNK - Z_MIN_CHUNK, Z_DEFAULT_CHUNK, Z_DEFAULT_CHUNK * 2]) {
+    const data = randomBytes(size)
+    assert.ok((await gunzip({}, await gzip({}, data))).equals(data))
+  }
 })
 
 test('filters uncached metadata on every read regardless of the actual registry encoding', async () => {

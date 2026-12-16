@@ -8,7 +8,7 @@ import { makeDeferred, normalizePath, dropNullEntries } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, upstreamError } from './error.js'
 import { agentFor, checkCapacity, pending } from './agent.js'
 import {matchesEncoding, matchesLength, responseHeaders} from './headers.js'
-import { log } from '../logger.js'
+import { debugEnabled, log } from '../logger.js'
 import { pushMetric } from '../metric.js'
 import {defaults} from '../performance.js'
 
@@ -191,7 +191,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
     agent,
     headers: requestHeaders(ctx, opts, method, host, _body)
   }
-  log(ctx, 'debug', 'HTTP >', method, url)
+  if (debugEnabled(ctx)) log(ctx, 'debug', 'HTTP >', method, url)
 
   const queue = agent?.[pending]
   if (!queue) checkCapacity(agent)
@@ -230,7 +230,7 @@ const dispatch = (ctx, opts, params, body, request) => {
     req.res = res
     res._latency = Math.round((performance.now() - started) * 1000) / 1000
     pushMetric('http-time', res._latency, ctx)
-    log(ctx, 'debug', 'HTTP < latency', `${res._latency}ms`, method, url)
+    if (debugEnabled(ctx)) log(ctx, 'debug', 'HTTP < latency', `${res._latency}ms`, method, url)
 
     const statusCode = res.statusCode
     const {location} = res.headers

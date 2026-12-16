@@ -10,6 +10,8 @@ export const format = ({level = 'INFO', msgChunks = [], extra}) => JSON.stringif
 export const levels = ['trace', 'debug', 'info', 'warn', 'error']
 const write = Symbol('write')
 
+export const debugEnabled = ctx => !!ctx.logger || levels.indexOf(ctx.config?.log?.level || 'info') <= levels.indexOf('debug')
+
 export const infoEnabled = ctx => {
   const level = ctx.config?.log?.level
   return !!ctx.logger || (level !== 'warn' && level !== 'error')

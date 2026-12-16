@@ -37,7 +37,8 @@ export const packageMatches = (opts, name, org) => {
 
 const signed = (match, invert) => invert && match !== undefined ? !match : match
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry: { name, version, time, license, _npmUser }, now}, cache, matched) => {
+export const defaultFilter = ({options: opts, boundContext: {org}, entry, now}, cache, matched, time = entry.time) => {
+  const {name, version, license, _npmUser} = entry
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'
   const not = opts[negated]

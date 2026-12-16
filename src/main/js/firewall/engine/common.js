@@ -142,7 +142,7 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   }
   // Extensions may mutate metadata. Only a leading audit can be batched in that case.
   const auditEnd = extensions ? 1 : pipeline.length
-  const run = {ctx, pipeline, boundContext, matched, auditEnd: 0}
+  const run = {ctx, pipeline, boundContext, matched, standard, auditEnd: 0}
   if (standard) {
     pruneRanges(run, keys, ctx.cacheScope?.semver)
     // Standard rules have a fixed policy. Only public directives need independent objects.
@@ -178,8 +178,15 @@ const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
   const apply = (start, end) => {
     for (let j = 0; j < keys.length; j++) {
       if (results[j]) continue
-      const key = keys[j], entry = versions[key]
-      results[j] = evaluate(run, timed ? {...entry, time: Date.parse(packument.time[key])} : entry, start, end)
+      const key = keys[j]
+      let entry = versions[key]
+      if (timed) {
+        const time = Date.parse(packument.time[key])
+        // Only synchronous rules can reuse the same slot across releases.
+        if (run.standard) run.time = time
+        else entry = {...entry, time}
+      }
+      results[j] = evaluate(run, entry, start, end)
     }
   }
 
@@ -211,7 +218,7 @@ const runRule = (run, entry, [plugin, options, rule], matched) => {
   const {ctx, boundContext = {}, now} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched)
+    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched, run.time)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)

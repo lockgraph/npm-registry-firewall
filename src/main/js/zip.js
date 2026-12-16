@@ -26,7 +26,11 @@ const codec = method => {
     const provider = ctx.config?.zlib
     if (!provider || provider === 'node:zlib') {
       const options = ctx.config?.performance
-      return native(buffer, method === 'gunzip' ? inflateOptions(buffer, options, maxOutputLength) : {level: options?.gzipLevel})
+      if (method === 'gunzip') return native(buffer, inflateOptions(buffer, options, maxOutputLength))
+      // Leave room for gzip framing. zlib can allocate another chunk if needed.
+      const {Z_DEFAULT_CHUNK, Z_MIN_CHUNK} = zlib.constants
+      const chunkSize = Math.min(Z_DEFAULT_CHUNK, buffer.length + Z_MIN_CHUNK)
+      return native(buffer, {level: options?.gzipLevel, chunkSize})
     }
 
     return invoke(ctx, async () => {

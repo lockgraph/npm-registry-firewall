@@ -54,6 +54,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--regex` | Use regular expressions with `--names=N` or `--scopes --rules=N`. |
 | `--names=N` | Uncached rule with a matching wildcard last in a list of N names. Add `--ranges` to test `name@range` lists. |
 | `--latest`, `--mixed`, `--diverse` | Replace a denied latest tag, interleave dates or vary minor versions by package. All disable storage. |
+| `--dated` | Apply a publication date range to uncached releases with dependencies, scripts and other metadata. |
 | `--policy` | Tarball redirect and denied version lookup. |
 | `--bulk` | 64 checks per POST by default. Add `--many` to distribute standard checks across packages, `--bulk-bytes=N` to pad JSON or `--route-token` for a synthetic token. |
 | `--mirrors` | Paired uncached reads with opposite registry priorities. |
