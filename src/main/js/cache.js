@@ -1,7 +1,6 @@
 import {Buffer} from 'node:buffer'
 import {resolve} from 'node:path'
-import {createHash} from 'node:crypto'
-import {asArray, getByteLength} from './util.js'
+import {sha256, asArray, getByteLength} from './util.js'
 import {invoke} from './extension.js'
 import {createFileCache} from './file-cache.js'
 import {createSemverCache} from './semver.js'
@@ -18,7 +17,7 @@ export const prefixFor = (ctx, kind, registry, authorization, fixedToken = false
   const saved = key && prefixes.get(key)
   if (saved && saved.authorization === authorization) return saved.prefix
   const source = JSON.stringify(forwarded ? [kind, sources, authorization, forwarded] : [kind, sources, authorization])
-  const prefix = `${kind}:${createHash('sha256').update(source).digest('hex')}:`
+  const prefix = `${kind}:${sha256(source)}:`
   if (key) prefixes.set(key, {authorization, prefix})
   return prefix
 }
@@ -97,9 +96,11 @@ export const createCacheScope = (opts, app = {}) => {
     views: packument.custom ? undefined : packument.cache.views,
     cache: split ? combine(select, caches) : packument.cache,
     hits: new Map(),
+    writers: app.config?.refresh || typeof app.config?.warmup === 'object' ? new Map() : undefined,
     prefixes: new Map(),
     stop() {
       this.hits.clear()
+      this.writers?.clear()
       this.prefixes.clear()
       this.semver.versions.clear()
       this.semver.ranges.clear()
@@ -182,8 +183,38 @@ const recordLookup = (telemetry, value) => {
   else telemetry.hits++
 }
 
+// Client and background loads run independently. Keep the write order until both settle.
+const beginWrite = (writers, name) => {
+  if (!writers) return
+  let slot = writers.get(name)
+  if (!slot) writers.set(name, slot = {active: 0, version: 0})
+  slot.active++
+  return slot
+}
+
+const fill = async (ctx, scope, {cache, write}, {name, cb, ttl}) => {
+  const slot = beginWrite(scope.writers, name)
+  const version = slot && ++slot.version
+  const previous = slot?.pending
+  try {
+    const value = await cb()
+    // A provider may already be writing the earlier result.
+    if (previous) await previous.catch(() => {})
+    if (ctx.round?.cancelled || scope.cache === voidCache || slot?.version !== version) return value
+    if (write) {
+      const pending = Promise.resolve(write(ctx, name, value, ttl))
+      if (slot) slot.pending = pending
+      await pending
+    } else writeMemory(cache, name, value, ttl)
+    return value
+  } finally {
+    if (slot && !--slot.active) scope.writers.delete(name)
+  }
+}
+
 export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
-  const {cache, read, write, custom} = scope.select(name)
+  const store = scope.select(name)
+  const {cache, read, custom} = store
   const {round, telemetry} = ctx
   if (cache === voidCache) return round?.cancelled ? undefined : cb()
   if (!round?.refresh) {
@@ -192,14 +223,8 @@ export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async sco
     if (hit != null) return hit
   }
   if (round?.cancelled) return
-  const value = await cb()
-  // A load can finish after its app has stopped.
-  if (round?.cancelled || scope.cache === voidCache) return value
   // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
-  if (scope.split && !custom) ttl = undefined
-  if (write) await write(ctx, name, value, ttl)
-  else writeMemory(cache, name, value, ttl)
-  return value
+  return fill(ctx, scope, store, {name, cb, ttl: scope.split && !custom ? undefined : ttl})
 })
 
 export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinity}) => {
@@ -207,6 +232,8 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
   let totalByteLength = 0
   let generation = 0
 
+  // Node turns an overflowing timer delay into a 1 ms interval.
+  evictionTimeout = Math.min(evictionTimeout, 2 ** 31 - 1)
   const timer = setInterval(() => {
     const now = Date.now()
     store.forEach(({validTill, key}) => {

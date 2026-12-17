@@ -4,7 +4,7 @@ import {performance} from 'node:perf_hooks'
 import { Buffer } from 'node:buffer'
 
 import { gzip, gunzip } from '../zip.js'
-import { makeDeferred, normalizePath, dropNullEntries } from '../util.js'
+import { makeDeferred, normalizePath, dropNullEntries, tryQueue } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, upstreamError } from './error.js'
 import { agentFor, checkCapacity, pending } from './agent.js'
 import {matchesEncoding, matchesLength, responseHeaders} from './headers.js'
@@ -120,6 +120,7 @@ const receive = (ctx, res, opts, request) => {
       if (data) data.length = 0
       if (target) return finish(target, res.statusCode, headers, buffer, request)
       if (packument) return resolve({buffer, headers})
+      if (download) return resolve({statusCode: res.statusCode, buffer, headers})
       decode(ctx, res, opts, buffer, request)
     } catch { fail() }
   })
@@ -157,7 +158,7 @@ const track = (ctx, owner, request) => {
     return closed
   }
   // Shared reads have their own deadline. A single client disconnect must not cancel them.
-  const deadline = !round && ctx.config.server.requestTimeout
+  const deadline = !round && ctx.config?.server?.requestTimeout
   const timer = deadline && setTimeout(cancel, deadline)
   owner.pending.add(cancel)
   // Bun can emit request 'close' before the response body has finished.
@@ -166,6 +167,26 @@ const track = (ctx, owner, request) => {
     owner.pending.delete(cancel)
   }
   promise.then(done, done)
+}
+
+// Only private reads can be cancelled when a higher-priority mirror wins.
+export const readMirrors = async (ctx, res, registries, read) => {
+  const upstream = {pending: new Set(), cancelled: ctx.upstream?.cancelled}
+  const client = {...ctx, upstream}
+  const cancel = () => {
+    upstream.cancelled = true
+    for (const stop of upstream.pending) stop()
+    upstream.pending.clear()
+  }
+  ctx.upstream?.pending.add(cancel)
+  res?.once('close', cancel)
+  try {
+    return await tryQueue(read, ...registries.map(r => [client, r]))
+  } finally {
+    res?.removeListener('close', cancel)
+    ctx.upstream?.pending.delete(cancel)
+    cancel()
+  }
 }
 
 const unbracket = hostname => hostname.startsWith('[') ? hostname.slice(1, -1) : hostname

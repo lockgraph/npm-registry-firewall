@@ -129,7 +129,7 @@ const serveTarball = async (ctx, {name, version, registry, authorization}, decis
   const url = `${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`
   const forwarded = proxyTarballs && authorization ? {...ctx.forwarded, authorization} : ctx.forwarded
   const download = proxyTarballs ? downloadEncoding(req.headers) : undefined
-  let tarball = checkTarball(ctx, {registry, url, forwarded, download})
+  let tarball = checkTarball(ctx, {registry, url, forwarded, download}, res)
   if (tarball.then) tarball = await tarball
   if (proxyTarballs) {
     return sendRequest(ctx, {url: tarball, method: req.method, forwarded, download, followRedirects: true, streamTo: res, tarball: true})

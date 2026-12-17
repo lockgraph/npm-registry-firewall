@@ -726,6 +726,68 @@ test('shares uncached metadata only until gzip succeeds or fails', async () => {
   }
 })
 
+test('cancels private mirror reads on selection and disconnect, including redirects', async () => {
+  let primary, secondary
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/a/')) return primary.resolve(res)
+    if (req.url.startsWith('/b/')) return res.writeHead(302, {location: '/redirected'}).end()
+    res.setHeader('proxy-authenticate', 'Basic')
+    if (req.method !== 'HEAD') res.write('partial')
+    secondary.resolve(res)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const app = createApp({
+    server: {transport, port: 0, requestTimeout: 0}, agent: {maxSockets: 2, keepAlive: true},
+    log: {level: 'error'}, firewall: {'/r': {registry: [origin + '/a', origin + '/b']}}
+  })
+  try {
+    await app.start()
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/r/-/read'
+    const drained = async action => {
+      for (let i = 0; i < 100 && poolStats(app.config).http.active; i++) await sleep(5)
+      const {active, queued} = poolStats(app.config).http
+      assert.equal(active + queued, 0, action)
+    }
+    const check = async action => {
+      primary = makeDeferred()
+      secondary = makeDeferred()
+      const client = http.get(url)
+      const reply = once(client, 'response')
+      const [a, b] = await Promise.all([primary.promise, secondary.promise])
+      if (action === 'disconnect') {
+        reply.catch(() => {})
+        client.destroy()
+      } else {
+        if (action === 'fallback') {
+          b.end(' fallback')
+          a.writeHead(404).end()
+        } else a.end('first')
+        const [response] = await reply
+        assert.equal(response.headers['proxy-authenticate'], undefined)
+        assert.ok(!response.headers['transfer-encoding'] || !response.headers['content-length'])
+        let body = ''
+        for await (const chunk of response) body += chunk
+        assert.equal(body, action === 'fallback' ? 'partial fallback' : 'first')
+      }
+      await drained(action)
+    }
+    for (const action of ['fallback', 'win', 'disconnect']) await check(action)
+
+    primary = makeDeferred()
+    secondary = makeDeferred()
+    const registry = [origin + '/a', origin + '/b']
+    const probe = checkTarball({config: app.config}, {registry, url: 'pkg.tgz', download: {value: 'identity'}})
+    const [a] = await Promise.all([primary.promise, secondary.promise])
+    a.end()
+    assert.equal(await probe, registry[0] + '/pkg.tgz')
+    await drained('tarball HEAD')
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
 test('shares pending mirror reads across routes but isolates priorities, credentials and warmup', async () => {
   const calls = []
   const server = http.createServer((req, res) => {

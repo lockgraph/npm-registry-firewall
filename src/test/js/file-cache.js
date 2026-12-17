@@ -4,7 +4,8 @@ import {tmpdir} from 'node:os'
 import {assert, sleep, testFactory} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {createApp, request} from '../../main/js/index.js'
-import {cachePrefix, createCacheScope} from '../../main/js/cache.js'
+import {cached, cachePrefix, createCacheScope} from '../../main/js/cache.js'
+import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('file cache', import.meta)
 const usingCache = async (opts, run) => {
@@ -90,6 +91,27 @@ test('isolates private metadata and registry order on disk', () => temporary(asy
     assert.equal(await cache.get(key(['b', 'a'], 'secret')), null)
     assert.equal(await cache.get(key(['a', 'b'], 'secret')), 'private')
   })
+}))
+
+test('preserves a newer refresh in memory and on disk across a late client load', () => temporary(async opts => {
+  const cacheScope = createCacheScope({...opts, memoryLimit: 1024}, {config: {refresh: {interval: 1000}}})
+  const gate = makeDeferred(), started = makeDeferred()
+  const key = 'audit:pkg'
+  try {
+    const first = cached({cacheScope}, key, () => { started.resolve(); return gate.promise })
+    await started.promise
+    await cached({cacheScope, round: {refresh: true, hits: new Map()}}, key, () => ['fresh'])
+    await cacheScope.cache.get(key)
+    await cacheScope.cache.get(key)
+    gate.resolve([])
+    await first
+    assert.equal(cacheScope.cache.memorySize(), 1)
+    assert.deepEqual(await cacheScope.cache.get(key), ['fresh'])
+  } finally {
+    gate.resolve([])
+    await cacheScope.stop()
+  }
+  await usingCache(opts, async cache => assert.deepEqual(await cache.get(key), ['fresh']))
 }))
 
 test('bounds concurrent writes and preserves unrelated files', () => temporary(async opts => {

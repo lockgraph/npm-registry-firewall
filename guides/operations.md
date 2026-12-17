@@ -148,6 +148,8 @@ to 100 locally popular packages, then refreshes them every four minutes.
 - `refresh.interval` sets the delay in milliseconds between passes. Refresh reloads even
   live entries. `refresh.packages` replaces the fixed list for refresh only. It also works
   without startup warmup. Popular names still apply.
+- If a background load overlaps a client miss for the same key, the later load takes
+  precedence for storage. Each caller still receives its own result.
 
 For a CommonJS configuration, derive the list from an npm v2/v3 lockfile in the same directory.
 Only send package names to a registry authorized to receive them.

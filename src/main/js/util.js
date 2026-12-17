@@ -1,4 +1,5 @@
 import {TextDecoder} from 'node:util'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {Buffer} from 'node:buffer'
@@ -7,6 +8,10 @@ import {debugEnabled, log} from './logger.js'
 
 export const utf8 = new TextDecoder('utf-8', {fatal: true})
 export const require = createRequire(import.meta.url)
+
+export const sha256 = crypto.hash
+  ? data => crypto.hash('sha256', data, 'hex')
+  : data => crypto.createHash('sha256').update(data).digest('hex')
 
 export const makeDeferred = () => {
   let resolve

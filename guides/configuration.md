@@ -97,7 +97,9 @@ module.exports = {
 
 **An array is a priority list with parallel requests.** Every listed registry receives the
 metadata request with the same credentials. The first successful result in configuration
-order wins once higher-priority requests fail. Other requests can still finish.
+order wins once higher-priority requests fail. Shared metadata and audit reads can finish
+for other clients. The proxy cancels outstanding private GET and HEAD requests when
+it selects a response or the client disconnects.
 Use separate profiles for registries with different access boundaries.
 
 ### Request headers

@@ -2,6 +2,7 @@ import {Buffer} from 'node:buffer'
 import {testFactory, objectContaining, assert, sleep} from '../test-utils.js'
 import { createCache, createCacheScope, hasHit, hasLocalKey, shareInFlight, cached } from '../../main/js/cache.js'
 import { loadConfig } from '../../main/js/config.js'
+import {makeDeferred} from '../../main/js/util.js'
 import {getBoundContext, getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 
 const test = testFactory('cache', import.meta, () => {
@@ -169,12 +170,77 @@ test('expires reads and warmup hits before the next sweep', () => {
   }
 })
 
+test('caps long sweep intervals without shortening the entry lifetime', () => {
+  const ttl = 30 * 24 * 3600_000
+  const cache = createCache({ttl})
+  try {
+    const now = Date.now()
+    cache.add('key', 'data')
+    assert.equal(cache.evictionTimeout, 2 ** 31 - 1)
+    assert.ok(cache.store.get('key').validTill >= now + ttl)
+  } finally {
+    cache.close()
+  }
+})
+
 test('shares a reload if an async entry expires between has and get', async () => {
   const cacheScope = createCacheScope({has: async () => true, get: async () => null, add() {}})
   let loads = 0
   const read = () => cached({cacheScope}, 'pkg', () => ++loads)
   const values = await Promise.all([read(), read()])
   assert.deepEqual(values, [1, 1])
+})
+
+test('keeps a late load from rolling back newer metadata or advisories', async () => {
+  const cacheScope = createCacheScope({ttl: 60000, limit: 4096}, {config: {refresh: {interval: 1000}}})
+  const client = {cacheScope}
+  const refresh = {cacheScope, round: {refresh: true, hits: new Map()}}
+  try {
+    for (const [first, second, key] of [[client, refresh, 'packument:pkg'], [refresh, client, 'audit:pkg']]) {
+      const gate = makeDeferred()
+      const earlier = cached(first, key, () => gate.promise)
+      const next = await cached(second, key, () => ['new'])
+      cacheScope.views.set(key, next, 'rules', {body: Buffer.from('new')})
+      gate.resolve(['old'])
+      assert.deepEqual(await earlier, ['old'])
+      assert.equal(cacheScope.cache.get(key), next)
+      assert.equal(String(cacheScope.views.get(key, 'rules').body), 'new')
+    }
+    assert.equal(cacheScope.hits.size + refresh.round.hits.size, 0)
+  } finally {
+    cacheScope.stop()
+  }
+})
+
+test('orders async writes to the same key without blocking unrelated entries', async () => {
+  const gate = makeDeferred(), writing = makeDeferred(), values = new Map()
+  const store = {
+    has: key => values.has(key), get: key => values.get(key),
+    async add(key, value) {
+      if (value === 'old') {
+        writing.resolve()
+        await gate.promise
+      }
+      values.set(key, value)
+    }
+  }
+  const cacheScope = createCacheScope(store, {config: {warmup: {}}})
+  const refresh = {cacheScope, round: {refresh: true, hits: new Map()}}
+  try {
+    const first = cached({cacheScope}, 'a', () => 'old')
+    await writing.promise
+    await assert.rejects(cached(refresh, 'a', async () => { throw Error('offline') }), /offline/)
+    const next = cached(refresh, 'a', () => 'new')
+    await cached(refresh, 'b', () => 'other')
+    assert.deepEqual([...values], [['b', 'other']])
+    gate.resolve()
+    await Promise.all([first, next])
+    assert.equal(values.get('a'), 'new')
+    assert.equal(cacheScope.writers.size, 0)
+  } finally {
+    gate.resolve()
+    cacheScope.stop()
+  }
 })
 
 test('marks a key in flight only until the request settles', async () => {

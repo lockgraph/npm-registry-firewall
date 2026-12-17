@@ -2,8 +2,9 @@ import {createHash} from 'node:crypto'
 import {constants, lstatSync, mkdirSync, promises as fs, readdirSync, unlinkSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {log} from './logger.js'
+import {sha256} from './util.js'
 
-const hash = (data, prefix = '') => createHash('sha256').update(prefix).update(data).digest('hex')
+const checksumOf = (data, prefix) => createHash('sha256').update(prefix).update(data).digest('hex')
 const filename = /^nrf1-([a-f0-9]{64})-(\d{1,16})-([a-f0-9]{64})(\.tmp)?$/
 const maxPendingWrites = 16
 const positive = ms => Number.isFinite(ms) && ms > 0
@@ -30,7 +31,7 @@ const read = async (id, entry) => {
     const stat = await file.stat()
     if (!stat.isFile() || stat.size !== entry.size) throw Error('size mismatch')
     const data = await file.readFile()
-    if (hash(data, id + entry.expires) !== entry.checksum) throw Error('checksum mismatch')
+    if (checksumOf(data, id + entry.expires) !== entry.checksum) throw Error('checksum mismatch')
     return decode(data)
   } finally {
     await file.close()
@@ -131,10 +132,10 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
     get: key => cache.read(app, key),
     add: (key, value, ttl) => cache.write(app, key, value, ttl),
     has(key) {
-      return !closed && index.get(hash(key))?.expires > Date.now()
+      return !closed && index.get(sha256(key))?.expires > Date.now()
     },
     async read(ctx, key) {
-      const id = hash(key)
+      const id = sha256(key)
       const entry = index.get(id)
       if (closed || !entry) return null
       if (entry.expires <= Date.now()) {
@@ -168,12 +169,12 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
       pending++
       await enqueue(ctx, async () => {
         if (expires <= Date.now()) return
-        const id = hash(key)
+        const id = sha256(key)
         const old = index.get(id)
         const data = encode(value)
         const size = data.length
         if (bytes - (old?.size || 0) + size > limit) return
-        const checksum = hash(data, id + expires)
+        const checksum = checksumOf(data, id + expires)
         const path = join(dir, `nrf1-${id}-${expires}-${checksum}`)
         const tmp = path + '.tmp'
         try {
@@ -195,7 +196,7 @@ export const createFileCache = ({dir, ttl, evictionTimeout = ttl, limit, memoryL
       return value
     },
     del(key) {
-      if (!closed) return enqueue(app, () => remove(hash(key)))
+      if (!closed) return enqueue(app, () => remove(sha256(key)))
     },
     size: () => index.size,
     byteLength: () => bytes,

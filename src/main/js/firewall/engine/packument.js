@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto'
 import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
 import {negated} from './rules.js'
@@ -7,7 +6,7 @@ import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError, upstreamError} from '../../http/error.js'
 import {infoEnabled, log} from '../../logger.js'
-import {asArray, tryQueue, time, jsonBuffer, utf8} from '../../util.js'
+import {sha256, asArray, tryQueue, time, jsonBuffer, utf8} from '../../util.js'
 import {prefixFor, shareInFlight, cached, isNoCache} from '../../cache.js'
 import {semver} from '../../semver.js'
 import {inflatePackument} from '../../zip.js'
@@ -103,7 +102,7 @@ const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
     const rules = pipeline.map(snapshot)
     // JSON would collapse invalid dates and infinite bounds to null.
     if (rules.some(r => r.dateRange && !r.dateRange.every(Number.isFinite))) return
-    const id = createHash('sha256').update(JSON.stringify(rules)).digest('hex')
+    const id = sha256(JSON.stringify(rules))
     saved = {rules, id}
     snapshots.set(pipeline, saved)
   }
@@ -189,7 +188,7 @@ const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
   const body = jsonBuffer(packument)
-  const etag = `W/"${createHash('sha256').update(body).digest('hex')}"`
+  const etag = `W/"${sha256(body)}"`
   const plain = responseHeaders(headers, true)
   if (!plain) throw upstreamError(ctx)
   plain['content-length'] = body.length
