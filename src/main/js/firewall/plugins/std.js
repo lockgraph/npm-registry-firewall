@@ -40,7 +40,10 @@ const publicationTime = (entry, timestamp) => {
   return typeof timestamp === 'function' ? timestamp() : timestamp
 }
 
-export const defaultFilter = ({options: opts, boundContext: {org}, entry, now}, cache, matched, timestamp) => {
+export const defaultFilter = ({entry, options, boundContext, now}, cache, matched, timestamp) =>
+  matchEntry({boundContext, now, timestamp}, entry, options, cache, matched)
+
+export const matchEntry = ({boundContext: {org} = {}, now, timestamp}, entry, opts, cache, matched) => {
   const {name, version, license, _npmUser} = entry
   // Absent predicates return undefined. Only an explicit true (OR) or false (AND) decides early.
   const decisive = opts.cond === 'or'

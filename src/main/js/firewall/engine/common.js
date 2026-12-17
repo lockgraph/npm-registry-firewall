@@ -1,7 +1,7 @@
 import {clientAuth} from '../../http/headers.js'
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, defaultFilter, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
+import {stdPlugin, matchEntry, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {fitsName, maxPackageLength} from '../package.js'
 import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
@@ -97,7 +97,7 @@ const pruneRanges = (run, keys, cache) => {
   if (!count) return
   run.ranges = ranges
   // Finding both extrema costs up to two comparisons per release.
-  if (count <= 2) return
+  if (count <= 2 || keys.length === 1) return
   const overlaps = rangeOverlap(keys, cache)
   const keep = ranges.map(range => !range || overlaps(range))
   if (keep.every(Boolean)) return
@@ -124,8 +124,8 @@ const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
     pipeline = pipeline.filter(([plugin, opts]) => {
       if (plugin !== stdPlugin) return true
       if (!standard) return mayMatchName(opts, name)
-      const match = packageMatches(opts, name, boundContext?.org)
-      if (opts.cond !== 'or' && (match.name === false || match.org === false)) return false
+      const match = (opts.name || opts.org) && packageMatches(opts, name, boundContext?.org)
+      if (opts.cond !== 'or' && (match?.name === false || match?.org === false)) return false
       matched.push(match)
       return true
     })
@@ -169,21 +169,43 @@ const timedEntry = (run, entry, time) => {
   return entry
 }
 
+// Only static AND rules can reduce to a single range after the package checks.
+const applyRange = (run, keys, results) => {
+  const step = run.pipeline[0], opts = step[1]
+  if (!opts.version || opts.cond === 'or' || opts.license || opts.username) return false
+  const match = run.matched?.[0]
+  if (opts.name && match?.name !== true || opts.org && match?.org !== true) return false
+  const cache = run.ctx.cacheScope?.semver
+  const sets = cache?.configured.get(opts.version)
+  if (!sets) return false
+  const invert = !!opts[negated]?.version
+  const hit = decision(step, true, run.decisions, 0) || false
+  for (let i = 1; i < keys.length; i++) {
+    if (matchSets(parsedVersion(keys[i], cache), sets) !== invert) results[i] = hit
+  }
+  return true
+}
+
+const applyRules = (run, {packument, keys, pipeline}, results, start, end) => {
+  const {versions} = packument
+  const single = pipeline && !run.timed && run.pipeline.length === 1 && keys.length > 1
+  for (let j = 0; j < keys.length; j++) {
+    if (results[j]) continue
+    const key = keys[j], entry = versions[key]
+    results[j] = evaluate(run, run.timed ? timedEntry(run, entry, packument.time[key]) : entry, start, end)
+    // The first release resolves deferred package predicates in normal rule order.
+    if (!j && single && applyRange(run, keys, results)) return
+  }
+}
+
 const evaluateAll = async (ctx, args) => {
-  const {packument, rules, boundContext, keys} = args
+  const {rules, boundContext, keys} = args
   const steps = args.pipeline || boundContext?.pipeline || await getPipeline(rules)
   if (!steps.length || !keys.length) return []
   const run = planRules(ctx, steps, args)
-  const {pipeline, timed, auditEnd} = run
-  const {versions} = packument
+  const {pipeline, auditEnd} = run
   const results = new Array(keys.length).fill(false)
-  const apply = (start, end) => {
-    for (let j = 0; j < keys.length; j++) {
-      if (results[j]) continue
-      const key = keys[j], entry = versions[key]
-      results[j] = evaluate(run, timed ? timedEntry(run, entry, packument.time[key]) : entry, start, end)
-    }
-  }
+  const apply = (start, end) => applyRules(run, args, results, start, end)
 
   // Pause the built-in pipeline once per audit, never once per release.
   let start = 0
@@ -210,10 +232,10 @@ const failed = (ctx, plugin, error) => {
 }
 
 const runRule = (run, entry, [plugin, options, rule], matched) => {
-  const {ctx, boundContext = {}, now} = run
+  const {ctx, boundContext = {}} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : defaultFilter({entry, options, boundContext, now}, ctx.cacheScope?.semver, matched, run.timestamp)
+    : matchEntry(run, entry, options, ctx.cacheScope?.semver, matched)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
   return checkAudit(ctx, {entry, options, boundContext}, run.audits)

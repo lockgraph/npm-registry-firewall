@@ -102,6 +102,37 @@ test('prunes disjoint ranges without changing ordered decisions or cached name m
   cacheScope.stop()
 })
 
+test('a remaining version range agrees with full evaluation on every release', async () => {
+  const name = '@team/pkg', org = '@team'
+  const keys = ['1.0.0', '2.0.0-rc.1', '2.0.0', '2.1.0+build', '3.0.0']
+  const versions = Object.fromEntries(keys.map((version, i) => [version, {
+    name, version, dist: {tarball: 'url'}, license: i % 2 ? 'ISC' : 'MIT', _npmUser: {name: i ? 'a' : 'b'}
+  }]))
+  const packument = {name, versions, time: {}, 'dist-tags': {}}
+  const cacheScope = createCacheScope({ttl: 60000, limit: 65536})
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const check = async deny => {
+    const rules = [{warn: {version: '>9'}}, {allow: {version: '0.x'}}, {deny}]
+    const pipeline = await getPipeline(rules, undefined, undefined, cacheScope.semver.configured)
+    const boundContext = {name, org, pipeline, packumentPrefix: 'pkg:'}
+    cacheScope.cache.add('pkg:' + name, {headers: {}, buffer: Buffer.from(JSON.stringify(packument))})
+    const {decisions} = await getPackument(ctx, {boundContext, check: true})
+    const full = await getDirectives({}, {packument, boundContext})
+    assert.deepEqual(keys.map(v => decisions.get(v)?.policy), keys.map(v => full[v]?.policy))
+  }
+  try {
+    const version = '>=2.0.0-rc.1 <3'
+    await check({name: /pkg$/, org: /^team$/, version})
+    await check({'!version': version})
+    await check({name: '@team/pkg@2.0.0', version})
+    await check({name, version, cond: 'or'})
+    await check({license: 'mit', version})
+    await check({username: 'b', version})
+    versions['2.0.0'].name = 'other'
+    await check({name, version})
+  } finally { cacheScope.stop() }
+})
+
 test('shares the source but isolates selected versions and validates the whole package', async () => {
   const name = 'pkg'
   const versions = {}
