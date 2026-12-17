@@ -14,7 +14,7 @@ export async function showChange() {
     message.textContent = 'Loading change…';
     history.scrollRestoration = 'manual';
     try {
-        const response = await fetch('./summary.json?v=d351feb15d5181a78ebb5205e8c559ac43b3bcd947558f8137f088ce45fc1aef');
+        const response = await fetch('./summary.json?v=f75dcd27638c85b8ac3a3fedcd086477e40d84768104d78a7fcf2c85ec831062');
         const bundle = response.ok ? decodeViewerSummary(await response.json()) : undefined;
         if (!bundle || !validViewerChange(bundle.change))
             throw new Error('Invalid change report');
