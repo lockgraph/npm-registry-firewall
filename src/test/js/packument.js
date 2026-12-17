@@ -7,6 +7,33 @@ import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engi
 
 const test = testFactory('packument', import.meta)
 
+test('uses the same rules for a pending read and its cached decision', async () => {
+  const cacheScope = createCacheScope({ttl: 60000, limit: 65536})
+  const name = '@team/pkg', version = '1.0.0'
+  const versions = {[version]: {name, version, dist: {tarball: 'url'}}}
+  const buffer = Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  const pipeline = await getPipeline([{deny: {name: /pkg$/, '!org': 'other'}}])
+  const boundContext = {name, org: '@team', registry: 'url', entrypoint: '/r', pipeline, packumentPrefix: 'pkg:'}
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const check = () => getPackument(ctx, {boundContext, check: true})
+  const metadata = () => getPackument(ctx, {boundContext, base: '/r'})
+  try {
+    cacheScope.cache.add('pkg:' + name, {headers: {}, buffer})
+    const rule = pipeline[0][1]
+    const before = [check(), metadata()]
+    rule.org[0] = 'team'
+    const after = [check(), metadata()]
+    const [deny, hidden, allow, visible] = await Promise.all([...before, ...after])
+    assert.equal(deny.decisions.get(version)?.policy, 'deny')
+    assert.equal(hidden.body, undefined)
+    assert.equal(allow.decisions.get(version), false)
+    assert.ok(visible.body)
+    rule.org[0] = 'other'
+    assert.equal((await check()).decisions.get(version)?.policy, 'deny')
+    assert.equal((await metadata()).body, undefined)
+  } finally { cacheScope.stop() }
+})
+
 test('parses a publication date once and only when a rule needs it', async () => {
   const keys = ['1.0.0', '2.0.0', '3.0.0']
   const versions = Object.fromEntries(keys.map(version => [version, {version}]))

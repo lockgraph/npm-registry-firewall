@@ -14,6 +14,15 @@ const timestamp = d => typeof d === 'string' ? Date.parse(d) : Number(d)
 
 export const negated = Symbol('negated')
 
+// Only native matching behavior can be identified by a pattern and its flags.
+const regexpKeys = Object.getOwnPropertyNames(RegExp.prototype)
+export const plainPattern = p => {
+  if (typeof p === 'string') return true
+  if (Object.getPrototypeOf(p) !== RegExp.prototype) return false
+  for (const key of regexpKeys) if (Object.prototype.hasOwnProperty.call(p, key)) return false
+  return true
+}
+
 const validField = (key, value) => {
   if (key === 'version') return typeof value === 'string' && value.trim()
   const items = asArray(value)

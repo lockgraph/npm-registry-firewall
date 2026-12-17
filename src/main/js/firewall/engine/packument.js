@@ -1,6 +1,6 @@
 import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
-import {negated} from './rules.js'
+import {negated, plainPattern} from './rules.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
@@ -27,7 +27,7 @@ const readPackument = async (ctx, {buffer, headers}, name) => {
     if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
     const source = JSON.parse(utf8.decode(data))
     if (!validPackage(source, name)) throw upstreamError(ctx)
-    return {source, keys: validateVersions(source, ctx.cacheScope?.semver)}
+    return validateVersions(source, ctx.cacheScope?.semver)
   } catch (error) {
     if (error.statusCode === SERVICE_UNAVAILABLE || error.upstream) throw error
     throw upstreamError(ctx, error.code === 'ERR_BUFFER_TOO_LARGE' ? 'oversized' : 'invalid')
@@ -54,21 +54,20 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
       return shareInFlight(ctx, 'GET ' + prefix + name, () => fetch(r))
     }
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
-    // Validate before cache admission. Store only the original bytes.
+    // A rule may hide a malformed release. Never retain incomplete metadata.
     if (validate || !isNoCache(ctx)) parsed = await readPackument(ctx, reply, name)
     return reply
-  })
+  }, undefined, () => parsed?.complete)
   return {raw, parsed}
 }
 
 // Rules can change in place. Keep one value snapshot per pipeline, never client credentials.
 const snapshots = new WeakMap()
 const copy = items => Array.isArray(items)
-  ? items.map(v => v instanceof RegExp ? [v.source, v.flags] : v)
+  ? items.map(v => v instanceof RegExp ? new RegExp(v.source, v.flags) : v)
   : items
 const snapshot = ([, opts]) => ({
-  policy: opts.policy, cond: opts.cond, version: opts.version, not: opts[negated],
-  name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
+  ...opts, name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
   username: copy(opts.username), dateRange: copy(opts.dateRange)
 })
 
@@ -78,19 +77,28 @@ const same = (value, saved) => {
   for (let i = 0; i < value.length; i++) {
     const v = value[i], s = saved[i]
     if (v instanceof RegExp) {
-      if (!Array.isArray(s) || v.source !== s[0] || v.flags !== s[1]) return false
+      if (!(s instanceof RegExp) || !plainPattern(v) || v.source !== s.source || v.flags !== s.flags) return false
     } else if (v !== s) return false
   }
   return true
 }
 
 const matches = (a, b) => {
-  if (a.policy !== b.policy || a.cond !== b.cond || a.version !== b.version || a[negated] !== b.not) return false
+  if (a.policy !== b.policy || a.cond !== b.cond || a.version !== b.version || a[negated] !== b[negated]) return false
   return same(a.name, b.name) && same(a.org, b.org) && same(a.license, b.license) &&
     same(a.username, b.username) && same(a.dateRange, b.dateRange)
 }
 
-const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
+const dynamic = ([, opts]) => opts.name?.some(p => !plainPattern(p)) ||
+  opts.org?.some(p => !plainPattern(p)) || opts.dateRange?.some(d => !Number.isFinite(d))
+
+const signature = ({policy, cond, version, [negated]: not, name, org, license, username, dateRange}) =>
+  ({policy, cond, version, not, name, org, license, username, dateRange})
+
+const serialize = (_, value) => value instanceof RegExp ? [value.source, value.flags] : value
+
+// The rules used after an asynchronous read must match the key chosen before it.
+const staticPlan = ({pipeline, entrypoint}, base, depsLimit) => {
   let saved = snapshots.get(pipeline)
   if (saved?.rules.length !== pipeline.length) saved = undefined
   for (let i = 0; i < pipeline.length; i++) {
@@ -99,42 +107,47 @@ const viewKey = ({pipeline, entrypoint}, base, depsLimit) => {
     if (saved && !matches(opts, saved.rules[i])) saved = undefined
   }
   if (!saved) {
+    if (pipeline.some(dynamic)) return
     const rules = pipeline.map(snapshot)
-    // JSON would collapse invalid dates and infinite bounds to null.
-    if (rules.some(r => r.dateRange && !r.dateRange.every(Number.isFinite))) return
-    const id = sha256(JSON.stringify(rules))
-    saved = {rules, id}
+    const id = sha256(JSON.stringify(rules.map(signature), serialize))
+    saved = {rules, id, pipeline: rules.map(rule => [stdPlugin, rule, rule])}
     snapshots.set(pipeline, saved)
   }
   // Version checks never render URLs. The source key already scopes credentials and registries.
-  if (base === undefined) return saved.id
+  if (base === undefined) return saved
   const view = saved.view
-  if (view && view.base === base && view.entrypoint === entrypoint && view.depsLimit === depsLimit) return view.id
+  if (view && view.base === base && view.entrypoint === entrypoint && view.depsLimit === depsLimit) return view
   const id = JSON.stringify([base, entrypoint, depsLimit, saved.id])
-  saved.view = {base, entrypoint, depsLimit, id}
-  return id
+  saved.view = {base, entrypoint, depsLimit, id, pipeline: saved.pipeline}
+  return saved.view
 }
 
 // A synchronous batch shares the policy key. Source keys still include the registry and credentials.
 export const policyBatch = (ctx, pipeline) => {
-  const policyKey = viewKey({pipeline})
-  return (boundContext, group) => getPackument(ctx, {boundContext, depsLimit: 0, check: true, group}, policyKey)
+  const plan = staticPlan({pipeline})
+  return (boundContext, group) => getPackument(ctx, {boundContext, depsLimit: 0, check: true, group}, plan)
 }
 
-export const getPackument = (ctx, {boundContext, depsLimit, base, check = false, group}, policyKey) => {
+const report = (ctx, result) => {
+  if (!infoEnabled(ctx)) return result
+  const emit = value => {
+    for (const message of value.denied) log(ctx, 'info', message)
+    return value
+  }
+  return result.then ? result.then(emit) : emit(result)
+}
+
+export const getPackument = (ctx, {boundContext, depsLimit, base, check = false, group}, plan) => {
   const {name, version, packumentPrefix} = boundContext
   const key = packumentPrefix + name
   const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
-  const id = policyKey || slot && viewKey(boundContext, base, depsLimit)
+  plan = plan || slot && staticPlan(boundContext, base, depsLimit)
+  const id = plan?.id
   const views = ctx.cacheScope?.views
-  const report = result => {
-    for (const message of result.denied) log(ctx, 'info', message)
-    return result
-  }
   const hit = id && views?.get(key, id, slot)
   if (hit) {
     if (ctx.telemetry) ctx.telemetry.viewHits++
-    return report(hit)
+    return report(ctx, hit)
   }
   // Static checks can select releases unless a retained table or denial log needs them all.
   const select = check && id && !views && !infoEnabled(ctx) && typeof version === 'string'
@@ -142,21 +155,18 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets})
+    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan})
     if (id && (check || result.body)) views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
-  return (pending ? shareInFlight(ctx, pending, load) : load()).then(report)
+  return report(ctx, pending ? shareInFlight(ctx, pending, load) : load())
 }
 
-const selectVersions = (parsed, targets, boundContext) => {
-  const {keys, source} = parsed
-  if (!targets || targets.length >= keys.length || !viewKey(boundContext)) return keys
+const selectVersions = (parsed, targets) => {
   // A malformed tarball needs the full policy to decide whether to reject it.
-  const {versions} = source
-  if (parsed.complete === undefined) parsed.complete = keys.every(v => typeof versions[v].dist?.tarball === 'string')
-  return parsed.complete ? targets.filter(v => Object.prototype.hasOwnProperty.call(versions, v)) : keys
+  if (!targets || !parsed.complete || targets.length >= parsed.keys.length) return parsed.keys
+  return targets.filter(v => Object.prototype.hasOwnProperty.call(parsed.source.versions, v))
 }
 
 // Missing, allowed by default and explicitly denied are distinct outcomes.
@@ -170,15 +180,15 @@ const decisionsFor = (versions, keys, results) => {
   return decisions
 }
 
-const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets}) => {
+const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets, plan}) => {
   const {headers} = raw
   const {registry, entrypoint, name} = boundContext
   // Share the admission check with other built-in policies waiting on the same bytes.
   const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
-  const parsed = await (boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
+  const parsed = await (!plan && boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
   const {source} = parsed
-  const keys = selectVersions(parsed, targets, boundContext)
-  const results = await getDirectiveList(ctx, {packument: source, boundContext, keys})
+  const keys = selectVersions(parsed, targets)
+  const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline: plan?.pipeline, uniform: parsed.uniform})
   const denied = slot && !ctx.cacheScope?.views && !infoEnabled(ctx) ? [] : deniedMessages(source.name, results, keys)
   if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
   if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {

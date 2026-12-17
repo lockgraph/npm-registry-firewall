@@ -1,6 +1,6 @@
 import {semver} from '../../semver.js'
 import {setFnName} from '../../util.js'
-import {negated} from '../engine/rules.js'
+import {negated, plainPattern} from '../engine/rules.js'
 import {isOsi} from './osi.js'
 import {matchPackageName, matchByName, matchByOrg} from './names.js'
 
@@ -19,9 +19,7 @@ export const stdPlugin = async args => !!await testFilter(args) && (args.options
 setFnName(stdPlugin, 'std-plugin')
 
 // Defer regexes until the rule is reached. Stateful and custom matchers stay per release.
-const builtin = ['test', 'exec', 'global', 'sticky']
-const reusable = p => typeof p === 'string' || Object.getPrototypeOf(p) === RegExp.prototype &&
-  builtin.every(key => !Object.prototype.hasOwnProperty.call(p, key)) && !p.global && !p.sticky
+const reusable = p => plainPattern(p) && !p.global && !p.sticky
 
 const deferred = Symbol('deferred')
 

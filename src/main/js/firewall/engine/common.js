@@ -49,20 +49,23 @@ export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.ru
 export const isExtension = ([plugin, options]) => plugin === stdPlugin ? !!options.filter : plugin !== auditPlugin
 
 // One compatibility scope per packument, even when a filter checks thousands of versions.
-export const getDirectiveList = (ctx, args) => ctx.runExtension && args.boundContext?.pipeline?.some(isExtension)
+export const getDirectiveList = (ctx, args) => ctx.runExtension && !args.pipeline && args.boundContext?.pipeline?.some(isExtension)
   ? ctx.runExtension(ctx, evaluateAll, ctx, args)
   : evaluateAll(ctx, args)
 
 export const validateVersions = (packument, cache) => {
   const keys = Object.keys(packument.versions)
+  let uniform = true, complete = true
   for (const key of keys) {
     const entry = packument.versions[key]
     if (entry?.version !== key || !isVersion(key, cache)) throw httpError(BAD_GATEWAY)
     if (entry.name != null && (typeof entry.name !== 'string' || entry.name.length > maxPackageLength)) {
       throw httpError(BAD_GATEWAY)
     }
+    if (entry.name !== packument.name) uniform = false
+    if (typeof entry.dist?.tarball !== 'string') complete = false
   }
-  return keys
+  return {source: packument, keys, uniform, complete}
 }
 
 // Only callers requesting a version-keyed result need a second lookup table.
@@ -72,9 +75,9 @@ export const byVersion = (keys, results) => {
   return directives
 }
 
-export const getDirectives = async (ctx, args) => {
-  const keys = args.keys ?? validateVersions(args.packument, ctx.cacheScope?.semver)
-  return byVersion(keys, await getDirectiveList(ctx, {...args, keys}))
+export const getDirectives = async (ctx, {packument, rules, boundContext, keys}) => {
+  keys = keys ?? validateVersions(packument, ctx.cacheScope?.semver).keys
+  return byVersion(keys, await getDirectiveList(ctx, {packument, rules, boundContext, keys}))
 }
 
 // Only synchronous AND rules can require a range across the entire package.
@@ -104,20 +107,7 @@ const pruneRanges = (run, keys, cache) => {
   run.ranges = run.pipeline.length > 1 ? ranges.filter(retained) : undefined
 }
 
-// Checking every release for a uniform name costs more than a single simple regex.
-const hasPackageSelectors = (pipeline, standard) => {
-  let patterns = 0
-  for (const [plugin, opts] of pipeline) {
-    if (plugin !== stdPlugin) continue
-    if (typeof opts.name?.[0] === 'string') return true
-    if (!standard) continue
-    patterns += opts.name?.length || 0
-    if (opts.org || patterns > 1) return true
-  }
-  return false
-}
-
-const planRules = (ctx, pipeline, boundContext, packument, keys) => {
+const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
   const extensions = pipeline.some(isExtension)
   const {versions} = packument
   const name = boundContext?.name || packument.name
@@ -125,8 +115,8 @@ const planRules = (ctx, pipeline, boundContext, packument, keys) => {
   const audit = pipeline.some(([plugin]) => plugin === auditPlugin)
   const standard = !extensions && !audit
   const checkPackage = !extensions && (keys.length > 1 || pipeline.length > 1) &&
-    hasPackageSelectors(pipeline, standard)
-  const uniform = (checkPackage || audit) && typeof name === 'string' && keys.every(key => versions[key].name === name)
+    pipeline.some(([plugin, opts]) => plugin === stdPlugin && (opts.name || opts.org))
+  if (uniform === undefined) uniform = typeof name === 'string' && keys.every(key => versions[key].name === name)
   let matched
   if (uniform && checkPackage) {
     // Keep matches only for synchronous rules. Options can change while an audit is pending.
@@ -179,10 +169,11 @@ const timedEntry = (run, entry, time) => {
   return entry
 }
 
-const evaluateAll = async (ctx, {packument, rules, boundContext, keys}) => {
-  const steps = boundContext?.pipeline || await getPipeline(rules)
+const evaluateAll = async (ctx, args) => {
+  const {packument, rules, boundContext, keys} = args
+  const steps = args.pipeline || boundContext?.pipeline || await getPipeline(rules)
   if (!steps.length || !keys.length) return []
-  const run = planRules(ctx, steps, boundContext, packument, keys)
+  const run = planRules(ctx, steps, args)
   const {pipeline, timed, auditEnd} = run
   const {versions} = packument
   const results = new Array(keys.length).fill(false)

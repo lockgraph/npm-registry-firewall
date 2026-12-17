@@ -192,12 +192,13 @@ const beginWrite = (writers, name) => {
   return slot
 }
 
-const fill = async (ctx, scope, {cache, write}, {name, cb, ttl}) => {
+const fill = async (ctx, scope, {cache, write}, {name, cb, ttl, accept}) => {
   const slot = beginWrite(scope.writers, name)
   const version = slot && ++slot.version
   const previous = slot?.pending
   try {
     const value = await cb()
+    if (accept && !accept()) return value
     // A provider may already be writing the earlier result.
     if (previous) await previous.catch(() => {})
     if (ctx.round?.cancelled || scope.cache === voidCache || slot?.version !== version) return value
@@ -212,7 +213,7 @@ const fill = async (ctx, scope, {cache, write}, {name, cb, ttl}) => {
   }
 }
 
-export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async scope => {
+export const cached = (ctx, name, cb, ttl, accept) => shareInFlight(ctx, name, async scope => {
   const store = scope.select(name)
   const {cache, read, custom} = store
   const {round, telemetry} = ctx
@@ -224,7 +225,7 @@ export const cached = (ctx, name, cb, ttl) => shareInFlight(ctx, name, async sco
   }
   if (round?.cancelled) return
   // Dedicated built-in stores have their own TTL. Shared stores retain the audit override.
-  return fill(ctx, scope, store, {name, cb, ttl: scope.split && !custom ? undefined : ttl})
+  return fill(ctx, scope, store, {name, cb, accept, ttl: scope.split && !custom ? undefined : ttl})
 })
 
 export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinity}) => {

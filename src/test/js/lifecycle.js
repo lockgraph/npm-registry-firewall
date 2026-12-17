@@ -473,6 +473,26 @@ test('tracks in-place rule edits for cached metadata and version checks', async 
   }
 })
 
+test('never reuses decisions for a custom regexp with the same source and flags', async ({registry}) => {
+  const app = createApp({
+    server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},
+    firewall: {'/r': {registry, rules: [{deny: {name: /eventsource/, version: '1.1.0'}}]}}
+  })
+  await app.start()
+  try {
+    const check = () => get(app, '/r/_check/eventsource/1.1.0')
+    const denied = {'eventsource@1.1.0': 'deny'}
+    assert.deepEqual(await check(), denied)
+    const pattern = app.config.firewall[0].rules[0].name[0]
+    let match = false
+    pattern.exec = () => match ? [] : null
+    assert.deepEqual(await check(), {})
+    match = true
+    assert.deepEqual(await check(), denied)
+    assert.equal(app.cache.size(), 1)
+  } finally { await app.stop() }
+})
+
 test('counts only pending bulk checks against the concurrency limit', async ({registry}) => {
   const app = createApp({
     server: {port: 0}, cache: {ttl: 1, limit: 65536}, warmup: false, log: {level: 'error'},

@@ -919,6 +919,12 @@ test('bounds packuments before cache admission and releases the registry socket'
       await assert.rejects(request({url: url + '_check/d/1.0.0'}), {statusCode: 502})
       assert.equal(app.cache.size(), 0)
       assert.deepEqual((await request({url: url + '-/large'})).buffer, pkg)
+      const broken = JSON.parse(pkg)
+      delete broken.versions['1.0.0'].dist
+      delete broken.description
+      body = gzipSync(JSON.stringify(broken))
+      await assert.rejects(request({url: url + 'd'}), {statusCode: 502})
+      assert.equal(app.cache.size(), 0)
       body = packumentMaxBytes ? gzip : gzipSync(pkg.toString().replace('é', 'x'))
       assert.equal((await request({url: url + 'd'})).statusCode, 200)
       assert.equal(app.cache.size(), 1)

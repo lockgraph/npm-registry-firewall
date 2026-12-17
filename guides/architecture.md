@@ -51,7 +51,7 @@ Even with storage disabled, overlapping requests can share work within one app.
 | Tarball availability probe | Multiple registries trigger HEAD probes. Only probes without forwarded headers or credentials share a lookup by URL. |
 | Decompression and parsing | The same compressed buffer can share decompression. Built-ins can share parsing and version validation. Each request with a custom filter or plugin gets its own parsed object. |
 | Audit | Releases of a package can share an advisory lookup. If earlier rules decide every release, the engine skips the lookup. |
-| Rendered metadata and decisions | Static rules can share results. Age, custom filters, external plugins and audit require fresh evaluation. See [retention after a request](operations.md#cache-and-warmup). |
+| Rendered metadata and decisions | Static rules use the same snapshot for lookup and evaluation. Age, custom filters, customized regular expressions, external plugins and audit require fresh evaluation. See [retention after a request](operations.md#cache-and-warmup). |
 | Compression | Identical bodies share gzip work by ETag. With storage off, requests for the same static view can still get a plain response or a 304 while gzip runs. |
 
 A shared read's timeout starts at dispatch, including the wait for a socket. Joining leaves

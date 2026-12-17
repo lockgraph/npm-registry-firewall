@@ -48,7 +48,7 @@ live entries to make room. Budget separately for indexes, objects, sockets and a
 
 | Data | Reuse across requests |
 | --- | --- |
-| Upstream metadata | Same package, ordered registry list, authorization and [forwarded headers](configuration.md#request-headers). |
+| Upstream metadata | Same package, ordered registry list, authorization and [forwarded headers](configuration.md#request-headers). A missing or non-string `dist.tarball` on any version prevents storage. |
 | Advisory list | Same package and audit endpoint. |
 | Filtered response and decisions | A bounded in-memory store can retain one response including gzip and one decision table per source. They count against its budget and expire with it. |
 
