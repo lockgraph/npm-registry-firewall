@@ -1,7 +1,7 @@
 import {clientAuth} from '../../http/headers.js'
 import {normalizePath} from '../../util.js'
 import {bindLogger, log} from '../../logger.js'
-import {stdPlugin, matchEntry, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
+import {stdPlugin, matchEntry, metadataMismatch, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {fitsName, maxPackageLength} from '../package.js'
 import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
@@ -169,32 +169,36 @@ const timedEntry = (run, entry, time) => {
   return entry
 }
 
-// Only static AND rules can reduce to a single range after the package checks.
-const applyRange = (run, keys, results) => {
+// Only release-specific predicates remain once the package matches a static AND rule.
+const applySingle = (run, keys, versions, results) => {
   const step = run.pipeline[0], opts = step[1]
-  if (!opts.version || opts.cond === 'or' || opts.license || opts.username) return false
   const match = run.matched?.[0]
   if (opts.name && match?.name !== true || opts.org && match?.org !== true) return false
   const cache = run.ctx.cacheScope?.semver
   const sets = cache?.configured.get(opts.version)
-  if (!sets) return false
+  if (opts.version !== undefined && !sets) return false
   const invert = !!opts[negated]?.version
+  const mismatch = metadataMismatch(opts)
   const hit = decision(step, true, run.decisions, 0) || false
+  if (!sets && !mismatch) return results.fill(hit, 1)
   for (let i = 1; i < keys.length; i++) {
-    if (matchSets(parsedVersion(keys[i], cache), sets) !== invert) results[i] = hit
+    if (sets && matchSets(parsedVersion(keys[i], cache), sets) === invert) continue
+    if (mismatch?.(versions[keys[i]])) continue
+    results[i] = hit
   }
-  return true
+  return results
 }
 
 const applyRules = (run, {packument, keys, pipeline}, results, start, end) => {
   const {versions} = packument
-  const single = pipeline && !run.timed && run.pipeline.length === 1 && keys.length > 1
+  const single = pipeline && !run.timed && keys.length > 1 &&
+    run.pipeline.length === 1 && run.pipeline[0][1].cond !== 'or'
   for (let j = 0; j < keys.length; j++) {
     if (results[j]) continue
     const key = keys[j], entry = versions[key]
     results[j] = evaluate(run, run.timed ? timedEntry(run, entry, packument.time[key]) : entry, start, end)
     // The first release resolves deferred package predicates in normal rule order.
-    if (!j && single && applyRange(run, keys, results)) return
+    if (!j && single && applySingle(run, keys, versions, results)) return
   }
 }
 

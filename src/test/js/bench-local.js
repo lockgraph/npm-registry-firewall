@@ -39,6 +39,10 @@ const bulkBytes = number('bulk-bytes', 0, 0)
 const mixed = process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
 const dated = process.argv.includes('--dated')
+const license = option('license')
+const publisher = process.argv.includes('--publisher')
+assert(license === undefined || license === 'mit' || license === 'osi', 'Use --license=mit or --license=osi')
+assert(!(license || publisher) || !(filter || audit), 'License and publisher checks require standard rules')
 const integrity = process.argv.includes('--integrity')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
@@ -90,6 +94,8 @@ function makeRules() {
     ? {policy: 'deny', filter: ({entry}) => entry.version !== '1.0.0'}
     : {policy: 'deny', name: scopes ? '@bench/*' : /^pkg/, version: deniedVersion}
   if (dated) rule.dateRange = ['2020-01-01', '9999-12-31']
+  if (license) rule.license = license
+  if (publisher) rule.username = 'ci'
   if (names) {
     rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
     if (regex) rule.name = rule.name.map(name => new RegExp('^' + name.replace('*', '.+')))
@@ -219,7 +225,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, integrity, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -252,6 +258,12 @@ async function replyAudit(req, res) {
   res.writeHead(200, {'content-encoding': 'gzip'}).end(body)
 }
 
+function releaseMetadata(entry, index, padding) {
+  if (license) entry.license = license === 'osi' && index % 2 ? 'ISC' : 'MIT'
+  if (publisher) entry._npmUser = {name: 'CI'}
+  if (padding) entry.description = padding
+}
+
 function packageBody(registry, name, keys, dates, padding) {
   const versions = {}, time = {}
   const archive = name.slice(name.indexOf('/') + 1)
@@ -268,7 +280,7 @@ function packageBody(registry, name, keys, dates, padding) {
       keywords: ['foo', 'bar'], author: 'example', _npmUser: {name: 'me'}, gitHead: '234',
       dependencies: {foo: '^1.0.0'}, scripts: {test: 'node test.js'}, bin: 'cli.js'
     })
-    if (padding) versions[version].description = padding
+    releaseMetadata(versions[version], j, padding)
   }
   if (prefetch && !cold && name === 'pkg') {
     versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))

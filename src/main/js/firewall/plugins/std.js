@@ -35,6 +35,23 @@ export const packageMatches = (opts, name, org) => {
 
 const signed = (match, invert) => invert && match !== undefined ? !match : match
 
+// Only a single static AND rule can reuse these checks. Keep one result per field per package.
+export const metadataMismatch = opts => {
+  if (!opts.license && !opts.username) return
+  const not = opts[negated]
+  let previous, license, username
+  return entry => {
+    if (!previous || previous.license !== entry.license) {
+      license = signed(matchByLicense(opts, entry.license), not?.license)
+    }
+    if (!previous || previous._npmUser?.name !== entry._npmUser?.name) {
+      username = signed(matchByUsername(opts, entry._npmUser), not?.username)
+    }
+    previous = entry
+    return license === false || username === false
+  }
+}
+
 const publicationTime = (entry, timestamp) => {
   if (timestamp === undefined) return entry.time
   return typeof timestamp === 'function' ? timestamp() : timestamp

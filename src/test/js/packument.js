@@ -102,7 +102,7 @@ test('prunes disjoint ranges without changing ordered decisions or cached name m
   cacheScope.stop()
 })
 
-test('a remaining version range agrees with full evaluation on every release', async () => {
+test('a remaining static rule agrees with full evaluation on every release', async () => {
   const name = '@team/pkg', org = '@team'
   const keys = ['1.0.0', '2.0.0-rc.1', '2.0.0', '2.1.0+build', '3.0.0']
   const versions = Object.fromEntries(keys.map((version, i) => [version, {
@@ -112,7 +112,7 @@ test('a remaining version range agrees with full evaluation on every release', a
   const cacheScope = createCacheScope({ttl: 60000, limit: 65536})
   const ctx = {cacheScope, config: {log: {level: 'error'}}}
   const check = async deny => {
-    const rules = [{warn: {version: '>9'}}, {allow: {version: '0.x'}}, {deny}]
+    const rules = [{warn: {version: '>9'}}, {allow: {version: '0.x'}}, {warn: {version: '5'}}, {deny}]
     const pipeline = await getPipeline(rules, undefined, undefined, cacheScope.semver.configured)
     const boundContext = {name, org, pipeline, packumentPrefix: 'pkg:'}
     cacheScope.cache.add('pkg:' + name, {headers: {}, buffer: Buffer.from(JSON.stringify(packument))})
@@ -126,8 +126,21 @@ test('a remaining version range agrees with full evaluation on every release', a
     await check({'!version': version})
     await check({name: '@team/pkg@2.0.0', version})
     await check({name, version, cond: 'or'})
+    await check({name, org})
+    await check({name: /missing/})
     await check({license: 'mit', version})
     await check({username: 'b', version})
+    await check({'!license': 'ISC', '!version': version})
+    versions['2.0.0'].license = 'ISC'
+    versions['2.1.0+build']._npmUser.name = 'B'
+    await check({license: 'osi', '!username': 'b', version})
+    await check({'!license': 'MIT', username: 'a'})
+    delete versions['2.0.0']._npmUser
+    versions['2.1.0+build'].license = {type: 'MIT'}
+    delete versions['3.0.0'].license
+    await check({'!license': 'osi'})
+    await check({username: 'a'})
+    await check({license: 'osi', '!username': 'a', cond: 'or'})
     versions['2.0.0'].name = 'other'
     await check({name, version})
   } finally { cacheScope.stop() }
