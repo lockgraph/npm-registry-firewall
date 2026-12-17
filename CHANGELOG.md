@@ -1,3 +1,11 @@
+## [2.16.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.1...v2.16.2) (2026-12-17)
+
+### Fixes & improvements
+* perf: reuse license and publisher checks across package releases ([10218f8](https://github.com/lockgraph/npm-registry-firewall/commit/10218f842d7f2eb54c482e9d69dcdc5d03f7d1e7))
+* perf: streamline version range evaluation and reduce per-release allocations ([01862d3](https://github.com/lockgraph/npm-registry-firewall/commit/01862d3e99aef0209fe8ddedce57540276314f47))
+* fix(cache): isolate policy snapshots and skip incomplete packuments ([a99a2e7](https://github.com/lockgraph/npm-registry-firewall/commit/a99a2e782e9e7c3ce238f06a8a3360834de9cc84))
+* fix: prevent stale cache writes and cancel redundant mirror reads ([404c2b5](https://github.com/lockgraph/npm-registry-firewall/commit/404c2b58e5e6565f132854e97290c75a897397a9))
+
 ## [2.16.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.0...v2.16.1) (2026-12-16)
 
 ### Fixes & improvements
