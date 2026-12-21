@@ -137,7 +137,7 @@ const report = (ctx, result) => {
   return result.then ? result.then(emit) : emit(result)
 }
 
-export const getPackument = (ctx, {boundContext, depsLimit, base, check = false, group}, plan) => {
+export const getPackument = (ctx, {boundContext, depsLimit, base, check = false, group, prefetch}, plan) => {
   const {name, version, packumentPrefix} = boundContext
   const key = packumentPrefix + name
   const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
@@ -155,7 +155,7 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan})
+    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch})
     if (id && (check || result.body)) views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
@@ -180,23 +180,32 @@ const decisionsFor = (versions, keys, results) => {
   return decisions
 }
 
-const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets, plan}) => {
+const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets, plan, prefetch}) => {
   const {headers} = raw
   const {registry, entrypoint, name} = boundContext
   // Share the admission check with other built-in policies waiting on the same bytes.
   const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
-  const parsed = await (!plan && boundContext.pipeline.some(isExtension) ? read() : shareInFlight(ctx, raw, read))
+  const extensions = !plan && boundContext.pipeline.some(isExtension)
+  const parsed = await (extensions ? read() : shareInFlight(ctx, raw, read))
   const {source} = parsed
   const keys = selectVersions(parsed, targets)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline: plan?.pipeline, uniform: parsed.uniform})
-  const denied = slot && !ctx.cacheScope?.views && !infoEnabled(ctx) ? [] : deniedMessages(source.name, results, keys)
+  const denied = deniedMessages(ctx, source.name, results, keys, prefetch || slot && !ctx.cacheScope?.views)
   if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
+  // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.
+  if (prefetch && parsed.complete && !extensions) {
+    return {deps: getDeps(source, depsLimit, ctx.cacheScope?.semver, keys, results), denied}
+  }
   if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {
     return {directives: byVersion(keys, results), denied}
   }
   const packument = patchPackument({packument: source, results, entrypoint, registry, keys})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
+  return render(ctx, headers, packument, deps, denied)
+}
+
+const render = (ctx, headers, packument, deps, denied) => {
   const body = jsonBuffer(packument)
   const etag = `W/"${sha256(body)}"`
   const plain = responseHeaders(headers, true)
@@ -310,29 +319,30 @@ export const patchPackument = ({packument, directives, entrypoint, registry,
 }
 
 // Find the latest stable release, then prefer a second major over a second patch.
-const dependencySources = (versions, cache) => {
-  let latest, major, previous, other
+const dependencySources = (versions, cache, keys = Object.keys(versions), results) => {
+  let latest, major = '', previous, other
   const newer = (a, b) => !b || semver.compare(a.version, b.version, cache) > 0
-  for (const key of Object.keys(versions)) {
-    const entry = versions[key]
+  for (let i = 0; i < keys.length; i++) {
+    const entry = versions[keys[i]]
     const {version} = entry
-    if (!isStable(version)) continue
+    if (results?.[i]?.policy === 'deny' || !isStable(version)) continue
+    const sameMajor = version.startsWith(major)
     if (newer(entry, latest)) {
-      if (latest && !version.startsWith(major)) other = latest
+      if (!sameMajor) other = latest
       previous = latest
       latest = entry
       major = version.slice(0, version.indexOf('.') + 1)
-    } else if (!version.startsWith(major)) {
+    } else if (!sameMajor) {
       if (newer(entry, other)) other = entry
     } else if (newer(entry, previous)) previous = entry
   }
   return [latest, other || previous]
 }
 
-export const getDeps = (packument, limit = Infinity, cache) => {
+export const getDeps = (packument, limit = Infinity, cache, keys, results) => {
   if (!limit) return []
   const names = new Set()
-  for (const release of dependencySources(packument.versions, cache)) {
+  for (const release of dependencySources(packument.versions, cache, keys, results)) {
     const deps = release?.dependencies
     if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
     for (const name in deps) {
@@ -344,7 +354,8 @@ export const getDeps = (packument, limit = Infinity, cache) => {
   return [...names]
 }
 
-const deniedMessages = (name, results, keys) => {
+const deniedMessages = (ctx, name, results, keys, transient) => {
+  if (transient && !infoEnabled(ctx)) return []
   const denied = new Map()
   for (let i = 0; i < results.length; i++) {
     const directive = results[i]

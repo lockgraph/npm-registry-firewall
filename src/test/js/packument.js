@@ -146,6 +146,42 @@ test('a remaining static rule agrees with full evaluation on every release', asy
   } finally { cacheScope.stop() }
 })
 
+test('prefetch only collects dependencies of allowed stable releases and preserves denial logs', async () => {
+  const name = 'pkg', versions = {}
+  for (const version of ['1.0.0', '2.0.0', '2.1.0', '3.0.0', '4.0.0-rc.1']) {
+    versions[version] = {name, version, dist: {tarball: 'url'}, dependencies: {[version]: '*'}}
+  }
+  const packument = {name, versions, time: {}, 'dist-tags': {latest: '3.0.0'}}
+  const cacheScope = createCacheScope({has: () => true, get: () => ({
+    headers: {}, buffer: Buffer.from(JSON.stringify(packument))
+  })})
+  const logs = []
+  const ctx = {cacheScope, logger: {info: line => logs.push(line)}}
+  const pipeline = await getPipeline([{deny: {version: '3'}}])
+  const boundContext = {name, pipeline, packumentPrefix: 'pkg:', registry: 'url', entrypoint: '/r'}
+  const read = (depsLimit, prefetch = true) => getPackument(ctx, {boundContext, depsLimit, prefetch})
+  try {
+    const full = await read(2, false)
+    assert.deepEqual(full.deps, ['2.1.0', '1.0.0'])
+    assert.equal(full.directives['3.0.0'].policy, 'deny')
+    assert.deepEqual(await read(2), {deps: full.deps, denied: full.denied})
+    assert.deepEqual(await read(0), {deps: [], denied: full.denied})
+    assert.deepEqual(logs, [full.denied[0], full.denied[0], full.denied[0]])
+    boundContext.pipeline = await getPipeline([{deny: {name}}])
+    assert.deepEqual((await read(2)).deps, [])
+    boundContext.pipeline = await getPipeline([{deny: {filter: ({entry}) => {
+      delete entry.dist.tarball
+      return false
+    }}}])
+    await assert.rejects(read(0), e => e.statusCode === 502)
+    boundContext.pipeline = pipeline
+    delete versions['3.0.0'].dist
+    assert.deepEqual((await read(1)).deps, ['2.1.0'])
+    delete versions['2.0.0'].dist
+    await assert.rejects(read(0), e => e.statusCode === 502)
+  } finally { cacheScope.stop() }
+})
+
 test('shares the source but isolates selected versions and validates the whole package', async () => {
   const name = 'pkg'
   const versions = {}

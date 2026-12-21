@@ -33,7 +33,7 @@ const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
       const hooks = warmupPipeline(ctx, pipeline, {name, registry, org, traceId, clientIp, logger: parent.logger})
       try {
         const depsLimit = depth > 1 && seen.size < limit ? limit : 0
-        const result = await getPackument(ctx, {boundContext, depsLimit})
+        const result = await getPackument(ctx, {boundContext, depsLimit, prefetch: true})
         if (result.deps?.length) await warmupDepPackuments(ctx, boundContext, result.deps, depth - 1, traversal)
       } finally {
         if (hooks) await hooks
