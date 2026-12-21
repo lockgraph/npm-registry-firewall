@@ -248,8 +248,8 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     cache.del(key)
   }
 
-  const reserve = (entry, value, response = value) => {
-    const bytes = getByteLength(value)
+  const reserve = (entry, value, response = value, previous) => {
+    const bytes = getByteLength(value) - (previous ? getByteLength(previous) : 0)
     if (totalByteLength + bytes > limit) return false
     detach(response, 'body')
     entry.byteLength += bytes
@@ -266,10 +266,13 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
       },
       set(key, source, id, result, slot = 'view') {
         const entry = lookup(key)
-        if (!entry || entry.value !== source || entry[slot]) return
+        if (!entry || entry.value !== source) return
+        // A hidden package must not displace a visible response for another profile.
+        const previous = entry[slot]
+        if (previous && (!result.body || previous.result.body)) return
         const view = {id, result}
         if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
-        if (reserve(entry, view, result)) entry[slot] = view
+        if (reserve(entry, view, result, previous)) entry[slot] = view
       },
       // A warm dependency list stays warm until the earliest expiry or a removal.
       warm({packumentPrefix, name}, result, limit) {

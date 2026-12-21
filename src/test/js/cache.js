@@ -333,6 +333,26 @@ test('retains only the admitted JSON and gzip bytes from shared buffers', () => 
   }
 })
 
+test('prefers a rendered response over a hidden one only if the replacement fits', () => {
+  const cache = createCache({ttl: 60000, limit: 12})
+  const source = Buffer.alloc(4), hidden = {denied: ['no']}, visible = {body: Buffer.alloc(6)}
+  try {
+    cache.add('pkg', source)
+    cache.views.set('pkg', source, 'a', hidden)
+    assert.equal(cache.byteLength(), 10)
+    cache.views.set('pkg', source, 'b', {body: Buffer.alloc(7)})
+    assert.equal(cache.views.get('pkg', 'a'), hidden)
+    assert.equal(cache.byteLength(), 10)
+    cache.views.set('pkg', source, 'b', visible)
+    cache.views.set('pkg', source, 'a', hidden)
+    assert.equal(cache.views.get('pkg', 'b'), visible)
+    assert.equal(cache.views.get('pkg', 'a'), undefined)
+    assert.equal(cache.byteLength(), 12)
+    cache.del('pkg')
+    assert.equal(cache.byteLength(), 0)
+  } finally { cache.close() }
+})
+
 test('charges rendered responses to their source and ignores late writes after replacement', () => {
   const cache = createCache({ttl: 60000, limit: 12})
   try {

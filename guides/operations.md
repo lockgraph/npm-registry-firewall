@@ -53,8 +53,9 @@ live entries to make room. Budget separately for indexes, objects, sockets and a
 | Filtered response and decisions | A bounded in-memory store can retain one response including gzip and one decision table per source. They count against its budget and expire with it. |
 
 For [static rules](architecture.md#what-requests-can-share), a different profile, public URL
-or policy requires a fresh render. Tarball and `_check` requests can reuse a decision table
-when the source, credentials and policy match.
+or policy requires a fresh render. When no versions remain, the proxy can reuse the local
+`404` until a visible response fits in the same slot. A registry `404` is never cached.
+Tarball and `_check` requests can reuse a decision table when the source, credentials and policy match.
 
 ### File storage
 

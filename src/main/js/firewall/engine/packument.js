@@ -156,7 +156,7 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
     const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch})
-    if (id && (check || result.body)) views?.set(key, loaded.raw, id, result, slot)
+    if (id) views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
@@ -197,7 +197,7 @@ const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot
     return {deps: getDeps(source, depsLimit, ctx.cacheScope?.semver, keys, results), denied}
   }
   if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {
-    return {directives: byVersion(keys, results), denied}
+    return slot ? {denied} : {directives: byVersion(keys, results), denied}
   }
   const packument = patchPackument({packument: source, results, entrypoint, registry, keys})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)

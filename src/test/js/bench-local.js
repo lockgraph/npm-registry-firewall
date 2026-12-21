@@ -48,6 +48,9 @@ const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
 const policy = process.argv.includes('--policy')
+const denied = process.argv.includes('--denied')
+assert(!denied || ![bulk, policy, filter, audit, latest, process.argv.includes('--gzip')].some(Boolean),
+  'Use --denied with standard metadata rules and plain responses')
 assert(!regex || !ranges && (names || scopes && ruleCount > 1), 'Use --regex with --names or --scopes --rules=2 or more, without --ranges')
 assert(!scopes || ![audit, filter, names, ranges, bulk, policy].some(Boolean), 'Use --scopes with standard metadata rules')
 assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names with fixed releases and standard rules')
@@ -86,7 +89,7 @@ function absentRule(_, i) {
   return {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}
 }
 
-const deniedVersion = latest ? length + (diverse ? '.x' : '.0.0')
+const deniedVersion = denied ? '*' : latest ? length + (diverse ? '.x' : '.0.0')
   : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
 
 function makeRules() {
@@ -169,6 +172,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
   const exited = once(child, 'exit').then(([code]) => { throw Error(`Proxy exited early (${code})`) })
   const agent = new http.Agent({keepAlive: true, maxSockets: concurrency})
   const redirect = path.endsWith('.tgz')
+  const status = redirect ? 302 : denied ? 404 : 200
   const run = async () => {
     const [port] = await once(child, 'message')
     let index = 0, responseBytes = 0
@@ -185,7 +189,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
         })
         res.on('error', reject)
         res.on('end', () => {
-          if (redirect ? res.statusCode !== 302 || res.headers.location !== registry + target.slice('/r'.length) : res.statusCode !== 200) {
+          if (res.statusCode !== status || redirect && res.headers.location !== registry + target.slice('/r'.length)) {
             return reject(new Error(`HTTP ${res.statusCode}`))
           }
           if (gzip && (res.headers['content-encoding'] !== 'gzip' || size !== Number(res.headers['content-length']))) {
@@ -225,7 +229,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, gzip, filter, audit, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -322,6 +326,7 @@ function checkBulk(target, releases) {
 async function exercise(target, payload, {releases, dates}) {
   const allowed = latest ? releases.slice(0, -1) : releases.slice(0, 1)
   const filtered = b => {
+    if (denied) return assert.equal(b.toString(), 'Not Found')
     const data = JSON.parse(b)
     assert.deepEqual(Object.keys(data.versions), allowed)
     if (latest) assert.equal(data['dist-tags'].latest, allowed[dates.indexOf(dates.slice(0, -1).sort().pop())])
@@ -336,7 +341,7 @@ async function exercise(target, payload, {releases, dates}) {
     return
   }
   if (cold) return measure(target, '/r/pkg-*', 2048, filtered, {gzip: process.argv.includes('--gzip')})
-  if (prefetch || process.argv.includes('--hot')) return measure(target, '/r/pkg', 24576, filtered)
+  if (denied || prefetch || process.argv.includes('--hot')) return measure(target, '/r/pkg', 24576, filtered)
   if (many || filter || audit) {
     await measure(target, '/r/pkg', 3200, filtered)
     if (many) await measure(target, '/r/pkg-*', 1600, filtered)

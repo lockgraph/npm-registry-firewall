@@ -34,6 +34,38 @@ test('uses the same rules for a pending read and its cached decision', async () 
   } finally { cacheScope.stop() }
 })
 
+test('reuses hidden metadata only for the same source and static policy, replaying denials', async () => {
+  const name = 'pkg', version = '1.0.0', key = 'raw:' + name
+  const cacheScope = createCacheScope({ttl: 60000, limit: 65536})
+  const {cache} = cacheScope
+  const logs = []
+  const ctx = {cacheScope, logger: {info: line => logs.push(line)}, telemetry: {viewHits: 0}}
+  const pipeline = await getPipeline([{deny: {license: 'MIT'}}])
+  const boundContext = {name, pipeline, registry: 'url', entrypoint: '/r', packumentPrefix: 'raw:'}
+  const view = () => getPackument(ctx, {boundContext, base: '/r'})
+  const store = license => {
+    const versions = {[version]: {name, version, license, dist: {tarball: 'url/pkg.tgz'}}}
+    cache.add(key, {headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))})
+  }
+  try {
+    store('MIT')
+    const bytes = cache.byteLength()
+    const hidden = await view()
+    assert.deepEqual(hidden, {denied: ['denied pkg versions: 1.0.0 by std-plugin']})
+    assert.ok(cache.byteLength() > bytes)
+    assert.equal(view(), hidden)
+    assert.equal(ctx.telemetry.viewHits, 1)
+    assert.deepEqual(logs, [...hidden.denied, ...hidden.denied])
+    assert.equal((await getPackument(ctx, {boundContext})).directives[version].policy, 'deny')
+    pipeline[0][1].license[0] = 'isc'
+    assert.ok((await view()).body)
+    pipeline[0][1].license[0] = 'mit'
+    store('ISC')
+    assert.ok((await view()).body)
+    assert.equal(ctx.telemetry.viewHits, 1)
+  } finally { cacheScope.stop() }
+})
+
 test('parses a publication date once and only when a rule needs it', async () => {
   const keys = ['1.0.0', '2.0.0', '3.0.0']
   const versions = Object.fromEntries(keys.map(version => [version, {version}]))
