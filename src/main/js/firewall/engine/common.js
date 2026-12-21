@@ -143,7 +143,7 @@ const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
   return run
 }
 
-const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, results) => {
+export const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, results) => {
   let checks
   try {
     checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)

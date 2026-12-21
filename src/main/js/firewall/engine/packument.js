@@ -2,7 +2,7 @@ import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
 import {auditPlugin} from '../plugins/audit.js'
 import {negated, plainPattern} from './rules.js'
-import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
+import {applyAudit, byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError, upstreamError} from '../../http/error.js'
@@ -156,7 +156,8 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
-    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch})
+    const transient = prefetch || slot && !views
+    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch, transient})
     views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
@@ -164,11 +165,13 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   return report(ctx, pending ? shareInFlight(ctx, pending, load) : load())
 }
 
+const singleAudit = pipeline => pipeline.length === 1 && pipeline[0][0] === auditPlugin
+
 const selectVersions = (parsed, targets, plan, pipeline) => {
   // A malformed tarball needs the full policy to decide whether to reject it.
   if (!targets || !parsed.complete || targets.length >= parsed.keys.length) return parsed.keys
   // A single package-wide audit makes the same lookup regardless of the selected versions.
-  if (!plan && (!parsed.uniform || pipeline.length !== 1 || pipeline[0][0] !== auditPlugin)) return parsed.keys
+  if (!plan && (!parsed.uniform || !singleAudit(pipeline))) return parsed.keys
   const keys = targets.filter(v => Object.prototype.hasOwnProperty.call(parsed.source.versions, v))
   // Even an unknown version must surface a failed audit.
   return keys.length || plan ? keys : parsed.keys
@@ -179,23 +182,43 @@ const decisionsFor = (versions, keys, results) => {
   const decisions = new Map()
   for (let i = 0; i < keys.length; i++) {
     const version = keys[i], rule = results[i]
-    if (rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
+    if (versions && rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
     decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
   }
   return decisions
 }
 
-const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot, targets, plan, prefetch}) => {
+// A release index proves membership and tarball validity, never the current audit policy.
+const auditVersions = async (ctx, boundContext, index, targets) => {
+  const selected = targets && targets.length < index.size && targets.filter(v => index.has(v))
+  const keys = selected?.length ? selected : [...index]
+  const results = new Array(keys.length).fill(false)
+  if (keys.length) await applyAudit({ctx, boundContext}, boundContext.pipeline[0], keys, results)
+  return {decisions: decisionsFor(null, keys, results), denied: deniedMessages(ctx, boundContext.name, results, keys, true)}
+}
+
+const prepare = (ctx, boundContext, loaded, options) => {
+  const {name, pipeline, packumentPrefix} = boundContext
+  const {slot, plan, targets} = options
+  const views = slot === 'policy' && !plan && singleAudit(pipeline) && ctx.cacheScope?.views
+  const index = views && views.versions(packumentPrefix + name, loaded.raw)
+  if (index) return auditVersions(ctx, boundContext, index, targets)
+  return evaluateSource(ctx, boundContext, loaded, options, views)
+}
+
+const evaluateSource = async (ctx, boundContext, {raw, parsed: fresh}, options, views) => {
+  const {depsLimit, slot, targets, plan, prefetch, transient} = options
   const {headers} = raw
-  const {registry, entrypoint, name} = boundContext
+  const {registry, entrypoint, name, packumentPrefix} = boundContext
   // Share the admission check with other built-in policies waiting on the same bytes.
   const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
   const extensions = !plan && boundContext.pipeline.some(isExtension)
   const parsed = await (extensions ? read() : shareInFlight(ctx, raw, read))
+  if (views && parsed.complete && parsed.uniform) views.versions(packumentPrefix + name, raw, parsed.keys)
   const {source} = parsed
   const keys = selectVersions(parsed, targets, plan, boundContext.pipeline)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline: plan?.pipeline, uniform: parsed.uniform})
-  const denied = deniedMessages(ctx, source.name, results, keys, prefetch || slot && !(plan && ctx.cacheScope?.views))
+  const denied = deniedMessages(ctx, source.name, results, keys, transient)
   if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
   // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.
   if (prefetch && parsed.complete && !extensions) {

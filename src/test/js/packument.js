@@ -252,6 +252,39 @@ test('shares the source but isolates selected versions and validates the whole p
   cacheScope.stop()
 })
 
+test('reuses validated release names across audits until the metadata expires or changes', async () => {
+  const cacheScope = createCacheScope({packument: {ttl: 60000, limit: 65536}})
+  const cache = cacheScope.caches.packument
+  const name = 'pkg', key = 'raw:' + name
+  const pipeline = await getPipeline([{plugin: ['npm-registry-firewall/audit', {critical: 'deny'}]}])
+  const boundContext = {name, pipeline, registry: 'url', packumentPrefix: 'raw:', version: '1.0.0'}
+  let inflates = 0, audits = 0
+  const ctx = {cacheScope, config: {log: {level: 'error'}},
+    inflater: {run: async (_, buffer) => { inflates++; return buffer }},
+    auditQueue: {add: () => ++audits === 1 ? [] : [{severity: 'critical', vulnerable_versions: '*'}]}}
+  const check = () => getPackument(ctx, {boundContext, check: true})
+  const store = version => {
+    const versions = {[version]: {name, version, dist: {tarball: 'url'}}}
+    cache.add(key, {headers: {'content-encoding': 'gzip'},
+      buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))})
+  }
+  try {
+    store('1.0.0')
+    const bytes = cache.byteLength()
+    assert.equal((await check()).decisions.get('1.0.0'), false)
+    assert.equal((await check()).decisions.get('1.0.0').policy, 'deny')
+    assert.equal(inflates, 1)
+    assert.ok(cache.byteLength() > bytes)
+    store('2.0.0')
+    assert.equal(cache.byteLength(), bytes)
+    assert.equal((await check()).decisions.has('1.0.0'), false)
+    assert.equal(inflates, 2)
+    cache.store.get(key).validTill = 0
+    assert.equal(cache.has(key), false)
+    assert.equal(cache.byteLength(), 0)
+  } finally { cacheScope.stop() }
+})
+
 test('limits a single audit to requested releases without retaining or skipping checks', async () => {
   const name = 'pkg', versions = {}
   for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}

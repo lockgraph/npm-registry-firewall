@@ -248,18 +248,26 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
     cache.del(key)
   }
 
-  const reserve = (entry, value, response = value, previous) => {
-    const bytes = getByteLength(value) - (previous ? getByteLength(previous) : 0)
+  const reserve = (entry, bytes, response) => {
     if (totalByteLength + bytes > limit) return false
-    detach(response, 'body')
+    if (response) detach(response, 'body')
     entry.byteLength += bytes
     totalByteLength += bytes
     return true
   }
 
   const cache = {
-    // At most one rendered response and one decision table per source.
+    // At most one rendered response, decision table and release index per source.
     views: !Number.isFinite(limit) ? undefined : {
+      versions(key, source, keys) {
+        const entry = lookup(key)
+        if (!entry || entry.value !== source) return
+        if (keys?.length && !entry.versions) {
+          const bytes = keys.reduce((sum, key) => sum + key.length * 2, 0)
+          if (reserve(entry, bytes)) entry.versions = new Set(keys)
+        }
+        return entry.versions
+      },
       get(key, id, slot = 'view') {
         const view = lookup(key)?.[slot]
         if (view?.id === id) return view.result
@@ -272,7 +280,8 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         if (previous && (!result.body || previous.result.body)) return
         const view = {id, result}
         if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
-        if (reserve(entry, view, result, previous)) entry[slot] = view
+        const bytes = getByteLength(view) - (previous ? getByteLength(previous) : 0)
+        if (reserve(entry, bytes, result)) entry[slot] = view
       },
       // A warm dependency list stays warm until the earliest expiry or a removal.
       warm({packumentPrefix, name}, result, limit) {
@@ -295,7 +304,7 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
       },
       compress(key, result, gzip) {
         const entry = lookup(key)
-        if (entry?.view?.result === result && !result.gzip && reserve(entry, gzip)) result.gzip = gzip
+        if (entry?.view?.result === result && !result.gzip && reserve(entry, getByteLength(gzip), gzip)) result.gzip = gzip
       }
     },
     close() {

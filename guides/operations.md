@@ -50,6 +50,7 @@ live entries to make room. Budget separately for indexes, objects, sockets and a
 | --- | --- |
 | Upstream metadata | Same package, ordered registry list, authorization and [forwarded headers](configuration.md#request-headers). A missing or non-string `dist.tarball` on any version prevents storage. |
 | Advisory list | Same package and audit endpoint. |
+| Release index | With a single audit rule, tarball and `_check` requests can reuse validated version names. The index shares the metadata's in-memory budget and expiry. Each request still evaluates the current advisories. |
 | Filtered response and decisions | A bounded in-memory store can retain one response including gzip and one decision table per source. They count against its budget and expire with it. |
 
 For [static rules](architecture.md#what-requests-can-share), a different profile, public URL

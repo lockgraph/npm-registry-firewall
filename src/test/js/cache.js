@@ -124,6 +124,23 @@ test('sweeps expired entries even without reads', async ({cache}) => {
   assert.equal(cache.size(), 0)
 })
 
+test('charges the release index once and only to its current source', () => {
+  const cache = createCache({ttl: 60000, limit: 11})
+  const source = Buffer.alloc(1)
+  const index = keys => cache.views.versions('pkg', source, keys)
+  try {
+    cache.add('pkg', source)
+    assert.equal(index(['1.0.0', '2.0.0']), undefined)
+    assert.equal(cache.byteLength(), 1)
+    assert.deepEqual([...index(['1.0.0'])], ['1.0.0'])
+    assert.equal(index(['1.0.0']), index())
+    assert.equal(cache.byteLength(), 11)
+    cache.add('pkg', Buffer.alloc(1))
+    assert.equal(index(['1.0.0']), undefined)
+    assert.equal(cache.byteLength(), 1)
+  } finally { cache.close() }
+})
+
 test('only skips prefetch while all dependencies in budget are live in the same scope', async () => {
   const cache = createCache({ttl: 60000, limit: 4096})
   const parent = {name: 'root', packumentPrefix: 'private:'}
