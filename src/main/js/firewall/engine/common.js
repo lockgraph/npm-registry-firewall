@@ -151,10 +151,13 @@ const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, re
     return failed(ctx, plugin, error)
   }
   if (!checks.length) return
+  let directive
   for (let j = 0; j < keys.length; j++) {
     if (results[j]) continue
     const policy = auditPolicy(checks, keys[j], options, ctx.cacheScope?.semver)
-    if (policy) results[j] = {rule, options, pluginName: plugin.name, policy}
+    if (!policy) continue
+    if (directive?.policy !== policy) directive = {rule, options, pluginName: plugin.name, policy}
+    results[j] = directive
   }
 }
 

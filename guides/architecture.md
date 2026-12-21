@@ -54,6 +54,9 @@ Even with storage disabled, overlapping requests can share work within one app.
 | Rendered metadata and decisions | Static rules use the same snapshot for lookup and evaluation. Age, custom filters, customized regular expressions, external plugins and audit require fresh evaluation. See [retention after a request](operations.md#cache-and-warmup). |
 | Compression | Identical bodies share gzip work by ETag. With storage off, requests for the same static view can still get a plain response or a 304 while gzip runs. |
 
+With a single audit rule and info logging off, tarball and `_check` requests can match
+advisories against just the requested versions. The engine still validates the entire packument.
+
 A shared read's timeout starts at dispatch, including the wait for a socket. Joining leaves
 the deadline unchanged. A disconnect ends the client's private transfer. Shared reads can
 finish for other clients. Success and failure both release the pending entry.

@@ -1,5 +1,6 @@
 import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
+import {auditPlugin} from '../plugins/audit.js'
 import {negated, plainPattern} from './rules.js'
 import {byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {responseHeaders} from '../../http/headers.js'
@@ -143,30 +144,34 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const slot = check ? 'policy' : base !== undefined ? 'view' : undefined
   plan = plan || slot && staticPlan(boundContext, base, depsLimit)
   const id = plan?.id
-  const views = ctx.cacheScope?.views
-  const hit = id && views?.get(key, id, slot)
+  // Only static plans can retain rendered responses or decision tables.
+  const views = id && ctx.cacheScope?.views
+  const hit = views?.get(key, id, slot)
   if (hit) {
     if (ctx.telemetry) ctx.telemetry.viewHits++
     return report(ctx, hit)
   }
-  // Static checks can select releases unless a retained table or denial log needs them all.
-  const select = check && id && !views && !infoEnabled(ctx) && typeof version === 'string'
+  const select = check && !views && !infoEnabled(ctx) && typeof version === 'string'
   const targets = select ? group?.map(item => item.version) || [version] : undefined
   const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
     const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch})
-    if (id) views?.set(key, loaded.raw, id, result, slot)
+    views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
   return report(ctx, pending ? shareInFlight(ctx, pending, load) : load())
 }
 
-const selectVersions = (parsed, targets) => {
+const selectVersions = (parsed, targets, plan, pipeline) => {
   // A malformed tarball needs the full policy to decide whether to reject it.
   if (!targets || !parsed.complete || targets.length >= parsed.keys.length) return parsed.keys
-  return targets.filter(v => Object.prototype.hasOwnProperty.call(parsed.source.versions, v))
+  // A single package-wide audit makes the same lookup regardless of the selected versions.
+  if (!plan && (!parsed.uniform || pipeline.length !== 1 || pipeline[0][0] !== auditPlugin)) return parsed.keys
+  const keys = targets.filter(v => Object.prototype.hasOwnProperty.call(parsed.source.versions, v))
+  // Even an unknown version must surface a failed audit.
+  return keys.length || plan ? keys : parsed.keys
 }
 
 // Missing, allowed by default and explicitly denied are distinct outcomes.
@@ -188,9 +193,9 @@ const prepare = async (ctx, boundContext, {raw, parsed: fresh}, {depsLimit, slot
   const extensions = !plan && boundContext.pipeline.some(isExtension)
   const parsed = await (extensions ? read() : shareInFlight(ctx, raw, read))
   const {source} = parsed
-  const keys = selectVersions(parsed, targets)
+  const keys = selectVersions(parsed, targets, plan, boundContext.pipeline)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline: plan?.pipeline, uniform: parsed.uniform})
-  const denied = deniedMessages(ctx, source.name, results, keys, prefetch || slot && !ctx.cacheScope?.views)
+  const denied = deniedMessages(ctx, source.name, results, keys, prefetch || slot && !(plan && ctx.cacheScope?.views))
   if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
   // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.
   if (prefetch && parsed.complete && !extensions) {

@@ -252,6 +252,57 @@ test('shares the source but isolates selected versions and validates the whole p
   cacheScope.stop()
 })
 
+test('limits a single audit to requested releases without retaining or skipping checks', async () => {
+  const name = 'pkg', versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
+  const cacheScope = createCacheScope({packument: {ttl: 60000, limit: 65536}})
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const store = () => cacheScope.cache.add('pkg:' + name, {
+    headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  })
+  const audit = {plugin: ['npm-registry-firewall/audit', {critical: 'deny'}]}
+  const pipeline = await getPipeline([audit])
+  const boundContext = {name, version: '1.0.0', pipeline, registry: 'url', packumentPrefix: 'pkg:'}
+  const check = group => getPackument(ctx, {boundContext, group, check: true})
+  let range = '>=2'
+  ctx.auditQueue = {add: () => [{severity: 'critical', vulnerable_versions: range}]}
+  try {
+    store()
+    const single = await check()
+    assert.deepEqual([...single.decisions], [['1.0.0', false]])
+    const pair = await check([{version: '1.0.0'}, {version: '2.0.0'}])
+    assert.deepEqual([...pair.decisions.keys()], ['1.0.0', '2.0.0'])
+    assert.equal(pair.decisions.get('2.0.0').policy, 'deny')
+    assert.deepEqual(pair.denied, [])
+    const directives = await getDirectives(ctx, {packument: {name, versions}, boundContext})
+    directives['2.0.0'].policy = 'allow'
+    assert.equal(directives['3.0.0'].policy, 'deny')
+    const logs = []
+    ctx.logger = {info: line => logs.push(line)}
+    await check()
+    assert.deepEqual(logs, ['denied pkg versions: 2.0.0,3.0.0 by audit-plugin'])
+    delete ctx.logger
+    versions['3.0.0'].name = 'other'
+    store()
+    assert.equal((await check()).decisions.size, 3)
+    versions['3.0.0'].name = name
+    store()
+    range = 'invalid'
+    boundContext.version = '4.0.0'
+    await assert.rejects(check(), {statusCode: 502})
+    boundContext.version = '1.0.0'
+    // An earlier allow for the target cannot hide a failed audit of the other releases.
+    boundContext.pipeline = await getPipeline([{allow: {version: '1'}}, audit])
+    await assert.rejects(check(), {statusCode: 502})
+    boundContext.pipeline = pipeline
+    range = '1'
+    assert.equal((await check()).decisions.get('1.0.0').policy, 'deny')
+    delete versions['3.0.0'].dist
+    store()
+    await assert.rejects(check(), {statusCode: 502})
+  } finally { cacheScope.stop() }
+})
+
 test('prunes only definite name misses and preserves the first match for every release', async () => {
   const name = '@team/pkg'
   const a = {name, version: '1.0.0'}, b = {name, version: '2.0.0'}
