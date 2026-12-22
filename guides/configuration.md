@@ -235,7 +235,7 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 
 | Field | Default | Effect |
 | --- | ---: | --- |
-| `versionCacheSize` | 256 | Parsed versions. Clears on the next miss at capacity. Zero disables reuse. |
+| `versionCacheSize` | 256 | Parsed versions. A miss at capacity clears the cache. Scans larger than the limit use free slots without evicting entries. Zero disables reuse. |
 | `rangeCacheSize` | 64 | Additional ranges for ad hoc checks and rule edits. Evicts oldest first. Zero also disables precompilation of configured ranges. |
 | `packumentMaxBytes` | 67108864 | Maximum metadata bytes on the wire (64 MiB). Zero disables this limit. |
 | `packumentMaxDecodedBytes` | 134217728 | Maximum decoded metadata bytes (128 MiB). Zero disables this limit. |

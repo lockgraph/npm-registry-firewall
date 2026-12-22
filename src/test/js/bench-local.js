@@ -32,6 +32,7 @@ const scopes = process.argv.includes('--scopes')
 const pkgName = i => (scopes ? '@bench/pkg-' : 'pkg-') + String(i % packages).padStart(String(packages - 1).length, '0')
 const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
+const info = process.argv.includes('--info')
 const bulk = process.argv.includes('--bulk')
 const slowEvery = number('slow-every', 0, 0)
 const slowMs = number('slow-ms', 10)
@@ -121,7 +122,7 @@ function proxyConfig(registry, mode, dir) {
   return {
     packumentEncoding: identity ? 'identity' : 'gzip',
     performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
-    server: {host, port: 0, transport}, log: {level: 'error'}, cache: cold ? false : cache, warmup: prefetch,
+    server: {host, port: 0, transport}, log: {level: info ? 'info' : 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: mirrors ? {'/r': {...route, registry: pair}, '/s': {...route, registry: pair.slice().reverse()}} : {'/r': route}
   }
 }
@@ -229,7 +230,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, info, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -382,5 +383,7 @@ async function benchmark(root = '.') {
   }
 }
 
-if (process.send) await serve(...process.argv.slice(2))
-else await benchmark(process.argv.slice(2).find(arg => !arg.startsWith('--')))
+if (process.send) {
+  if (info) console.info = () => {}
+  await serve(...process.argv.slice(2))
+} else await benchmark(process.argv.slice(2).find(arg => !arg.startsWith('--')))

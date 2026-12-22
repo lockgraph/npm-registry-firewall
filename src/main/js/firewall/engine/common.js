@@ -4,7 +4,7 @@ import {bindLogger, log} from '../../logger.js'
 import {stdPlugin, matchEntry, metadataMismatch, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {fitsName, maxPackageLength} from '../package.js'
-import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap} from '../../semver.js'
+import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap, versionScan} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
 import {negated} from './rules.js'
@@ -55,6 +55,7 @@ export const getDirectiveList = (ctx, args) => ctx.runExtension && !args.pipelin
 
 export const validateVersions = (packument, cache) => {
   const keys = Object.keys(packument.versions)
+  cache = versionScan(cache, keys.length)
   let uniform = true, complete = true
   for (const key of keys) {
     const entry = packument.versions[key]
@@ -132,9 +133,10 @@ const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
   }
   // Extensions may mutate metadata. Only a leading audit can be batched in that case.
   const auditEnd = extensions ? 1 : pipeline.length
-  const run = {ctx, pipeline, boundContext, matched, standard, auditEnd: 0}
+  const cache = versionScan(ctx.cacheScope?.semver, keys.length)
+  const run = {ctx, cache, pipeline, boundContext, matched, standard, auditEnd: 0}
   if (standard) {
-    pruneRanges(run, keys, ctx.cacheScope?.semver)
+    pruneRanges(run, keys, cache)
     // Standard rules have a fixed policy. Only public directives need independent objects.
     run.decisions = []
   }
@@ -143,18 +145,22 @@ const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
   return run
 }
 
-export const applyAudit = async ({ctx, boundContext}, [plugin, options, rule], keys, results) => {
-  let checks
+export const auditChecks = async (ctx, {name, registry}, options) => {
   try {
-    checks = await loadChecks(ctx, boundContext.name, boundContext.registry, options)
+    return await loadChecks(ctx, name, registry, options)
   } catch (error) {
-    return failed(ctx, plugin, error)
+    failed(ctx, auditPlugin, error)
+    return []
   }
+}
+
+const applyAudit = async ({ctx, cache, boundContext}, [plugin, options, rule], keys, results) => {
+  const checks = await auditChecks(ctx, boundContext, options)
   if (!checks.length) return
   let directive
   for (let j = 0; j < keys.length; j++) {
     if (results[j]) continue
-    const policy = auditPolicy(checks, keys[j], options, ctx.cacheScope?.semver)
+    const policy = auditPolicy(checks, keys[j], options, cache)
     if (!policy) continue
     if (directive?.policy !== policy) directive = {rule, options, pluginName: plugin.name, policy}
     results[j] = directive
@@ -177,7 +183,7 @@ const applySingle = (run, keys, versions, results) => {
   const step = run.pipeline[0], opts = step[1]
   const match = run.matched?.[0]
   if (opts.name && match?.name !== true || opts.org && match?.org !== true) return false
-  const cache = run.ctx.cacheScope?.semver
+  const {cache} = run
   const sets = cache?.configured.get(opts.version)
   if (opts.version !== undefined && !sets) return false
   const invert = !!opts[negated]?.version
@@ -242,10 +248,10 @@ const runRule = (run, entry, [plugin, options, rule], matched) => {
   const {ctx, boundContext = {}} = run
   if (plugin === stdPlugin) return options.filter
     ? testFilter({entry, options, boundContext, rule})
-    : matchEntry(run, entry, options, ctx.cacheScope?.semver, matched)
+    : matchEntry(run, entry, options, run.cache, matched)
   if (plugin !== auditPlugin) return plugin({rule, entry, options, boundContext})
   if (!run.audits) run.audits = new Map()
-  return checkAudit(ctx, {entry, options, boundContext}, run.audits)
+  return checkAudit(ctx, {entry, options, boundContext}, run.audits, run.cache)
 }
 
 const decision = ([plugin, options, rule], value, saved, index) => {
@@ -269,7 +275,7 @@ const resume = async (result, step, run, entry, {start, end}) => {
 
 const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline} = run
-  const version = run.ranges && parsedVersion(entry.version, ctx.cacheScope.semver)
+  const version = run.ranges && parsedVersion(entry.version, run.cache)
   for (let i = start; i < end; i++) {
     if (run.ranges?.[i] && !matchSets(version, run.ranges[i])) continue
     const step = pipeline[i], matched = run.matched?.[i]

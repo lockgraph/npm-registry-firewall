@@ -109,6 +109,28 @@ test('bounds semver caches independently and clears them on stop', async () => {
   scopes[0].stop()
 })
 
+test('a large version scan fills free slots without evicting earlier parses', async () => {
+  const cacheScope = createCacheScope(false, {config: {performance: {versionCacheSize: 2, rangeCacheSize: 0}}})
+  const {versions} = cacheScope.semver
+  const check = (...keys) => getDirectives({cacheScope}, {
+    packument: {versions: Object.fromEntries(keys.map(version => [version, {version}]))},
+    rules: [{deny: {version: '>=2'}}]
+  })
+  try {
+    await check('1.0.0')
+    const first = versions.get('1.0.0')
+    for (let i = 0; i < 2; i++) {
+      const result = await check('2.0.0-rc.1', '3.0.0', '4.0.0-rc.1')
+      assert.equal(result['3.0.0'].policy, 'deny')
+      assert.equal(result['4.0.0-rc.1'], false)
+      assert.equal(versions.get('1.0.0'), first)
+      assert.deepEqual([...versions.keys()], ['1.0.0', '2.0.0-rc.1'])
+    }
+    await check('3.0.0')
+    assert.deepEqual([...versions.keys()], ['3.0.0'])
+  } finally { cacheScope.stop() }
+})
+
 test('add, get and remove entry', ({cache}) => {
   cache.add('foo', 'bar', 1000)
   objectContaining(cache.store.get('foo'), {key: 'foo', value: 'bar', byteLength: 6})

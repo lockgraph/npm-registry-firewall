@@ -67,13 +67,22 @@ export const createSemverCache = ({versionCacheSize, rangeCacheSize} = defaults)
   ({versions: new Map(), ranges: new Map(), configured: new Map(), versionCacheSize, rangeCacheSize})
 
 const standalone = createSemverCache()
-export const parsedVersion = (value, {versions, versionCacheSize} = standalone) => {
+
+// A scan larger than the cache would evict its own hits on every pass.
+export const versionScan = (cache = standalone, count) =>
+  cache.versionCacheSize && count > cache.versionCacheSize ? {...cache, scan: true} : cache
+
+export const parsedVersion = (value, cache = standalone) => {
   if (typeof value !== 'string' || value.length > maxVersionLength) return null
+  const {versions, versionCacheSize} = cache
   const hit = versions.get(value)
   if (hit) return hit
   const result = value.length <= safeDigits && release.test(value) ? numeric(value) : parse(value)
   if (result && versionCacheSize) {
-    if (versions.size === versionCacheSize) versions.clear()
+    if (versions.size === versionCacheSize) {
+      if (cache.scan) return result
+      versions.clear()
+    }
     versions.set(value, result)
   }
   return result

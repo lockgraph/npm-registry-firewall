@@ -75,7 +75,7 @@ export const loadChecks = async (ctx, name, registry, options) => {
   return filter ? filter(all) : all
 }
 
-export const checkAudit = async (ctx, {entry: {name, version}, options = {}, boundContext}, audits) => {
+export const checkAudit = async (ctx, {entry: {name, version}, options = {}, boundContext}, audits, cache = ctx.cacheScope?.semver) => {
   // Share one lookup across versions of this package, never across policy evaluations.
   if (name !== boundContext.name) audits = undefined
   let pending = audits?.get(options)
@@ -83,7 +83,7 @@ export const checkAudit = async (ctx, {entry: {name, version}, options = {}, bou
     pending = loadChecks(ctx, name, boundContext.registry, options)
     audits?.set(options, pending)
   }
-  return auditPolicy(await pending, version, options, ctx.cacheScope?.semver)
+  return auditPolicy(await pending, version, options, cache)
 }
 
 export const auditPolicy = (checks, version, options, cache) => {

@@ -289,6 +289,7 @@ test('limits a single audit to requested releases without retaining or skipping 
   const name = 'pkg', versions = {}
   for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
   const cacheScope = createCacheScope({packument: {ttl: 60000, limit: 65536}})
+  cacheScope.semver.versionCacheSize = 2
   const ctx = {cacheScope, config: {log: {level: 'error'}}}
   const store = () => cacheScope.cache.add('pkg:' + name, {
     headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
@@ -312,8 +313,15 @@ test('limits a single audit to requested releases without retaining or skipping 
     assert.equal(directives['3.0.0'].policy, 'deny')
     const logs = []
     ctx.logger = {info: line => logs.push(line)}
-    await check()
-    assert.deepEqual(logs, ['denied pkg versions: 2.0.0,3.0.0 by audit-plugin'])
+    assert.deepEqual([...(await check()).decisions], [['1.0.0', false]])
+    const batch = await check([{version: '1.0.0'}, {version: '2.0.0'}, {version: '4.0.0'}])
+    assert.equal(batch.decisions.get('2.0.0').policy, 'deny')
+    assert.equal(batch.decisions.has('4.0.0'), false)
+    boundContext.version = '4.0.0'
+    assert.equal((await check()).decisions.size, 0)
+    boundContext.version = '1.0.0'
+    assert.deepEqual(logs, Array(3).fill('denied pkg versions: 2.0.0,3.0.0 by audit-plugin'))
+    assert.deepEqual([...cacheScope.semver.versions.keys()], ['1.0.0', '2.0.0'])
     delete ctx.logger
     versions['3.0.0'].name = 'other'
     store()

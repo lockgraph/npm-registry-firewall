@@ -1,15 +1,15 @@
 import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
-import {auditPlugin} from '../plugins/audit.js'
+import {auditPlugin, auditPolicy} from '../plugins/audit.js'
 import {negated, plainPattern} from './rules.js'
-import {applyAudit, byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
+import {auditChecks, byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError, upstreamError} from '../../http/error.js'
 import {infoEnabled, log} from '../../logger.js'
 import {sha256, asArray, tryQueue, time, jsonBuffer, utf8} from '../../util.js'
 import {prefixFor, shareInFlight, cached, isNoCache} from '../../cache.js'
-import {semver} from '../../semver.js'
+import {semver, versionScan} from '../../semver.js'
 import {inflatePackument} from '../../zip.js'
 import {defaults} from '../../performance.js'
 
@@ -157,7 +157,7 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
   const load = async () => {
     const loaded = await loadPackument(ctx, boundContext)
     const transient = prefetch || slot && !views
-    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, plan, prefetch, transient})
+    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, group, plan, prefetch, transient})
     views?.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
@@ -182,27 +182,37 @@ const decisionsFor = (versions, keys, results) => {
   const decisions = new Map()
   for (let i = 0; i < keys.length; i++) {
     const version = keys[i], rule = results[i]
-    if (versions && rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
+    if (rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
     decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
   }
   return decisions
 }
 
 // A release index proves membership and tarball validity, never the current audit policy.
-const auditVersions = async (ctx, boundContext, index, targets) => {
-  const selected = targets && targets.length < index.size && targets.filter(v => index.has(v))
-  const keys = selected?.length ? selected : [...index]
-  const results = new Array(keys.length).fill(false)
-  if (keys.length) await applyAudit({ctx, boundContext}, boundContext.pipeline[0], keys, results)
-  return {decisions: decisionsFor(null, keys, results), denied: deniedMessages(ctx, boundContext.name, results, keys, true)}
+const auditVersions = async (ctx, boundContext, index, {targets, group}) => {
+  const {name, version, pipeline} = boundContext
+  const options = pipeline[0][1]
+  const checks = await auditChecks(ctx, boundContext, options)
+  const decisions = new Map(), denied = []
+  const logAll = infoEnabled(ctx)
+  const keys = !logAll && targets && targets.length < index.size ? targets : index
+  const only = !group && version
+  const cache = versionScan(ctx.cacheScope.semver, keys.size ?? keys.length)
+  for (const key of keys) {
+    if (keys !== index && !index.has(key)) continue
+    const policy = auditPolicy(checks, key, options, cache)
+    if (logAll && policy === 'deny') denied.push(key)
+    if (!only || only === key) decisions.set(key, policy && {policy, pluginName: auditPlugin.name})
+  }
+  return {decisions, denied: denied.length ? [denial(name, auditPlugin.name, denied)] : []}
 }
 
 const prepare = (ctx, boundContext, loaded, options) => {
   const {name, pipeline, packumentPrefix} = boundContext
-  const {slot, plan, targets} = options
+  const {slot, plan} = options
   const views = slot === 'policy' && !plan && singleAudit(pipeline) && ctx.cacheScope?.views
   const index = views && views.versions(packumentPrefix + name, loaded.raw)
-  if (index) return auditVersions(ctx, boundContext, index, targets)
+  if (index) return auditVersions(ctx, boundContext, index, options)
   return evaluateSource(ctx, boundContext, loaded, options, views)
 }
 
@@ -348,6 +358,7 @@ export const patchPackument = ({packument, directives, entrypoint, registry,
 
 // Find the latest stable release, then prefer a second major over a second patch.
 const dependencySources = (versions, cache, keys = Object.keys(versions), results) => {
+  cache = versionScan(cache, keys.length)
   let latest, major = '', previous, other
   const newer = (a, b) => !b || semver.compare(a.version, b.version, cache) > 0
   for (let i = 0; i < keys.length; i++) {
@@ -382,6 +393,8 @@ export const getDeps = (packument, limit = Infinity, cache, keys, results) => {
   return [...names]
 }
 
+const denial = (name, plugin, versions) => `denied ${name} versions: ${versions.join(',')} by ${plugin}`
+
 const deniedMessages = (ctx, name, results, keys, transient) => {
   if (transient && !infoEnabled(ctx)) return []
   const denied = new Map()
@@ -392,5 +405,5 @@ const deniedMessages = (ctx, name, results, keys, transient) => {
     if (!denied.has(key)) denied.set(key, [])
     denied.get(key).push(keys[i])
   }
-  return Array.from(denied, ([plugin, versions]) => `denied ${name} versions: ${versions.join(',')} by ${plugin}`)
+  return Array.from(denied, ([plugin, versions]) => denial(name, plugin, versions))
 }

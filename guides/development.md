@@ -73,6 +73,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--config=FILE` | Read only [`performance`](configuration.md#performance) from JSON. The driver supplies the registry and ports. |
 | `--requests=N`, `--rounds=N` | Requests per round and rounds per process. Warmup adds a quarter of one round. |
 | `--concurrency=N` | Concurrent keep-alive clients, default 32. |
+| `--info` | Format info logs in the proxy and discard them before terminal I/O. Defaults to error logging. |
 | `--idle=MS` | Pause between forced GCs after each round. Defaults to 1000 ms with `--memory` or multiple rounds, otherwise zero. |
 | `--packages=N`, `--versions=N` | Pool size and releases per package, with at least two releases. |
 | `--dependencies=N` | Direct dependencies selected from the pool. |
