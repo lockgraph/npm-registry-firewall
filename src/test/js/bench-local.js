@@ -37,7 +37,8 @@ const bulk = process.argv.includes('--bulk')
 const slowEvery = number('slow-every', 0, 0)
 const slowMs = number('slow-ms', 10)
 const bulkBytes = number('bulk-bytes', 0, 0)
-const mixed = process.argv.includes('--mixed')
+const tags = process.argv.includes('--tags')
+const mixed = tags || process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
 const dated = process.argv.includes('--dated')
 const license = option('license')
@@ -230,7 +231,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, info, many, prefetch, latest, mixed, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
+      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
         rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
         dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
@@ -290,7 +291,8 @@ function packageBody(registry, name, keys, dates, padding) {
   if (prefetch && !cold && name === 'pkg') {
     versions['1.0.0'].dependencies = Object.fromEntries(Array.from({length: dependencies}, (_, i) => [pkgName(i), '*']))
   }
-  return JSON.stringify({name, versions, time, 'dist-tags': {latest: keys[latest ? length - 1 : 1]}})
+  const target = keys[latest ? length - 1 : 1]
+  return JSON.stringify({name, versions, time, 'dist-tags': tags ? {latest: target, beta: target, rc: target} : {latest: target}})
 }
 
 function fixtures(registry, metadata, delayed) {
@@ -298,7 +300,9 @@ function fixtures(registry, metadata, delayed) {
   const releasesFor = index => {
     // Keep responses equally sized even when every package has distinct versions.
     const minor = diverse ? 10 ** String(packages).length + index : 0
-    return Array.from({length}, (_, i) => (i + 1) + '.' + minor + '.0')
+    const keys = Array.from({length}, (_, i) => (i + 1) + '.' + minor + '.0')
+    if (tags) for (let i = 2; i < length - 1; i += 4) keys[i] += i % 8 === 2 ? '-beta.1' : '-rc.1'
+    return keys
   }
   const releases = releasesFor(0)
   const dates = (latest || dated) && releases.map((_, i) => {
@@ -331,6 +335,10 @@ async function exercise(target, payload, {releases, dates}) {
     const data = JSON.parse(b)
     assert.deepEqual(Object.keys(data.versions), allowed)
     if (latest) assert.equal(data['dist-tags'].latest, allowed[dates.indexOf(dates.slice(0, -1).sort().pop())])
+    if (tags) for (const tag of ['beta', 'rc']) {
+      const candidates = allowed.filter(v => v.includes('-' + tag + '.'))
+      assert.equal(data['dist-tags'][tag], candidates[candidates.length - 1])
+    }
   }
   if (bulk) return checkBulk(target, releases)
   if (policy) {

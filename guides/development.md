@@ -55,6 +55,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--regex` | Use regular expressions with `--names=N` or `--scopes --rules=N`. |
 | `--names=N` | Uncached rule with a matching wildcard last in a list of N names. Add `--ranges` to test `name@range` lists. |
 | `--latest`, `--mixed`, `--diverse` | Replace a denied latest tag, interleave dates or vary minor versions by package. All disable storage. |
+| `--tags` | Restore `latest`, `beta` and `rc` after filtering a package with interleaved publication dates. Implies `--mixed`. |
 | `--dated` | Apply a publication date range to uncached releases with dependencies, scripts and other metadata. |
 | `--license=mit`, `--license=osi`, `--publisher` | Match MIT on every release or alternate MIT and ISC for the OSI check. Add `--publisher` to match the publishing account. |
 | `--policy` | Tarball redirect and denied version lookup. |

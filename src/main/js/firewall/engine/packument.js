@@ -257,8 +257,8 @@ const render = (ctx, headers, packument, deps, denied) => {
 const isStable = version => !/^[^+]*-/.test(version)
 
 // Keep the first release on ties. Invalid dates need the original stable sort.
-const latestVersion = (keys, time) => {
-  if (keys.length === 1) return keys[0]
+const latestVersion = (keys, time, markers) => {
+  if (keys.length === 1 && !markers.length) return keys[0]
   let latest, stable, latestTime = -Infinity, stableTime = -Infinity
   for (const version of keys) {
     const date = Date.parse(time[version])
@@ -271,8 +271,18 @@ const latestVersion = (keys, time) => {
       stable = version
       stableTime = date
     }
+    if (markers.length && version.includes('-')) matchTags(markers, version, date)
   }
   return stable || latest
+}
+
+const matchTags = (markers, version, date) => {
+  for (const item of markers) {
+    if (date > item.date && version.includes(item.marker)) {
+      item.date = date
+      item.version = version
+    }
+  }
 }
 
 const byDate = (keys, time) => {
@@ -284,31 +294,28 @@ const byDate = (keys, time) => {
 
 export const guessDistTags = (distTags, versions, time) => {
   const tags = {}
-  const missing = []
+  const markers = []
+  let latest = false
   for (const [tag, version] of Object.entries(distTags)) {
     const keep = typeof version === 'string' && Object.prototype.hasOwnProperty.call(versions, version)
     tags[tag] = keep ? version : undefined
-    if (!keep) missing.push(tag)
+    if (keep) continue
+    if (tag === 'latest') latest = true
+    else markers.push({tag, marker: `-${tag}.`, date: -Infinity})
   }
-  if (!missing.length) return tags
-  return restoreTags(tags, missing, Object.keys(versions), time)
+  if (!latest && !markers.length) return tags
+  return restoreTags(tags, latest, markers, Object.keys(versions), time)
 }
 
-const restoreTags = (tags, missing, keys, time) => {
+const restoreTags = (tags, latest, markers, keys, time) => {
   // A non-latest tag needs a "-tag." marker. Plain releases cannot restore it.
-  const markers = missing.filter(tag => tag !== 'latest')
   if (markers.length && !keys.some(v => v.includes('-'))) markers.length = 0
-  const latest = missing.includes('latest')
-  if (!markers.length) {
-    if (!latest) return tags
-    tags.latest = latestVersion(keys, time)
-    if (tags.latest) return tags
-  }
-  const sorted = byDate(keys, time)
-  if (latest) tags.latest = sorted.find(isStable) || sorted[0]
-  for (const tag of markers) {
-    const marker = `-${tag}.`
-    tags[tag] = sorted.find(v => v.includes(marker))
+  if (!latest && !markers.length) return tags
+  const newest = latestVersion(keys, time, markers)
+  const sorted = newest ? undefined : byDate(keys, time)
+  if (latest) tags.latest = newest || sorted.find(isStable) || sorted[0]
+  for (const {tag, marker, version} of markers) {
+    tags[tag] = sorted ? sorted.find(v => v.includes(marker)) : version
   }
   return tags
 }

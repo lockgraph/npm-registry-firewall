@@ -498,6 +498,18 @@ test('restores missing tags without reordering undated releases or replacing a v
   assert.deepEqual(guessDistTags(tags, versions, {}), {latest: '1.0.0', beta: '2.0.0-beta.1', rc: undefined})
 })
 
+test('restores each hidden tag by publication time and keeps the first release on ties', () => {
+  const keys = ['1.0.0', '2.0.0-rc.2', '1.1.0-beta.1', '2.0.0-rc.1', '1.1.0-beta.2']
+  const versions = Object.fromEntries(keys.map(v => [v, {}]))
+  const time = Object.fromEntries(keys.map((v, i) => [v, '2026-01-0' + [1, 4, 2, 4, 3][i]]))
+  const tags = {rc: 'removed', latest: 'removed', beta: 'removed', pinned: '1.1.0-beta.1'}
+  const result = guessDistTags(tags, versions, time)
+  assert.deepEqual(result, {rc: '2.0.0-rc.2', latest: '1.0.0', beta: '1.1.0-beta.2', pinned: tags.pinned})
+  assert.deepEqual(Object.keys(result), Object.keys(tags))
+  time['1.1.0-beta.2'] = 'invalid'
+  assert.equal(guessDistTags(tags, versions, time).beta, '1.1.0-beta.1')
+})
+
 test('preserves tag order for ties and missing dates', () => {
   const versions = {'2.1.0-rc.2': {}, '1.2.0': {}, '1.3.0': {}}
   const tags = {latest: '2.0.0', rc: '2.0.0-rc.1'}
