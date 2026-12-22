@@ -59,6 +59,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--dated` | Apply a publication date range to uncached releases with dependencies, scripts and other metadata. |
 | `--license=mit`, `--license=osi`, `--publisher` | Match MIT on every release or alternate MIT and ISC for the OSI check. Add `--publisher` to match the publishing account. |
 | `--policy` | Tarball redirect and denied version lookup. |
+| `--rotate-versions` | Check different releases of each package without caching. Use fewer `--packages` than concurrent clients to overlap reads. |
 | `--bulk` | 64 checks per POST by default. Add `--many` to distribute standard checks across packages, `--bulk-bytes=N` to pad JSON or `--route-token` for a synthetic token. |
 | `--mirrors` | Paired uncached reads with opposite registry priorities. |
 | `--gzip`, `--identity` | Request compressed cold metadata from the proxy or uncompressed data from the fixture, respectively. |

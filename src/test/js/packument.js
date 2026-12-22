@@ -252,6 +252,20 @@ test('shares the source but isolates selected versions and validates the whole p
   cacheScope.stop()
 })
 
+test('checks the requested package name even when a provider returns the same object for two keys', async () => {
+  const buffer = Buffer.from(JSON.stringify({name: 'pkg', versions: {}, time: {}, 'dist-tags': {}}))
+  const raw = {headers: {}, buffer}
+  const cacheScope = createCacheScope({has: () => true, get: () => raw})
+  const check = name => getPackument({cacheScope}, {
+    check: true, boundContext: {name, pipeline: [], packumentPrefix: 'pkg:'}
+  })
+  try {
+    await Promise.all([check('pkg'), assert.rejects(check('other'), {statusCode: 502})])
+    await Promise.all([assert.rejects(check('other'), {statusCode: 502}), check('pkg')])
+    assert.equal(cacheScope.hits.size, 0)
+  } finally { cacheScope.stop() }
+})
+
 test('reuses validated release names across audits until the metadata expires or changes', async () => {
   const cacheScope = createCacheScope({packument: {ttl: 60000, limit: 65536}})
   const cache = cacheScope.caches.packument

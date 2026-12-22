@@ -14,7 +14,7 @@ import {inflatePackument} from '../../zip.js'
 import {defaults} from '../../performance.js'
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value)
-const validPackage = (pkg, name) => pkg?.name === name && record(pkg.versions) && record(pkg.time) && record(pkg['dist-tags'])
+const validPackage = pkg => record(pkg?.versions) && record(pkg.time) && record(pkg['dist-tags'])
 
 // Check cached bytes too. Extensions get separate objects but can share decompression.
 const readPackument = async (ctx, {buffer, headers}, name) => {
@@ -27,7 +27,7 @@ const readPackument = async (ctx, {buffer, headers}, name) => {
       time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer)) : buffer
     if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
     const source = JSON.parse(utf8.decode(data))
-    if (!validPackage(source, name)) throw upstreamError(ctx)
+    if (!validPackage(source)) throw upstreamError(ctx)
     return validateVersions(source, ctx.cacheScope?.semver)
   } catch (error) {
     if (error.statusCode === SERVICE_UNAVAILABLE || error.upstream) throw error
@@ -56,7 +56,10 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
     }
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
     // A rule may hide a malformed release. Never retain incomplete metadata.
-    if (validate || !isNoCache(ctx)) parsed = await readPackument(ctx, reply, name)
+    if (validate || !isNoCache(ctx)) {
+      parsed = await readPackument(ctx, reply, name)
+      if (parsed.source.name !== name) throw upstreamError(ctx)
+    }
     return reply
   }, undefined, () => parsed?.complete)
   return {raw, parsed}
@@ -216,14 +219,24 @@ const prepare = (ctx, boundContext, loaded, options) => {
   return evaluateSource(ctx, boundContext, loaded, options, views)
 }
 
+// A second version check may arrive after the response but before gzip finishes.
+const joinRead = (ctx, key, raw, pending) => {
+  if (isNoCache(ctx) && raw.headers['content-encoding']) {
+    shareInFlight(ctx, key, () => Promise.resolve(raw), pending)
+  }
+}
+
 const evaluateSource = async (ctx, boundContext, {raw, parsed: fresh}, options, views) => {
   const {depsLimit, slot, targets, plan, prefetch, transient} = options
   const {headers} = raw
   const {registry, entrypoint, name, packumentPrefix} = boundContext
-  // Share the admission check with other built-in policies waiting on the same bytes.
-  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
   const extensions = !plan && boundContext.pipeline.some(isExtension)
-  const parsed = await (extensions ? read() : shareInFlight(ctx, raw, read))
+  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
+  const pending = extensions ? read() : shareInFlight(ctx, raw, read)
+  if (targets) joinRead(ctx, packumentPrefix + name, raw, pending)
+  const parsed = await pending
+  // A custom provider may return the same object for different package keys.
+  if (parsed.source.name !== name) throw upstreamError(ctx)
   if (views && parsed.complete && parsed.uniform) views.versions(packumentPrefix + name, raw, parsed.keys)
   const {source} = parsed
   const keys = selectVersions(parsed, targets, plan, boundContext.pipeline)

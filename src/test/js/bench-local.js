@@ -49,7 +49,8 @@ const integrity = process.argv.includes('--integrity')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
-const policy = process.argv.includes('--policy')
+const rotateVersions = process.argv.includes('--rotate-versions')
+const policy = rotateVersions || process.argv.includes('--policy')
 const denied = process.argv.includes('--denied')
 assert(!denied || ![bulk, policy, filter, audit, latest, process.argv.includes('--gzip')].some(Boolean),
   'Use --denied with standard metadata rules and plain responses')
@@ -60,7 +61,7 @@ assert(!ranges || names || ruleCount > 1, 'Use --ranges with --names or --rules=
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
 const rotating = [names, scopes, ranges, mirrors, latest, diverse, dated].some(Boolean)
-const cold = rotating || process.argv.includes('--cold')
+const cold = rotateVersions || rotating || process.argv.includes('--cold')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
@@ -164,6 +165,9 @@ async function serve(root, registry, mode, dir) {
   process.disconnect()
 }
 
+// Cycle through packages before advancing to the next denied release.
+const versionPath = i => '/r/_check/' + pkgName(i) + '/' + (2 + Math.floor(i / packages) % (length - 1)) + '.0.0'
+
 async function measure({root, registry}, path, count, check, {gzip = false, post} = {}) {
   count = number('requests', count)
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
@@ -180,14 +184,15 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
     let index = 0, responseBytes = 0
     const next = i => mirrors ? (i % 2 ? '/s/' : '/r/') + pkgName(Math.floor(i / 2)) : '/r/' + pkgName(i)
     const get = collect => new Promise((resolve, reject) => {
-      const target = policy && cold && !bulk ? path.replace(/pkg-\*/g, pkgName(index++))
+      const target = rotateVersions ? versionPath(index++)
+        : policy && cold && !bulk ? path.replace(/pkg-\*/g, pkgName(index++))
         : path === '/r/pkg-*' ? next(index++) : path
       http.request({host, path: target, port, agent, headers, method: post ? 'POST' : 'GET', timeout: 10000}, res => {
         let size = 0
         const data = []
         res.on('data', chunk => {
           size += chunk.length
-          if (collect) data.push(chunk)
+          if (collect || rotateVersions) data.push(chunk)
         })
         res.on('error', reject)
         res.on('end', () => {
@@ -196,6 +201,10 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
           }
           if (gzip && (res.headers['content-encoding'] !== 'gzip' || size !== Number(res.headers['content-length']))) {
             return reject(new Error('Invalid gzip response'))
+          }
+          if (rotateVersions) {
+            const key = target.slice('/r/_check/'.length).replace('/', '@')
+            if (Buffer.concat(data).toString() !== JSON.stringify({[key]: 'deny'})) return reject(new Error(target))
           }
           resolve(collect ? Buffer.concat(data) : size)
         })
@@ -210,7 +219,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
         while (i++ < n) {
           const t = performance.now()
           const size = await get(false)
-          if (!gzip || !cold) assert.equal(size, body.length)
+          if (!rotateVersions && (!gzip || !cold)) assert.equal(size, body.length)
           responseBytes += size
           times[completed++] = performance.now() - t
         }
@@ -328,6 +337,14 @@ function checkBulk(target, releases) {
     b => assert.deepEqual(JSON.parse(b), expected), {post: JSON.stringify(entries).padEnd(bulkBytes)})
 }
 
+async function checkPolicy(target) {
+  const name = cold ? 'pkg-*' : 'pkg'
+  const count = cold ? 2048 : 12800
+  if (!rotateVersions) await measure(target, '/r/' + name + '/-/' + name + '-1.0.0.tgz', count, b => assert.equal(b.length, 0))
+  return measure(target, '/r/_check/' + name + (rotateVersions ? '/*' : '/2.0.0'), count,
+    b => assert.deepEqual(JSON.parse(b), {[(cold ? pkgName(0) : name) + '@2.0.0']: 'deny'}))
+}
+
 async function exercise(target, payload, {releases, dates}) {
   const allowed = latest ? releases.slice(0, -1) : releases.slice(0, 1)
   const filtered = b => {
@@ -341,14 +358,7 @@ async function exercise(target, payload, {releases, dates}) {
     }
   }
   if (bulk) return checkBulk(target, releases)
-  if (policy) {
-    const name = cold ? 'pkg-*' : 'pkg'
-    const count = cold ? 2048 : 12800
-    await measure(target, '/r/' + name + '/-/' + name + '-1.0.0.tgz', count, b => assert.equal(b.length, 0))
-    await measure(target, '/r/_check/' + name + '/2.0.0', count,
-      b => assert.deepEqual(JSON.parse(b), {[(cold ? pkgName(0) : name) + '@2.0.0']: 'deny'}))
-    return
-  }
+  if (policy) return checkPolicy(target)
   if (cold) return measure(target, '/r/pkg-*', 2048, filtered, {gzip: process.argv.includes('--gzip')})
   if (denied || prefetch || process.argv.includes('--hot')) return measure(target, '/r/pkg', 24576, filtered)
   if (many || filter || audit) {

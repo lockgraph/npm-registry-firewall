@@ -10,7 +10,7 @@ import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor, poolStats} from '../../main/js/http/agent.js'
 import {makeDeferred} from '../../main/js/util.js'
-import {getDirectives} from '../../main/js/firewall/engine/common.js'
+import {getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {getPackument, loadPackument} from '../../main/js/firewall/engine/packument.js'
 import {checkTarball} from '../../main/js/firewall/engine/tarball.js'
 import {createCacheScope, cachePrefix} from '../../main/js/cache.js'
@@ -680,6 +680,48 @@ test('shares the first parse across routes without sharing their tarball URLs', 
     assert.deepEqual(await Promise.all([read('/a'), read('/b')]), ['/a/d/-/d-0.1.0.tgz', '/b/d/-/d-0.1.0.tgz'])
     assert.equal(reads, 1)
     assert.equal(cacheScope.hits.size, 0)
+  } finally {
+    cacheScope.stop()
+    closeAgents(ctx.config)
+    await close()
+  }
+})
+
+test('joins uncached version checks during inflation and releases the read on success or failure', async () => {
+  const {registry, close} = await createRegistry()
+  const cacheScope = createCacheScope(false)
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const pipeline = await getPipeline([{deny: {version: '2'}}])
+  const bound = {registry, pipeline, name: 'licensed', packumentPrefix: cachePrefix('packument', registry)}
+  let inflates = 0
+  try {
+    for (const fail of [false, true]) {
+      const started = makeDeferred(), resume = makeDeferred()
+      ctx.inflater = {async run(ctx, data) {
+        inflates++
+        started.resolve()
+        await resume.promise
+        if (fail) throw Error('inflate failed')
+        return gunzip(ctx, data)
+      }}
+      const check = version => getPackument(ctx, {check: true, boundContext: {...bound, version}})
+      const first = check('1.0.0')
+      await Promise.race([started.promise, first])
+      const second = check('2.0.0')
+      const privateRead = !fail && getPackument(ctx, {boundContext: {
+        ...bound, authorization: 'Bearer private-token', packumentPrefix: cachePrefix('packument', registry, 'Bearer private-token')
+      }})
+      resume.resolve()
+      if (fail) await Promise.all([first, second].map(p => assert.rejects(p, {statusCode: 502})))
+      else {
+        const [a, b, other] = await Promise.all([first, second, privateRead])
+        assert.equal(a.decisions.get('1.0.0'), false)
+        assert.equal(b.decisions.get('2.0.0').policy, 'deny')
+        assert.equal(other.packument.description, 'Private')
+      }
+      assert.equal(cacheScope.hits.size, 0)
+    }
+    assert.equal(inflates, 3)
   } finally {
     cacheScope.stop()
     closeAgents(ctx.config)
