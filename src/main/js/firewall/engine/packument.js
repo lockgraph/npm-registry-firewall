@@ -154,16 +154,23 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
     if (ctx.telemetry) ctx.telemetry.viewHits++
     return report(ctx, hit)
   }
-  const select = check && !views && !infoEnabled(ctx) && typeof version === 'string'
+  const select = check && !infoEnabled(ctx) && typeof version === 'string'
   const targets = select ? group?.map(item => item.version) || [version] : undefined
   const pending = id && id + (targets ? JSON.stringify([key, targets]) : key)
-  const load = async () => {
-    const loaded = await loadPackument(ctx, boundContext)
-    const transient = prefetch || slot && !views
-    const result = await prepare(ctx, boundContext, loaded, {depsLimit, slot, targets, group, plan, prefetch, transient})
-    views?.set(key, loaded.raw, id, result, slot)
+  const evaluate = async (loaded, retain) => {
+    const result = await prepare(ctx, boundContext, loaded, {
+      depsLimit, slot, targets: retain ? undefined : targets, group, plan, prefetch, transient: prefetch || slot && !retain
+    })
+    if (retain) views.set(key, loaded.raw, id, result, slot)
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
+  }
+  const load = async () => {
+    const loaded = await loadPackument(ctx, boundContext)
+    if (!views || !targets) return evaluate(loaded, views)
+    // Admission can fail at capacity. Only complete tables can be shared across versions.
+    if (!views.canStorePolicy(key, loaded.raw, id)) return evaluate(loaded, false)
+    return shareInFlight(ctx, id + key, () => evaluate(loaded, true))
   }
   return report(ctx, pending ? shareInFlight(ctx, pending, load) : load())
 }

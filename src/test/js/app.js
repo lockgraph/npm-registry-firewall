@@ -3,7 +3,7 @@ import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {assert, testFactory, transport, objectContaining, sleep, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
-import {advisory, createApp, request, runInCtx} from '../../main/js/index.js'
+import {advisory, createApp, createServer, request, runInCtx} from '../../main/js/index.js'
 import {createCacheScope} from '../../main/js/cache.js'
 import {makeDeferred} from '../../main/js/util.js'
 
@@ -398,6 +398,24 @@ test('bounds decoded package names and versions across routes before registry re
     await assert.rejects(post(entry), {statusCode: 400})
   }
   await assert.rejects(send('/registry/eventsource/-/eventsource-1.1.0.tgz?x=1'), {statusCode: 403})
+})
+
+test('bounds the raw URL before a standalone server calls a custom router', async () => {
+  assert.throws(() => createServer({maxUrlBytes: Infinity}), /server.maxUrlBytes/)
+  // The native µWS parser rejects a 4 KiB request target before dispatch.
+  const maxUrlBytes = transport === 'uws' ? 1024 : undefined
+  let calls = 0
+  const server = createServer({
+    transport, host: '127.0.0.1', port: 0, maxUrlBytes,
+    router(req, res) { calls++; res.end() }
+  })
+  await server.start()
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/?'.padEnd(maxUrlBytes ?? 4096, 'x')
+    assert.equal((await request({url})).statusCode, 200)
+    await assert.rejects(request({url: url + 'x'}), {statusCode: 414})
+    assert.equal(calls, 1)
+  } finally { await server.stop() }
 })
 
 test('bounds the raw URL including query and the aggregate request headers', async ({registry}) => {

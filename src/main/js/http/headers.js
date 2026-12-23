@@ -1,6 +1,11 @@
 import {strict as assert} from 'node:assert'
 import {httpError, NOT_ACCEPTABLE} from './error.js'
 
+export const urlLimit = (bytes = 4096) => {
+  assert.ok(Number.isInteger(bytes) && bytes > 0 && bytes <= 2 ** 31 - 1, 'cfg: server.maxUrlBytes')
+  return bytes
+}
+
 // Connection options are per hop. The proxy also builds its own request and representation.
 const hop = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate',
   'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', '__proto__'])

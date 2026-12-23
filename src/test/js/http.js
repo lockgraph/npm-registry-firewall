@@ -687,6 +687,27 @@ test('shares the first parse across routes without sharing their tarball URLs', 
   }
 })
 
+test('limits decisions to requested versions when the cache cannot retain the source', async () => {
+  const {registry, close} = await createRegistry()
+  const cacheScope = createCacheScope({ttl: 60000, limit: 1})
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const pipeline = await getPipeline([{deny: {version: '2'}}])
+  const bound = {registry, pipeline, name: 'licensed', packumentPrefix: cachePrefix('packument', registry)}
+  const check = version => getPackument(ctx, {check: true, boundContext: {...bound, version}})
+  try {
+    const [a, b, missing] = await Promise.all(['1.0.0', '2.0.0', '3.0.0'].map(check))
+    assert.deepEqual([...a.decisions], [['1.0.0', false]])
+    assert.equal(b.decisions.get('2.0.0').policy, 'deny')
+    assert.equal(missing.decisions.size, 0)
+    assert.equal(cacheScope.cache.size(), 0)
+    assert.equal(cacheScope.hits.size, 0)
+  } finally {
+    cacheScope.stop()
+    closeAgents(ctx.config)
+    await close()
+  }
+})
+
 test('joins uncached version checks during inflation and releases the read on success or failure', async () => {
   const {registry, close} = await createRegistry()
   const cacheScope = createCacheScope(false)

@@ -272,6 +272,10 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         const view = lookup(key)?.[slot]
         if (view?.id === id) return view.result
       },
+      canStorePolicy(key, source, id) {
+        const entry = lookup(key)
+        return entry?.value === source && !entry.policy && totalByteLength + id.length * 2 <= limit
+      },
       set(key, source, id, result, slot = 'view') {
         const entry = lookup(key)
         if (!entry || entry.value !== source) return

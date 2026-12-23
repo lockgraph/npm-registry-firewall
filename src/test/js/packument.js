@@ -252,6 +252,30 @@ test('shares the source but isolates selected versions and validates the whole p
   cacheScope.stop()
 })
 
+test('only caches complete policy tables when space becomes available', async () => {
+  const name = 'pkg', key = 'raw:pkg'
+  const versions = {}
+  for (const version of ['1.0.0', '2.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
+  const raw = {headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))}
+  const cacheScope = createCacheScope({ttl: 60000, limit: raw.buffer.length + 1024})
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const pipeline = await getPipeline([{deny: {version: '2'}}])
+  const check = version => getPackument(ctx, {check: true, boundContext: {name, version, pipeline, packumentPrefix: 'raw:'}})
+  try {
+    cacheScope.cache.add(key, raw)
+    cacheScope.cache.add('other', Buffer.alloc(1024))
+    assert.deepEqual([...(await check('1.0.0')).decisions], [['1.0.0', false]])
+    cacheScope.cache.del('other')
+    const [full, shared] = await Promise.all([check('2.0.0'), check('1.0.0')])
+    assert.equal(full, shared)
+    assert.equal(full.decisions.get('2.0.0').policy, 'deny')
+    assert.equal(full.decisions.get('1.0.0'), false)
+    assert.equal(check('1.0.0'), full)
+    pipeline[0][1].version = '1'
+    assert.deepEqual([...(await check('2.0.0')).decisions], [['2.0.0', false]])
+  } finally { cacheScope.stop() }
+})
+
 test('checks the requested package name even when a provider returns the same object for two keys', async () => {
   const buffer = Buffer.from(JSON.stringify({name: 'pkg', versions: {}, time: {}, 'dist-tags': {}}))
   const raw = {headers: {}, buffer}

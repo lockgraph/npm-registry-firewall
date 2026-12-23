@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import {maxHeaderSize as defaultHeaderSize} from 'node:http'
 
 import {isSplitCache} from './cache.js'
-import {headerList} from './http/headers.js'
+import {headerList, urlLimit} from './http/headers.js'
 import {poolOptions} from './http/pool-options.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
@@ -62,7 +62,7 @@ const populate = config => {
   const server = (({
     transport = 'node',
     maxConnections,
-    maxUrlBytes = 4096,
+    maxUrlBytes,
     maxHeaderSize = defaultHeaderSize,
     host = '127.0.0.1',
     port = 8080,
@@ -80,7 +80,7 @@ const populate = config => {
   }) => {
     assert.ok(transport === 'node' || transport === 'uws', 'cfg: server.transport must be "node" or "uws"')
     assert.ok(Number.isInteger(requestTimeout) && requestTimeout >= 0 && requestTimeout <= 2 ** 31 - 1, 'cfg: server.requestTimeout')
-    for (const [key, value] of Object.entries({metricsInterval, maxUrlBytes, maxHeaderSize, upstreamIdleTimeout})) {
+    for (const [key, value] of Object.entries({metricsInterval, maxHeaderSize, upstreamIdleTimeout})) {
       assert.ok(Number.isInteger(value) && value > 0 && value <= 2 ** 31 - 1, 'cfg: server.' + key)
     }
     assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
@@ -98,7 +98,7 @@ const populate = config => {
     return {
       transport,
       maxConnections,
-      maxUrlBytes,
+      maxUrlBytes: urlLimit(maxUrlBytes),
       maxHeaderSize,
       secure,
       host,

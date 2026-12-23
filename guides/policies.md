@@ -65,8 +65,10 @@ including releases without license metadata. Use each field once, with or withou
 
 `name`, `org`, `license` and `username` accept one string, comma-separated values or an array.
 Any value can satisfy that field. In names and scopes, each `*` matches **one or more**
-characters. Other characters are literal. JavaScript configurations also accept `RegExp`
-for these two fields.
+characters. Other characters are literal. Prefer strings for these two fields.
+JavaScript configurations also accept `RegExp`. These run synchronously on client and
+registry input. Review them for [excessive backtracking](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop#blocking-the-event-loop-redos)
+even for short names.
 
 Use `"name": "eventsource@<1.1.1"` to restrict a range to one name. The built-in
 [semver matcher](../src/main/js/semver.js) supports comparators, `||`, hyphen ranges,

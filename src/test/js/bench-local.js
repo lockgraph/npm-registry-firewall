@@ -10,6 +10,7 @@ import {performance} from 'node:perf_hooks'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {gzipSync, gunzipSync} from 'node:zlib'
 import assert from 'node:assert'
+import {ciProfile, defaultLanes} from './bench-ci.js'
 
 const host = '127.0.0.1'
 const option = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3)
@@ -18,14 +19,16 @@ const number = (name, fallback, min = 1) => {
   assert(Number.isSafeInteger(value) && value >= min, 'Invalid --' + name)
   return value
 }
-const concurrency = number('concurrency', 32)
+const jobs = process.argv.includes('--ci') ? number('jobs', 32) : 0
+const concurrency = number('concurrency', jobs ? jobs * defaultLanes : 32)
 const rounds = number('rounds', 1)
-const packages = number('packages', 128)
-const ruleCount = number('rules', 1)
+const packages = number('packages', jobs ? 4096 : 128)
+const cacheMB = number('cache-mb', 64)
+const ruleCount = number('rules', jobs ? 32 : 1)
 const names = number('names', 0, 0)
 const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
-const dependencies = number('dependencies', Math.min(96, packages), 0)
+const dependencies = number('dependencies', Math.min(jobs ? 1000 : 96, packages), jobs ? 1 : 0)
 assert(dependencies <= packages, '--dependencies exceeds --packages')
 const regex = process.argv.includes('--regex')
 const scopes = process.argv.includes('--scopes')
@@ -45,7 +48,7 @@ const license = option('license')
 const publisher = process.argv.includes('--publisher')
 assert(license === undefined || license === 'mit' || license === 'osi', 'Use --license=mit or --license=osi')
 assert(!(license || publisher) || !(filter || audit), 'License and publisher checks require standard rules')
-const integrity = process.argv.includes('--integrity')
+const integrity = !!jobs || process.argv.includes('--integrity')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
@@ -68,7 +71,11 @@ const prefetch = process.argv.includes('--prefetch')
 const many = process.argv.includes('--many')
 const memory = process.argv.includes('--memory')
 const idleMs = number('idle', memory || rounds > 1 ? 1000 : 0, 0)
-const length = number('versions', latest ? 512 : bulk ? 64 : many ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
+const length = number('versions', latest ? 512 : bulk ? 64 : many || jobs ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
+assert(!jobs || ![rotating, filter, audit, policy, denied, bulk, many, prefetch, license, publisher,
+  option('requests') !== undefined, process.argv.includes('--gzip')].some(Boolean), 'Use --ci separately from other scenarios')
+assert(jobs || option('jobs') === undefined, 'Use --jobs with --ci')
+const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName})
 assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standard rules for --latest, --diverse and --dated')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
@@ -92,7 +99,7 @@ function absentRule(_, i) {
   return {policy: 'deny', name: ['absent-' + i, '@org/other-' + i], version: '^1.0.0'}
 }
 
-const deniedVersion = denied ? '*' : latest ? length + (diverse ? '.x' : '.0.0')
+const deniedVersion = ci ? '1.0.0' : denied ? '*' : latest ? length + (diverse ? '.x' : '.0.0')
   : length > 2 || many || bulk || cold ? '>=2' : '2.0.0'
 
 function makeRules() {
@@ -116,7 +123,7 @@ function makeRules() {
 }
 
 function proxyConfig(registry, mode, dir) {
-  const cache = {ttl: 1, dir: dir || undefined, limit: 64 * 1024 * 1024}
+  const cache = {ttl: 1, dir: dir || undefined, limit: cacheMB * 1024 * 1024}
   if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
   const config = option('config')
   const route = {registry, rules: makeRules(), token: routeToken ? 'benchmark' : undefined}
@@ -168,6 +175,21 @@ async function serve(root, registry, mode, dir) {
 // Cycle through packages before advancing to the next denied release.
 const versionPath = i => '/r/_check/' + pkgName(i) + '/' + (2 + Math.floor(i / packages) % (length - 1)) + '.0.0'
 
+function requestPath(path, i) {
+  if (ci) return ci.target(0, 0)
+  if (rotateVersions) return versionPath(i)
+  if (policy && cold) return path.replace(/pkg-\*/g, pkgName(i))
+  if (path !== '/r/pkg-*') return path
+  return mirrors ? (i % 2 ? '/s/' : '/r/') + pkgName(Math.floor(i / 2)) : '/r/' + pkgName(i)
+}
+
+const scenarioFor = (path, status, mode, gzip, post) => ({
+  transport, path, status: ci ? [200, 302] : status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags,
+  dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
+  slowMs, routeToken, identity, mirrors, ranges, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
+  dependencies: prefetch || ci ? dependencies : 0, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
+})
+
 async function measure({root, registry}, path, count, check, {gzip = false, post} = {}) {
   count = number('requests', count)
   const headers = gzip ? {'accept-encoding': 'gzip'} : undefined
@@ -177,16 +199,14 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
   const child = fork(fileURLToPath(import.meta.url), args, {execArgv: ['--expose-gc']})
   const exited = once(child, 'exit').then(([code]) => { throw Error(`Proxy exited early (${code})`) })
   const agent = new http.Agent({keepAlive: true, maxSockets: concurrency})
-  const redirect = path.endsWith('.tgz')
-  const status = redirect ? 302 : denied ? 404 : 200
+  const status = path.endsWith('.tgz') ? 302 : denied ? 404 : 200
+  const scenario = scenarioFor(path, status, mode, gzip, post)
   const run = async () => {
     const [port] = await once(child, 'message')
     let index = 0, responseBytes = 0
-    const next = i => mirrors ? (i % 2 ? '/s/' : '/r/') + pkgName(Math.floor(i / 2)) : '/r/' + pkgName(i)
-    const get = collect => new Promise((resolve, reject) => {
-      const target = rotateVersions ? versionPath(index++)
-        : policy && cold && !bulk ? path.replace(/pkg-\*/g, pkgName(index++))
-        : path === '/r/pkg-*' ? next(index++) : path
+    const get = (collect, target = requestPath(path, index++)) => new Promise((resolve, reject) => {
+      const redirect = target.endsWith('.tgz')
+      const expected = redirect ? 302 : status
       http.request({host, path: target, port, agent, headers, method: post ? 'POST' : 'GET', timeout: 10000}, res => {
         let size = 0
         const data = []
@@ -196,9 +216,10 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
         })
         res.on('error', reject)
         res.on('end', () => {
-          if (res.statusCode !== status || redirect && res.headers.location !== registry + target.slice('/r'.length)) {
-            return reject(new Error(`HTTP ${res.statusCode}`))
+          if (res.statusCode !== expected || redirect && res.headers.location !== registry + target.slice('/r'.length)) {
+            return reject(new Error(`HTTP ${res.statusCode} ${target}`))
           }
+          if (ci && !redirect && (!size || size !== Number(res.headers['content-length']))) return reject(new Error(target))
           if (gzip && (res.headers['content-encoding'] !== 'gzip' || size !== Number(res.headers['content-length']))) {
             return reject(new Error('Invalid gzip response'))
           }
@@ -215,14 +236,16 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
     const times = new Float64Array(count)
     const load = async n => {
       let i = 0, completed = 0
+      const request = async url => {
+        const t = performance.now()
+        const size = await get(false, url)
+        if (!ci && !rotateVersions && (!gzip || !cold)) assert.equal(size, body.length)
+        times[completed++] = performance.now() - t
+        responseBytes += size
+      }
+      if (ci) return ci.load(Math.ceil(n / jobs), request)
       await Promise.all(Array.from({length: concurrency}, async () => {
-        while (i++ < n) {
-          const t = performance.now()
-          const size = await get(false)
-          if (!rotateVersions && (!gzip || !cold)) assert.equal(size, body.length)
-          responseBytes += size
-          times[completed++] = performance.now() - t
-        }
+        while (i++ < n) await request()
       }))
     }
     await load(count / 4)
@@ -232,7 +255,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       if (batches) batches.auditRequests = batches.maxBatchSize = 0
       registryReads = registryBytes = responseBytes = 0
       const start = performance.now()
-      await load(count)
+      const profile = await load(count)
       if (batches) assert.ok(batches.auditRequests, 'No audit requests reached the registry')
       const rps = Math.round(count * 1000 / (performance.now() - start))
       child.send('stop')
@@ -240,9 +263,8 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       const v8BytesPerRequest = Number.isFinite(allocatedBytes) ? Math.round(allocatedBytes / count) : undefined
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
-      console.log(JSON.stringify({transport, path, status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags, dated, license, publisher, integrity, diverse, packages, versions: length, bytes,
-        rules: ruleCount, names, slowEvery, slowMs, routeToken, identity, mirrors, ranges, scopes, regex, registryReads, registryBytes, requestBytes: post ? Buffer.byteLength(post) : 0,
-        dependencies: prefetch ? dependencies : 0, responseBytes: responseBytes / count, cache: cold ? 'off' : mode, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+      console.log(JSON.stringify({...scenario, registryReads, registryBytes, responseBytes: responseBytes / count,
+        ...profile, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
     }
   }
@@ -290,7 +312,7 @@ function packageBody(registry, name, keys, dates, padding) {
       versions[version].dist.integrity = 'sha512-' + createHash('sha512').update(id).digest('base64')
       versions[version].dist.shasum = createHash('sha256').update(id).digest('hex').slice(0, 40)
     }
-    if (dated) Object.assign(versions[version], {
+    if (dated || ci) Object.assign(versions[version], {
       license: 'MIT', main: 'index.js', type: 'module', exports: './index.js', engines: {node: '>=14'},
       keywords: ['foo', 'bar'], author: 'example', _npmUser: {name: 'me'}, gitHead: '234',
       dependencies: {foo: '^1.0.0'}, scripts: {test: 'node test.js'}, bin: 'cli.js'
@@ -314,16 +336,16 @@ function fixtures(registry, metadata, delayed) {
     return keys
   }
   const releases = releasesFor(0)
-  const dates = (latest || dated) && releases.map((_, i) => {
+  const dates = (latest || dated || ci) && releases.map((_, i) => {
     // Alternate early and late dates, keeping the denied release last.
     const pair = Math.floor(i / 2)
     const day = !mixed || i === length - 1 ? i : i % 2 ? length - 2 - pair : pair
     return new Date(Date.UTC(2020, 0, day + 1)).toISOString()
   })
+  const keysFor = i => ci ? releases.slice(0, ci.releases(i)) : diverse && i > 0 ? releasesFor(i) : releases
   for (let i = -1; i < packages; i++) {
     const name = i < 0 ? 'pkg' : pkgName(i)
-    const keys = diverse && i > 0 ? releasesFor(i) : releases
-    const body = packageBody(registry, name, keys, dates, padding)
+    const body = packageBody(registry, name, keysFor(i), dates, padding)
     if (slowEvery && i >= 0 && i % slowEvery === 0) delayed.add('/' + name)
     metadata.set('/' + name, identity ? Buffer.from(body) : gzipSync(body))
   }
@@ -395,7 +417,10 @@ async function benchmark(root = '.') {
   await once(server, 'listening')
   const registry = `http://${host}:${server.address().port}`
   try {
-    await exercise({root, registry}, payload, fixtures(registry, metadata, delayed))
+    const data = fixtures(registry, metadata, delayed)
+    if (ci) await measure({root, registry}, 'ci', jobs * dependencies,
+      b => assert.deepEqual(Object.keys(JSON.parse(b).versions), data.releases.slice(1, ci.releases(0))))
+    else await exercise({root, registry}, payload, data)
   } finally {
     server.close()
   }

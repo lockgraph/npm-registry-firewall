@@ -9,7 +9,7 @@ import { makeDeferred } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
 import { log } from '../logger.js'
 import { createUwsServer } from './uws.js'
-import {matchesLength} from './headers.js'
+import {matchesLength, urlLimit} from './headers.js'
 
 const createSocketPool = () => {
   const sockets = new Set()
@@ -103,12 +103,13 @@ const fail = (ctx, res, err) => {
 
 export const createServer = (app, config) => {
   const {host, port, secure, router, keepAliveTimeout, headersTimeout, requestTimeout} = config
+  const maxUrlBytes = urlLimit(config.maxUrlBytes)
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
   const bun = process.versions.bun && config.transport !== 'uws'
   const handle = (req, res) => {
     // Node exposes request-target bytes as Latin-1. µWS decodes UTF-8.
     const size = config.transport === 'uws' ? Buffer.byteLength(req.url) : req.url.length
-    if (size > config.maxUrlBytes) return res.writeHead(414, {connection: 'close'}).end()
+    if (size > maxUrlBytes) return res.writeHead(414, {connection: 'close'}).end()
     const ctx = {...app}
     // Bun signals a disconnect on the request but can leave the response open.
     if (bun) req.once('aborted', () => res.destroy())
