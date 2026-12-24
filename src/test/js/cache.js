@@ -55,7 +55,7 @@ test('prepares configured ranges once and keeps rule edits in the bounded cache'
   const cacheScope = createCacheScope(false, {config})
   const {configured, ranges} = cacheScope.semver
   const {rules} = config.firewall[0]
-  const pipeline = await getPipeline(rules, undefined, undefined, configured)
+  const pipeline = await getPipeline(rules, {ranges: configured})
   const name = '@org/pkg'
   const versions = {}
   for (const version of ['1.0.0', '2.1.0', '3.0.0']) versions[version] = {name, version}

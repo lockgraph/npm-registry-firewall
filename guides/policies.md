@@ -65,15 +65,31 @@ including releases without license metadata. Use each field once, with or withou
 
 `name`, `org`, `license` and `username` accept one string, comma-separated values or an array.
 Any value can satisfy that field. In names and scopes, each `*` matches **one or more**
-characters. Other characters are literal. Prefer strings for these two fields.
-JavaScript configurations also accept `RegExp`. These run synchronously on client and
-registry input. Review them for [excessive backtracking](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop#blocking-the-event-loop-redos)
-even for short names.
+characters. Other characters are literal. JavaScript configurations also accept
+[regular expressions](#regular-expressions) for these two fields.
 
 Use `"name": "eventsource@<1.1.1"` to restrict a range to one name. The built-in
 [semver matcher](../src/main/js/semver.js) supports comparators, `||`, hyphen ranges,
 `^`, `~` and `*`. A standalone `*` matches stable releases. Each range, including the range in
 `name@range`, can contain up to 4096 characters and 64 terms.
+
+### Regular expressions
+
+To limit ReDoS risk, `regexp: 'strict'` (default) checks `name` and `org` patterns before the
+server listens or `assertPolicy` contacts a registry. The same check applies to patterns in
+server endpoint settings. Strict mode accepts a conservative subset of native `RegExp`.
+
+- Up to 256 UTF-16 code units in `.source`. Flags `d`, `g`, `i`, `s`, `u` and `y` are allowed.
+- Literals, anchors, dots, character classes, escaped metacharacters, `\/`, `\-` and
+  `\d`, `\s`, `\w`, `\b` and their uppercase forms.
+- At most one `?`, `*` or `+`. For `*` and `+`, start the pattern with `^` or put the
+  quantifier last. For example, `/^@team\/[a-z0-9._-]+$/i` is accepted.
+
+For alternatives such as `/^(lib|tool)$/`, use `['lib', 'tool']`.
+To keep unsupported expressions, set **`regexp: 'warn'`** at the top level of the
+configuration or in the options passed to `assertPolicy`. This logs a warning and runs
+the original pattern, which can [block the event loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop#blocking-the-event-loop-redos).
+Custom filters, plugins and edits after startup remain trusted JavaScript.
 
 ### OSI licenses
 

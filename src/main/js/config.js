@@ -7,7 +7,7 @@ import {headerList, urlLimit} from './http/headers.js'
 import {poolOptions} from './http/pool-options.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
-import {expandRule, normalizeFilters, pluginList} from './firewall/engine/rules.js'
+import {checkPattern, checkPatterns, expandRule, normalizeFilters, pluginList, regexpMode} from './firewall/engine/rules.js'
 
 const populateExtra = (target, normalize) => {
   const preset = target.extends || target.preset
@@ -46,6 +46,7 @@ const warmupOptions = config => {
 }
 
 const populate = config => {
+  const regexp = regexpMode(config.regexp)
   const zlib = config.zlib || 'node:zlib'
   const {packumentEncoding = 'gzip'} = config
   assert.ok(packumentEncoding === 'gzip' || packumentEncoding === 'identity', 'cfg: packumentEncoding')
@@ -116,6 +117,10 @@ const populate = config => {
     }
   })(populateExtra(config.server))
 
+  for (const key of ['healthcheck', 'ready', 'metrics']) {
+    checkPattern(asArray(server[key])[0], regexp, 'server.' + key)
+  }
+
   const firewall = Object.entries(config.firewall)
     .map(([base, f]) => ({...populateExtra(f), base}))
     .map((f) => {
@@ -125,6 +130,7 @@ const populate = config => {
       const rules = asArray(f.rules || []).map(raw => {
         const rule = populateExtra(raw, expandRule)
         assert.ok(rule.policy || rule.plugin, 'cfg: firewall.rules.policy or firewall.rules.plugin')
+        if (!rule.plugin) checkPatterns(rule, regexp)
         return normalizeFilters({...rule, plugin: rule.plugin ? pluginList(rule.plugin) : null})
       })
 
@@ -141,6 +147,7 @@ const populate = config => {
 
   return {
     agent,
+    regexp,
     performance: performanceOptions(config.performance),
     cache,
     firewall,

@@ -12,6 +12,22 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const test = testFactory('config', import.meta)
 
+test('limits policy regexps before serving requests', () => {
+  const config = (rules, regexp, server = {}) => loadConfig({server, regexp, firewall: {'/r': {registry: 'local', rules}}})
+  const name = [/^@team\/[a-z0-9._-]+$/i, /pkg$/, /lib-?js/, /\d+/, /^pkg\.\w+$/, /[\]{}+*?()|]+/,
+    /^\(x\)\*$/, new RegExp('x'.repeat(256))]
+  assert.equal(config({deny: {name}}).regexp, 'strict')
+  for (const mode of [null, false, 'off', 'WARN']) assert.throws(() => config([], mode), /cfg: regexp/)
+  const unsupported = [/(pkg)/, /pkg|lib/, /^ab{2}$/, /a+b$/, /^a+b+$/, /^a+?$/, /^a+$/m,
+    /^(?=pkg)/, /\x61/, /^a[+]b+c?$/, new RegExp('x'.repeat(257))]
+  if ('unicodeSets' in RegExp.prototype) unsupported.push(new RegExp('[a-z]', 'v'))
+  for (const pattern of unsupported) {
+    assert.throws(() => config({deny: {'!name': ['ok', pattern]}}), /firewall.rules.name unsupported RegExp/)
+    assert.throws(() => config({policy: 'deny', org: pattern}, 'strict'), /firewall.rules.org unsupported RegExp/)
+  }
+  assert.throws(() => config([], 'strict', {ready: [/a|b/, []]}), /server.ready unsupported RegExp/)
+})
+
 test('rejects ambiguous envelopes and invalid negated fields at startup', () => {
   const config = rules => loadConfig({server: {}, firewall: {'/r': {registry: 'http://localhost', rules}}})
   for (const rule of [

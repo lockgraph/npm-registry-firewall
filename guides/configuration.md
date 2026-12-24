@@ -171,6 +171,7 @@ Use `{registry: 'https://registry.npmjs.org', extends: './rules.json'}` as the p
 | [`agent`](#connection-pools) | Per-protocol pools | Outgoing connections or a custom agent. |
 | [`performance`](#performance) | Per-app limits | Memory, concurrency and queues. |
 | [`log.level`](operations.md#log-context) | `info` | Minimum log level. |
+| [`regexp`](policies.md#regular-expressions) | `strict` | Reject unsupported patterns before startup. Use `warn` to keep them during migration. |
 | `packumentEncoding` | `gzip` | Request compressed metadata or `identity` from the registry. Client compression is independent. |
 | `zlib` | `node:zlib` | Compression module reference. |
 | [`cache`](operations.md#cache-and-warmup) | Off | Shared or separate metadata and audit stores. |

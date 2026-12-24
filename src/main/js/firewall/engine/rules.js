@@ -23,6 +23,53 @@ export const plainPattern = p => {
   return true
 }
 
+export const regexpMode = (mode = 'strict') => {
+  assert.ok(mode === 'strict' || mode === 'warn', 'cfg: regexp must be "strict" or "warn"')
+  return mode
+}
+
+const maxPatternLength = 256
+
+// A single repeated atom can backtrack from one start position. Without an
+// anchor, an unbounded repeat must be last so no suffix can force a retry.
+const simplePattern = pattern => {
+  for (const flag of pattern.flags) if (!'dgisuy'.includes(flag)) return false
+  const {source} = pattern
+  if (source.length > maxPatternLength) return false
+  let inClass = false, repeated = false
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    if (c === '\\') {
+      if (!'\\^$.*+?()[]{}|/-dDsSwWbB'.includes(source[++i])) return false
+    } else if (inClass) {
+      if (c === ']') inClass = false
+    } else if (c === '[') inClass = true
+    else if ('(){}|'.includes(c)) return false
+    else if ('*+?'.includes(c)) {
+      if (repeated || c !== '?' && source[0] !== '^' && i !== source.length - 1) return false
+      repeated = true
+    }
+  }
+  return !inClass
+}
+
+export const checkPattern = (pattern, mode, field) => {
+  if (!(pattern instanceof RegExp)) return
+  const plain = plainPattern(pattern)
+  if (plain && simplePattern(pattern)) return
+  const label = !plain ? '<custom>' : pattern.source.length > maxPatternLength
+    ? `(source exceeds ${maxPatternLength} characters)` : pattern.toString()
+  const message = `cfg: ${field} unsupported RegExp ${label}. Use a string (guides/policies.md#regular-expressions)`
+  if (mode !== 'warn') throw new TypeError(message)
+  console.warn(message)
+}
+
+export const checkPatterns = (options, mode) => {
+  for (const key of ['name', 'org']) {
+    for (const pattern of asArray(options[key])) checkPattern(pattern, mode, 'firewall.rules.' + key)
+  }
+}
+
 const validField = (key, value) => {
   if (key === 'version') return typeof value === 'string' && value.trim()
   const items = asArray(value)

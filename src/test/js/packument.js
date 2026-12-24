@@ -122,7 +122,7 @@ test('prunes disjoint ranges without changing ordered decisions or cached name m
     {warn: {version: '>=3.0.0'}},
     {allow: {'!version': '2.1.0'}}
   ]
-  const pipeline = await getPipeline(rules, undefined, undefined, cacheScope.semver.configured)
+  const pipeline = await getPipeline(rules, {ranges: cacheScope.semver.configured})
   const check = async ctx => {
     const result = await getDirectives(ctx, {packument, boundContext: {name, pipeline}})
     return keys.map(k => result[k]?.policy)
@@ -145,7 +145,7 @@ test('a remaining static rule agrees with full evaluation on every release', asy
   const ctx = {cacheScope, config: {log: {level: 'error'}}}
   const check = async deny => {
     const rules = [{warn: {version: '>9'}}, {allow: {version: '0.x'}}, {warn: {version: '5'}}, {deny}]
-    const pipeline = await getPipeline(rules, undefined, undefined, cacheScope.semver.configured)
+    const pipeline = await getPipeline(rules, {ranges: cacheScope.semver.configured})
     const boundContext = {name, org, pipeline, packumentPrefix: 'pkg:'}
     cacheScope.cache.add('pkg:' + name, {headers: {}, buffer: Buffer.from(JSON.stringify(packument))})
     const {decisions} = await getPackument(ctx, {boundContext, check: true})
@@ -429,8 +429,8 @@ test('shares scope checks per package and keeps negation, OR and scope changes l
 test('reuses only plain regexes within one package and preserves predicate order', async () => {
   const name = '@team/pkg'
   const versions = Object.fromEntries(['1.0.0', '2.0.0'].map(version => [version, {name, version}]))
-  const check = async rules => {
-    const pipeline = await getPipeline(rules)
+  const check = async (rules, regexp) => {
+    const pipeline = await getPipeline(rules, {regexp})
     const result = await getDirectives({}, {packument: {name, versions}, boundContext: {name, org: '@team', pipeline}})
     return Object.values(result).map(rule => rule && rule.policy)
   }
@@ -444,9 +444,10 @@ test('reuses only plain regexes within one package and preserves predicate order
   let calls = 0
   const custom = /pkg/
   custom.exec = () => ++calls === 1 ? [] : null
-  assert.deepEqual(await check([{deny: {name: custom}}, {warn: {name: /pkg$/g}}]), ['deny', 'warn'])
+  await assert.rejects(check([{deny: {name: custom}}]), /unsupported RegExp/)
+  assert.deepEqual(await check([{deny: {name: custom}}, {warn: {name: /pkg$/g}}], 'warn'), ['deny', 'warn'])
   assert.equal(calls, 2)
-  assert.deepEqual(await check([{allow: {name: /^@team/}}, {deny: {name: custom}}]), ['allow', 'allow'])
+  assert.deepEqual(await check([{allow: {name: /^@team/}}, {deny: {name: custom}}], 'warn'), ['allow', 'allow'])
   assert.equal(calls, 2)
   versions['2.0.0'].name = 'other'
   assert.deepEqual(await check([{deny: {name: /^@team/}}]), ['deny', false])

@@ -1,7 +1,7 @@
 import {isAbsolute} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {asArray, require} from '../../util.js'
-import {expandRule, normalizeFilters, pluginList} from './rules.js'
+import {checkPatterns, expandRule, normalizeFilters, pluginList} from './rules.js'
 import {policyRange} from '../../semver.js'
 import std from '../plugins/std.js'
 import audit, {auditAliases, prepareAuditOptions} from '../plugins/audit.js'
@@ -42,7 +42,7 @@ const prepareRanges = (ranges, options) => {
   }
 }
 
-export const getPipeline = async (rules, plugins, dir = process.cwd(), ranges) =>
+export const getPipeline = async (rules, {plugins, dir = process.cwd(), ranges, regexp} = {}) =>
   Promise.all(normalizePipeline(rules).map(async ([name, options, rule]) => {
     let plugin = name
     if (typeof name === 'string') {
@@ -53,7 +53,11 @@ export const getPipeline = async (rules, plugins, dir = process.cwd(), ranges) =
     if (typeof plugin !== 'function') throw new TypeError(`Plugin ${name} must export a function`)
     if (auditAliases.has(plugin)) plugin = audit
     if (plugin === audit) options = prepareAuditOptions(options)
-    if (plugin === std && (options !== rule || !rule._raw)) options = normalizeFilters(options)
-    if (ranges && plugin === std && !options.filter) prepareRanges(ranges, options)
+    if (plugin === std) {
+      if (options !== rule || !rule._raw) options = normalizeFilters(options)
+      // Recheck mutable rules at startup. Avoid repeating a load-time warning.
+      if (regexp !== 'warn' || !rule._raw || rule.plugin) checkPatterns(options, regexp)
+      if (ranges && !options.filter) prepareRanges(ranges, options)
+    }
     return [plugin, options, rule]
   }))

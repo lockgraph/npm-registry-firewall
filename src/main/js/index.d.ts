@@ -140,6 +140,7 @@ type TFirewallConfig = Record<string, TFirewallConfigEntry>
 type TConfig = {
   server: TServerConfig
   firewall: TFirewallConfig
+  regexp?: 'strict' | 'warn'
   packumentEncoding?: 'gzip' | 'identity'
   zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
   extend?: string
@@ -232,6 +233,7 @@ export function getMetricsDigest(): Record<string, any>
 export function assertPolicy(opts: {
   name: string
   version: string
+  regexp?: TConfig['regexp']
   rules: TInputRule | TInputRule[]
   registry: string
   plugins?: Record<string, TPlugin>

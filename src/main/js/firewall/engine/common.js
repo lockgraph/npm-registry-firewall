@@ -7,7 +7,7 @@ import {fitsName, maxPackageLength} from '../package.js'
 import {maxVersionLength, isVersion, parsedVersion, matchSets, rangeOverlap, versionScan} from '../../semver.js'
 import {auditPlugin, checkAudit, loadChecks, auditPolicy, InvalidAdvisoryRange} from '../plugins/audit.js'
 import {getPipeline} from './plugins.js'
-import {negated} from './rules.js'
+import {negated, regexpMode} from './rules.js'
 import {BAD_REQUEST, BAD_GATEWAY, REQUEST_TIMEOUT, INTERNAL_SERVER_ERROR, httpError, upstreamError} from '../../http/error.js'
 
 export {getPipeline, normalizePipeline} from './plugins.js'
@@ -33,7 +33,8 @@ export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.ru
   const org = name.charAt(0) === '@' ? name.slice(0, (name.indexOf('/') + 1 || name.indexOf('%') + 1) - 1) : null
   if (shared) return {...shared, name, version, org}
   const {rules, plugins, registry, token, entrypoint: _entrypoint, req = {headers: {}, base: ''}} = opts
-  if (!pipeline) return getPipeline(rules, plugins).then(steps => getBoundContext(ctx, opts, steps))
+  if (!pipeline) return getPipeline(rules, {plugins, regexp: regexpMode(opts.regexp)})
+    .then(steps => getBoundContext(ctx, opts, steps))
   const {logExtra} = ctx
   const authorization = getAuth(token, ctx.forwarded ? ctx.forwarded.authorization : clientAuth(req.headers))
   const packumentPrefix = prefixFor(ctx, 'packument', registry, authorization, !!token)

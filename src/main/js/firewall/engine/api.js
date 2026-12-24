@@ -13,8 +13,8 @@ export {
 
 export const assertPolicy = (opts, policy) => checkPolicy({}, opts, policy)
 
-export const checkPolicy = async (ctx, {org, name, version, rules, plugins, registry, token}, _policy) => {
-  let boundContext = getBoundContext(ctx, {org, name, version, rules, plugins, registry, token})
+export const checkPolicy = async (ctx, {org, name, version, rules, plugins, registry, token, regexp}, _policy) => {
+  let boundContext = getBoundContext(ctx, {org, name, version, rules, plugins, registry, token, regexp})
   if (boundContext.then) boundContext = await boundContext
   let result = getPackument(ctx, {boundContext, depsLimit: 0, check: true})
   if (result.then) result = await result

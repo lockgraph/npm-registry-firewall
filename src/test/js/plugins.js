@@ -33,7 +33,7 @@ const get = async (app, path) => JSON.parse((await request({
 test('loads the documented example and only checks configured hooks', async () => {
   const file = fileURLToPath(new URL('../../../examples/plugins.json', import.meta.url))
   const [rule] = loadConfig(file).firewall[0].rules
-  const pipeline = await getPipeline([rule], undefined, dirname(file))
+  const pipeline = await getPipeline([rule], {dir: dirname(file)})
   const check = scripts => getDirective({entry: {scripts}, boundContext: {pipeline}})
   assert.equal((await check({preinstall: 'example'})).policy, 'deny')
   assert.equal(await check({install: 'example'}), false)
@@ -148,6 +148,37 @@ test('uses the same filters for explicit std options and rule shortcuts', async 
   for (const rules of [options, {plugin: ['npm-registry-firewall/std', options]}]) {
     assert.equal(await assertPolicy({name: 'd', version: '0.1.0', registry, rules}), 'deny')
   }
+})
+
+test('enforces regexp mode for standard plugins, startup and assertPolicy', async ({registry}) => {
+  const options = {name: /^(d|plain)$/, policy: 'deny'}
+  const plugin = {plugin: ['npm-registry-firewall/std', options]}
+  const query = {name: 'd', version: '0.1.0', registry}
+  const error = /firewall.rules.name unsupported RegExp/
+  for (const rules of [options, plugin, {...options, _raw: {}}]) {
+    await assert.rejects(assertPolicy({...query, rules}), error)
+  }
+  await assert.rejects(assertPolicy({...query, rules: [], regexp: 'off'}), /cfg: regexp/)
+  const strict = createApp(config(registry, [plugin]))
+  await assert.rejects(strict.start(), error)
+  assert.equal(strict.server.listening, false)
+  const edited = createApp(config(registry, [{deny: {name: 'd'}}]))
+  edited.config.firewall[0].rules[0].name[0] = options.name
+  await assert.rejects(edited.start(), error)
+
+  const warn = console.warn, messages = []
+  console.warn = message => messages.push(message)
+  try {
+    const app = createApp({...config(registry, [options]), regexp: 'warn'})
+    try {
+      await app.start()
+      assert.deepEqual(await get(app, '_check/d/0.1.0'), {'d@0.1.0': 'deny'})
+      assert.equal(messages.length, 1)
+      assert.match(messages[0], error)
+    } finally { await app.stop() }
+    assert.equal(await assertPolicy({...query, rules: plugin, regexp: 'warn'}), 'deny')
+    assert.equal(messages.length, 2)
+  } finally { console.warn = warn }
 })
 
 test('keeps plugin options private and accepts non-serializable options', async ({registry}) => {

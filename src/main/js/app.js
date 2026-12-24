@@ -110,8 +110,9 @@ export const createApp = (cfg, {
       try {
         server.prepare?.()
         const {rangeCacheSize, configured} = current.cacheScope.semver
+        const options = {plugins, dir, ranges: rangeCacheSize && configured, regexp: config.regexp}
         await Promise.all(config.firewall.map(async ({rules}) => {
-          current.pipelines.set(rules, await getPipeline(rules, plugins, dir, rangeCacheSize && configured))
+          current.pipelines.set(rules, await getPipeline(rules, options))
         }))
         if (current.router && current.startup) await current.startup.start({...app})
         // stop() can run while a module is being imported.
