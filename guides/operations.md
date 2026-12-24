@@ -244,7 +244,7 @@ last good snapshot. Until one succeeds, the endpoint returns HTTP 503.
 | `cache` | Source `hits` and `misses`, response or decision reuse (`viewHits`) and shared work keys outside startup and refresh (`inFlight`). `joins` counts reuse of pending work at each stage. One request can join several stages. |
 | `packumentBudget` | Decoded bytes in use (`used`), `limit`, `peak` and cumulative `rejected` reservations. `null` when disabled. |
 | `pools.http`, `pools.https`, `pools.registries.<name>` | Active, idle and queued counts with [limits](configuration.md#connection-pools). Named pools appear under their configured names without URLs. Unknown or unbounded limits are `null`. A supplied agent appears under `pools.external`. |
-| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate.smallQueued` counts small jobs within the backlog. `inflate` is `null` when disabled. |
+| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate.smallActive` and `inflate.smallQueued` count small jobs within the totals. `inflate` is `null` when disabled. |
 | `metrics` | Flat metrics with app-local timings and process-wide CPU and memory. |
 
 Timing series appear after the first sample. Suffixes `p50`, `p75`, `p95` and `p99` cover the

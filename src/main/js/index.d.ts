@@ -158,6 +158,7 @@ type TConfig = {
     inflateRatio?: number
     inflateConcurrency?: number
     inflateSmallBytes?: number
+    inflateSmallSlots?: number
     inflateQueueSize?: number
     inflateQueueBytes?: number
     proxyBufferBytes?: number

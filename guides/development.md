@@ -55,12 +55,16 @@ a 4,096-package catalog. Shared packages have 256 releases (`--versions`), other
 and integrity hashes. The last of 32 rules denies version `1.0.0`.
 
 Each job requests filtered metadata for every fifth package and a tarball redirect for the rest.
-`sharedP95ms` and `tailP95ms` split request latency by the two package groups.
+`sharedP95ms` and `tailP95ms` split request latency by the two package groups, as do
+`sharedP99ms` and `tailP99ms`. Compare `initialP99ms` (the first request in each lane)
+with `remainingP99ms` to isolate the opening burst. Empty groups report `null`.
 `jobP95ms` and `jobMaxMs` measure completion of these proxy requests. Archive downloads,
 unpacking and build scripts are outside the measurement.
 
 Use `--jobs=N` and `--dependencies=N` to set the wave size instead of `--requests`.
 `--concurrency=N` is the total across all jobs and must divide evenly among them.
+Use `--interleave` to alternate launches from the first and second halves of the job list
+while keeping each job's requests unchanged.
 Compare `--cache-mb=N` (64 MiB by default) with `--cold` on the same workload.
 
 ### Scenarios

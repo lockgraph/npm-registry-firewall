@@ -248,6 +248,7 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 | `inflateRatio` | 64 | Multiplier on compressed bytes when estimating the gunzip buffer size. |
 | `inflateConcurrency` | 0 | Simultaneous metadata decompressions. Zero delegates scheduling to the codec. |
 | `inflateSmallBytes` | 0 | Compressed size threshold for small jobs. Zero keeps FIFO order. |
+| `inflateSmallSlots` | 0 | Target number of active small jobs when `inflateSmallBytes` is set. Zero alternates small and FIFO starts. |
 | `inflateQueueSize` | 128 | Waiting jobs. Zero disables waiting. |
 | `inflateQueueBytes` | 16777216 | Compressed bytes waiting. Zero disables waiting. |
 
@@ -270,9 +271,12 @@ Exceeding the budget returns HTTP 503, even with caching disabled. Allow extra m
 for codec buffers, parsed objects, caches and responses when sizing the process.
 
 With positive `inflateConcurrency`, client and background work share slots. One buffer
-uses one slot. With `inflateSmallBytes` set, the scheduler alternates between the oldest
-small job and the oldest job overall. Both queue limits apply. A full queue returns HTTP 503. Shutdown cancels
+uses one slot. Both queue limits apply. A full queue returns HTTP 503. Shutdown cancels
 waiting jobs and lets active calls finish.
+
+A positive `inflateSmallSlots` gives the oldest small job priority while the active
+count is below target. After `inflateConcurrency` consecutive small starts from the
+queue, the oldest job overall gets a turn. Either size can use all free slots.
 
 ### Bulk checks and advisories
 

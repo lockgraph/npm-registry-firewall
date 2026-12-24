@@ -57,6 +57,7 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   for (const gzipLevel of [-1, 0, 1, 9]) assert.equal(options({gzipLevel}).gzipLevel, gzipLevel)
   assert.equal(options().inflateConcurrency, 0)
   assert.equal(options().inflateSmallBytes, 0)
+  assert.equal(options().inflateSmallSlots, 0)
   assert.equal(options().packumentBudgetBytes, 0)
   assert.equal(options().inflateRatio, 64)
   assert.equal(options({inflateRatio: 16}).inflateRatio, 16)
@@ -64,7 +65,7 @@ test('merges per-app performance defaults and rejects unusable limits', () => {
   for (const invalid of [null, [], 1, new Date(), {unknown: 1}, {bulkConcurrency: 0}, {bulkMaxEntries: 0}, {prefetchConcurrency: -1},
     {auditConcurrency: 0}, {auditQueueSize: 0}, {auditBatchSize: 0}, {auditBatchDelay: -1}, {backgroundConcurrency: -1},
     {inflateConcurrency: -1}, {inflateQueueSize: 1.5}, {inflateQueueBytes: -1},
-    {inflateSmallBytes: -1}, {packumentBudgetBytes: Infinity},
+    {inflateSmallBytes: -1}, {inflateSmallSlots: 1.5}, {packumentBudgetBytes: Infinity},
     {packumentMaxBytes: -1}, {packumentMaxDecodedBytes: 1.5}, {proxyMaxBytes: 0}, {auditMaxBytes: Infinity},
     {gzipLevel: -2}, {gzipLevel: 10},
     {prefetchQueueSize: 0}, {warmupConcurrency: 1.5}, {inflateRatio: '2'}, {rangeCacheSize: -1},

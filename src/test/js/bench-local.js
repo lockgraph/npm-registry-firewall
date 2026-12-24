@@ -75,7 +75,9 @@ const length = number('versions', latest ? 512 : bulk ? 64 : many || jobs ? 256 
 assert(!jobs || ![rotating, filter, audit, policy, denied, bulk, many, prefetch, license, publisher,
   option('requests') !== undefined, process.argv.includes('--gzip')].some(Boolean), 'Use --ci separately from other scenarios')
 assert(jobs || option('jobs') === undefined, 'Use --jobs with --ci')
-const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName,
+const interleave = process.argv.includes('--interleave')
+assert(jobs || !interleave, 'Use --interleave with --ci')
+const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName, interleave,
   shared: number('shared-percent', 60, 0), tailVersions: number('tail-versions', 32, 2)})
 assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standard rules for --latest, --diverse and --dated')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
@@ -190,7 +192,7 @@ const scenarioFor = (path, status, mode, gzip, post) => ({
   transport, path, status: ci ? [200, 302] : status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags,
   dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
   slowMs, routeToken, identity, mirrors, ranges, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
-  dependencies: prefetch || ci ? dependencies : 0, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
+  dependencies: prefetch || ci ? dependencies : 0, interleave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
 })
 
 async function measure({root, registry}, path, count, check, {gzip = false, post} = {}) {

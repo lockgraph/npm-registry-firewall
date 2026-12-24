@@ -75,24 +75,33 @@ const inflateBudgeted = async (ctx, buffer, limit, reserve) => {
 }
 
 // Hold compressed input only. Readers of the same packument already share one job.
-export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes, inflateSmallBytes}) => {
+export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes, inflateSmallBytes, inflateSmallSlots}) => {
   if (!inflateConcurrency) return
   const waiting = new Set()
   const small = inflateSmallBytes ? new Set() : null
-  let preferSmall = true
+  let smallActive = 0, consecutive = 0
   let bytes = 0, stopped = false
-  // Give small jobs every other turn. FIFO turns prevent starvation.
+  // Always give FIFO a turn after at most one pool's worth of small jobs.
+  const next = () => {
+    if (!small.size) return waiting
+    const prefer = inflateSmallSlots ? smallActive < inflateSmallSlots && consecutive < slots.limit : !consecutive
+    return prefer ? small : waiting
+  }
   const slots = createSlots(inflateConcurrency, waiting, job => {
     bytes -= job.bytes
-    if (small) preferSmall = !small.delete(job)
+    if (small?.delete(job)) {
+      smallActive++
+      consecutive++
+    } else consecutive = 0
     job.resolve()
-  }, small && (() => preferSmall && small.size ? small : waiting))
+  }, small && next)
   return {
     slots,
-    stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, smallQueued: small?.size || 0,
+    stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, smallActive, smallQueued: small?.size || 0,
       concurrency: slots.limit, capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
     async run(ctx, buffer, reserve) {
       if (stopped) throw httpError(SERVICE_UNAVAILABLE)
+      const isSmall = small && buffer.length <= inflateSmallBytes
       let start
       if (!slots.take()) {
         if (waiting.size >= inflateQueueSize || bytes + buffer.length > inflateQueueBytes) {
@@ -101,16 +110,17 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
         const job = makeDeferred()
         job.bytes = buffer.length
         waiting.add(job)
-        if (small && job.bytes <= inflateSmallBytes) small.add(job)
+        if (isSmall) small.add(job)
         bytes += job.bytes
         if (ctx.telemetry) start = performance.now()
         await job.promise
-      }
+      } else if (isSmall) smallActive++
       try {
         if (start !== undefined) pushMetric('inflate-wait', performance.now() - start, ctx)
         if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
         return await inflatePackument(ctx, buffer, reserve)
       } finally {
+        if (isSmall) smallActive--
         slots.release()
       }
     },

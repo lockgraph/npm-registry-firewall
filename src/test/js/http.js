@@ -135,8 +135,10 @@ test('tunes live queues atomically, draining excess work before granting new slo
       assert.equal(app.config.performance, original)
     }
     for (const name of ['d', 'eventsource', 'plain', 'root1']) jobs.push(get('/r/' + name))
-    for (let i = 0; i < 100 && (await snapshot()).queues.audit.queued !== 2; i++) await sleep(5)
+    // The local queue can fill before both requests reach the registry.
+    for (let i = 0; i < 100 && (started < 2 || (await snapshot()).queues.audit.queued !== 2); i++) await sleep(5)
     assert.equal(started, 2)
+    assert.equal((await snapshot()).queues.audit.queued, 2)
     const patch = {auditConcurrency: 1, inflateConcurrency: 3, backgroundConcurrency: 2}
     assert.deepEqual(app.tune(patch), {revision: 1, transitioning: true})
     assert.equal(app.tune(patch).revision, 1)
@@ -635,6 +637,44 @@ test('alternates small inflates with FIFO and counts queued time', async () => {
   assert.equal(queue.stats().smallQueued, 0)
   assert.equal(queue.stats().queuedBytes, 0)
   assert.equal(ctx.telemetry.samples.get('inflate-wait').data.length, 4)
+  queue.stop()
+})
+
+test('counts small slot reservations before waking waiters and lets FIFO use spare capacity', async () => {
+  const small = gzipSync('pkg'), large = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 3, inflateSmallBytes: small.length,
+    inflateSmallSlots: 2, inflateQueueSize: 5, inflateQueueBytes: 5 * large.length})
+  const jobs = [large, large, large, large, large, small, small, small].map(data => queue.run({}, data))
+  // Reserve two slots synchronously, before any codec can finish.
+  queue.slots.limit = 5
+  queue.slots.drain()
+  assert.equal(queue.stats().smallQueued, 1)
+  queue.slots.limit = 6
+  queue.slots.drain()
+  assert.equal(queue.stats().smallQueued, 1)
+  assert.equal(queue.stats().queued, 2)
+  await Promise.all(jobs)
+  assert.equal(queue.stats().active, 0)
+  assert.equal(queue.stats().smallActive, 0)
+  const batch = [small, small, small, small].map(data => queue.run({}, data))
+  assert.equal(queue.stats().smallActive, 4)
+  await Promise.all(batch)
+  queue.stop()
+})
+
+test('bounds small-job overtaking and releases failed reservations after a live shrink', async () => {
+  const small = gzipSync('pkg'), large = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 2, inflateSmallBytes: small.length,
+    inflateSmallSlots: 2, inflateQueueSize: 3, inflateQueueBytes: 3 * large.length})
+  const first = queue.run({}, large)
+  queue.slots.limit = 1
+  const order = []
+  const waiting = queue.run({}, large).then(() => order.push('large'))
+  const failed = assert.rejects(queue.run({}, small.subarray(0, -2))).then(() => order.push('failed'))
+  const last = queue.run({}, small).then(() => order.push('small'))
+  await Promise.all([first, waiting, failed, last])
+  assert.deepEqual(order, ['failed', 'large', 'small'])
+  assert.equal(queue.stats().smallActive, 0)
   queue.stop()
 })
 
