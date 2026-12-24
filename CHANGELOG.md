@@ -1,3 +1,20 @@
+## [2.17.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.2...v2.17.0) (2026-12-24)
+
+### Fixes & improvements
+* perf: balance metadata decompression by active slot occupancy ([a55a99e](https://github.com/lockgraph/npm-registry-firewall/commit/a55a99ed18e8956af810d6188db4cc06f7d2945a))
+* perf: share in-flight metadata reads and bound concurrent decompression ([616749d](https://github.com/lockgraph/npm-registry-firewall/commit/616749d8b2db398687fda7525cdce6bc344025f1))
+* fix(http): enforce URL limits before standalone server routing ([ba5ea9e](https://github.com/lockgraph/npm-registry-firewall/commit/ba5ea9e3ea679773533219a1b5bf7bf09eddc425))
+* perf(packument): deduplicate uncached metadata parsing across version checks ([925cdb9](https://github.com/lockgraph/npm-registry-firewall/commit/925cdb9c6ab03511ebecbab465bc8d11d5c6bd13))
+* perf(packument): restore distribution tags without sorting releases ([27067c6](https://github.com/lockgraph/npm-registry-firewall/commit/27067c64a37f28a3124d6cf53bd3dada0b36bba3))
+* perf(semver): prevent cache thrashing during large release scans ([c82c217](https://github.com/lockgraph/npm-registry-firewall/commit/c82c2177333362c51a0d039ad76c0b5002c593cf))
+* perf(cache): reuse validated release indexes for audit checks ([1978975](https://github.com/lockgraph/npm-registry-firewall/commit/19789758168f63f683d2c018a17b77f18280454e))
+* perf(audit): limit advisory matching to requested releases ([fe1fd04](https://github.com/lockgraph/npm-registry-firewall/commit/fe1fd04aecc8d53ba98a3e14049850ca0c6ffd77))
+* perf(cache): reuse static denials for hidden package metadata ([146f102](https://github.com/lockgraph/npm-registry-firewall/commit/146f102e34a850064f03b8d96249d24ba7be480f))
+* perf: skip packument rendering during dependency prefetch ([bf5c92f](https://github.com/lockgraph/npm-registry-firewall/commit/bf5c92f6298e76b6eb56205a04f0be73d4b8b68a))
+
+### Features
+* feat: enforce strict regexp validation by default ([a1fdb86](https://github.com/lockgraph/npm-registry-firewall/commit/a1fdb86e484795a6de9c2bb933df921fe36d8f8c))
+
 ## [2.16.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.1...v2.16.2) (2026-12-17)
 
 ### Fixes & improvements
