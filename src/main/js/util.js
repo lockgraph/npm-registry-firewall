@@ -161,10 +161,10 @@ export const getByteLength = value => {
   return bytes
 }
 
-export const time = (ctx, fn, label, buffer) => {
-  if (!debugEnabled(ctx)) return fn(ctx, buffer)
+export const time = (ctx, fn, label, buffer, reserve) => {
+  if (!debugEnabled(ctx)) return fn(ctx, buffer, reserve)
   const b = Date.now()
-  return fn(ctx, buffer).finally(() => log(ctx, 'debug', `${label} took ${Date.now() - b}ms`))
+  return fn(ctx, buffer, reserve).finally(() => log(ctx, 'debug', `${label} took ${Date.now() - b}ms`))
 }
 
 export const setFnName = (fn, name) => Object.defineProperty(fn, 'name', { value: name })

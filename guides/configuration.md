@@ -240,18 +240,19 @@ Measure [p99, CPU and peak RSS](development.md#local-http-benchmark) together.
 | `rangeCacheSize` | 64 | Additional ranges for ad hoc checks and rule edits. Evicts oldest first. Zero also disables precompilation of configured ranges. |
 | `packumentMaxBytes` | 67108864 | Maximum metadata bytes on the wire (64 MiB). Zero disables this limit. |
 | `packumentMaxDecodedBytes` | 134217728 | Maximum decoded metadata bytes (128 MiB). Zero disables this limit. |
+| `packumentBudgetBytes` | 0 | App-wide limit on decoded metadata bytes in use. Zero disables the budget. |
 | `proxyMaxBytes` | 536870912 | Maximum body bytes per proxied archive or pass-through response (512 MiB). Redirected downloads bypass the firewall. |
 | `proxyBufferBytes` | 16384 | Buffer known-length pass-through bodies up to this size. Zero streams all nonempty bodies. |
 | `gzipLevel` | -1 | Native gzip level for responses and outgoing requests. −1 uses the codec default, 0 stores blocks, 1–9 increase effort. |
 | `inflateMaxChunkBytes` | 262144 | Maximum estimated native gunzip output chunk in bytes. Zero uses the codec default. |
 | `inflateRatio` | 64 | Multiplier on compressed bytes when estimating the gunzip buffer size. |
 | `inflateConcurrency` | 0 | Simultaneous metadata decompressions. Zero delegates scheduling to the codec. |
+| `inflateSmallBytes` | 0 | Compressed size threshold for small jobs. Zero keeps FIFO order. |
 | `inflateQueueSize` | 128 | Waiting jobs. Zero disables waiting. |
 | `inflateQueueBytes` | 16777216 | Compressed bytes waiting. Zero disables waiting. |
 
-Plain JSON must fit both metadata limits. The firewall checks decoded metadata before
-caching and rechecks cached entries. Size limits apply per response, so budget for
-concurrent reads when setting [pool limits](#connection-pools).
+Plain JSON must fit both the wire and decoded limits per response. The firewall
+checks decoded metadata before caching and rechecks cached entries.
 
 The firewall checks declared lengths before reading and counts bytes as they arrive,
 including chunked responses. It rejects invalid, incomplete or oversized replies with
@@ -263,8 +264,14 @@ The chunk estimate is capped by `inflateMaxChunkBytes`, the decoded limit and
 the final gzip member's reported size plus one byte to avoid a second allocation.
 Small estimates use the codec default. A custom codec allocates its output before the size check.
 
+The budget counts native gzip output as chunks arrive and plain or custom-decoded JSON
+before parsing. Readers sharing a parse count once until the last evaluation finishes.
+Exceeding the budget returns HTTP 503, even with caching disabled. Allow extra memory
+for codec buffers, parsed objects, caches and responses when sizing the process.
+
 With positive `inflateConcurrency`, client and background work share slots. One buffer
-uses one slot. Both queue limits apply. A full queue returns HTTP 503. Shutdown cancels
+uses one slot. With `inflateSmallBytes` set, the scheduler alternates between the oldest
+small job and the oldest job overall. Both queue limits apply. A full queue returns HTTP 503. Shutdown cancels
 waiting jobs and lets active calls finish.
 
 ### Bulk checks and advisories

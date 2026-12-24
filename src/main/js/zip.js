@@ -1,10 +1,12 @@
 import { Buffer } from 'node:buffer'
+import {performance} from 'node:perf_hooks'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import {invoke} from './extension.js'
 import {createSlots, defaults} from './performance.js'
-import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE} from './http/error.js'
+import {httpError, BAD_GATEWAY, SERVICE_UNAVAILABLE, upstreamError} from './http/error.js'
 import {makeDeferred} from './util.js'
+import {pushMetric} from './metric.js'
 
 // Keep room for deflate lookahead even on tiny inputs.
 const minGzipWindow = 1024
@@ -50,23 +52,48 @@ const codec = method => {
 
 export const gzip = codec('gzip')
 export const gunzip = codec('gunzip')
-export const inflatePackument = (ctx, buffer) => gunzip(ctx, buffer, ctx.config?.performance?.packumentMaxDecodedBytes ?? defaults.packumentMaxDecodedBytes)
+export const inflatePackument = (ctx, buffer, reserve) => {
+  const limit = ctx.config?.performance?.packumentMaxDecodedBytes ?? defaults.packumentMaxDecodedBytes
+  const provider = ctx.config?.zlib
+  if (!reserve || provider && provider !== 'node:zlib') return gunzip(ctx, buffer, limit)
+  return inflateBudgeted(ctx, buffer, limit, reserve)
+}
+
+// Gzip trailers are hints, never reservations. Count output across all members.
+const inflateBudgeted = async (ctx, buffer, limit, reserve) => {
+  const stream = zlib.createGunzip(inflateOptions(buffer, ctx.config?.performance, limit))
+  const chunks = []
+  let size = 0
+  stream.end(buffer)
+  for await (const chunk of stream) {
+    size += chunk.length
+    if (limit && size > limit) throw upstreamError(ctx, 'oversized')
+    reserve(chunk.length)
+    chunks.push(chunk)
+  }
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size)
+}
 
 // Hold compressed input only. Readers of the same packument already share one job.
-export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes}) => {
+export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQueueBytes, inflateSmallBytes}) => {
   if (!inflateConcurrency) return
   const waiting = new Set()
+  const small = inflateSmallBytes ? new Set() : null
+  let preferSmall = true
   let bytes = 0, stopped = false
+  // Give small jobs every other turn. FIFO turns prevent starvation.
   const slots = createSlots(inflateConcurrency, waiting, job => {
     bytes -= job.bytes
+    if (small) preferSmall = !small.delete(job)
     job.resolve()
-  })
+  }, small && (() => preferSmall && small.size ? small : waiting))
   return {
     slots,
-    stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, concurrency: slots.limit,
-      capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
-    async run(ctx, buffer) {
+    stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, smallQueued: small?.size || 0,
+      concurrency: slots.limit, capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
+    async run(ctx, buffer, reserve) {
       if (stopped) throw httpError(SERVICE_UNAVAILABLE)
+      let start
       if (!slots.take()) {
         if (waiting.size >= inflateQueueSize || bytes + buffer.length > inflateQueueBytes) {
           throw httpError(SERVICE_UNAVAILABLE)
@@ -74,12 +101,15 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
         const job = makeDeferred()
         job.bytes = buffer.length
         waiting.add(job)
+        if (small && job.bytes <= inflateSmallBytes) small.add(job)
         bytes += job.bytes
+        if (ctx.telemetry) start = performance.now()
         await job.promise
       }
       try {
+        if (start !== undefined) pushMetric('inflate-wait', performance.now() - start, ctx)
         if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
-        return await inflatePackument(ctx, buffer)
+        return await inflatePackument(ctx, buffer, reserve)
       } finally {
         slots.release()
       }
@@ -88,6 +118,7 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
       stopped = true
       for (const job of waiting) job.reject(httpError(SERVICE_UNAVAILABLE))
       waiting.clear()
+      if (small) small.clear()
       bytes = 0
     }
   }

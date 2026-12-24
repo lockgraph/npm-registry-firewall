@@ -27,7 +27,7 @@ test('isolates snapshot timings and counters across apps and restarts', async ({
     await sleep(30)
     const {responses, cache, metrics} = await snapshot(a)
     assert.equal(responses, 3)
-    assert.deepEqual(cache, {hits: 1, misses: 1, viewHits: 1, inFlight: 0})
+    assert.deepEqual(cache, {hits: 1, misses: 1, viewHits: 1, joins: 0, inFlight: 0})
     assert.ok(metrics['response-time-p95'] >= 0)
     assert.ok(metrics['http-time-p99'] >= 0)
     assert.equal((await snapshot(b)).metrics['response-time-p95'], undefined)

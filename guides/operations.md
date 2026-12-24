@@ -237,12 +237,14 @@ last good snapshot. Until one succeeds, the endpoint returns HTTP 503.
 | Snapshot field | Meaning |
 | --- | --- |
 | `ready`, `tuning` | Sampled readiness, [limits revision and transition state](configuration.md#live-concurrency-limits). Short transitions can fall between samples. |
+| `timerDelayMs` | How late the latest snapshot timer fired relative to its interval. |
 | `responses`, `errors` | Responses and HTTP 5xx responses since startup. Divide deltas by elapsed seconds for rates. |
 | `timeouts` | Client requests that reached the total deadline, including interrupted streams. |
 | `upstream` | Registry failures by cause. `oversized` counts size violations, `idle` counts socket stalls and `invalid` includes malformed or interrupted responses. |
-| `cache` | Source `hits` and `misses`, response or decision reuse (`viewHits`) and shared work keys outside startup and refresh (`inFlight`). |
+| `cache` | Source `hits` and `misses`, response or decision reuse (`viewHits`) and shared work keys outside startup and refresh (`inFlight`). `joins` counts reuse of pending work at each stage. One request can join several stages. |
+| `packumentBudget` | Decoded bytes in use (`used`), `limit`, `peak` and cumulative `rejected` reservations. `null` when disabled. |
 | `pools.http`, `pools.https`, `pools.registries.<name>` | Active, idle and queued counts with [limits](configuration.md#connection-pools). Named pools appear under their configured names without URLs. Unknown or unbounded limits are `null`. A supplied agent appears under `pools.external`. |
-| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate` is `null` when disabled. |
+| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate.smallQueued` counts small jobs within the backlog. `inflate` is `null` when disabled. |
 | `metrics` | Flat metrics with app-local timings and process-wide CPU and memory. |
 
 Timing series appear after the first sample. Suffixes `p50`, `p75`, `p95` and `p99` cover the
@@ -252,6 +254,7 @@ last 1024 observations. Use `getPercentiles('response-time', [0.5, 0.95, 0.99])`
 | Metric | Unit |
 | --- | --- |
 | `http-time-p95`, `response-time-p95` | Milliseconds to upstream headers and to finish timed client requests, respectively. |
+| `inflate-wait-p95` | Milliseconds waiting for a decompression slot, sampled only for queued jobs that start. |
 | `cache-size`, `cache-byte-length` | Stored entries and estimated bytes. |
 | `cache-memory-size`, `cache-memory-byte-length` | File entries retained in memory and their encoded bytes. |
 | `memory-usage-rss`, `memory-usage-heap-used` | Process bytes. |
@@ -283,4 +286,4 @@ as the second argument to `createApp`.
 | Tarball links point to the wrong host | Check the [public URL](configuration.md#tls-and-public-urls) and profile override. |
 | Audit returns 502 | Inspect the [advisory response and range limits](policies.md#npm-audit-rules). |
 | Audit returns 503 | Check [batch capacity](configuration.md#bulk-checks-and-advisories) and [outbound queues](configuration.md#connection-pools). |
-| Compressed metadata returns 503 | Inspect [decompression slots and queue limits](configuration.md#metadata-and-compression). |
+| Metadata returns 503 | Check `packumentBudget.rejected` and [decompression queue limits](configuration.md#metadata-and-compression). |

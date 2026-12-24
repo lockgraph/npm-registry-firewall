@@ -6,12 +6,14 @@ export const defaults = Object.freeze({
   rangeCacheSize: 64,
   packumentMaxBytes: 64 * 1024 * 1024,
   packumentMaxDecodedBytes: 128 * 1024 * 1024,
+  packumentBudgetBytes: 0,
   auditMaxBytes: 8 * 1024 * 1024,
   proxyMaxBytes: 512 * 1024 * 1024,
   gzipLevel: constants.Z_DEFAULT_COMPRESSION,
   inflateMaxChunkBytes: 256 * 1024,
   inflateRatio: 64,
   inflateConcurrency: 0,
+  inflateSmallBytes: 0,
   inflateQueueSize: 128,
   inflateQueueBytes: 16 * 1024 * 1024,
   proxyBufferBytes: 16 * 1024,
@@ -29,7 +31,7 @@ export const defaults = Object.freeze({
 })
 
 const allowZero = ['versionCacheSize', 'rangeCacheSize', 'packumentMaxBytes', 'packumentMaxDecodedBytes',
-  'inflateMaxChunkBytes', 'proxyBufferBytes',
+  'inflateMaxChunkBytes', 'inflateSmallBytes', 'packumentBudgetBytes', 'proxyBufferBytes',
   'bulkMaxBytes', 'inflateConcurrency', 'inflateQueueSize', 'inflateQueueBytes', 'auditBatchDelay', 'backgroundConcurrency']
 
 export const performanceOptions = options => {
@@ -48,7 +50,7 @@ export const performanceOptions = options => {
 }
 
 // Shrinking never interrupts a job. Reserve a slot before waking a waiter.
-export const createSlots = (limit, waiting, start) => ({
+export const createSlots = (limit, waiting, start, next) => ({
   limit, active: 0,
   take() {
     if (this.limit && this.active >= this.limit) return false
@@ -62,7 +64,7 @@ export const createSlots = (limit, waiting, start) => ({
   },
   drain() {
     while (waiting.size && this.take()) {
-      const job = waiting.values().next().value
+      const job = (next ? next() : waiting).values().next().value
       waiting.delete(job)
       start(job)
     }

@@ -75,7 +75,8 @@ const length = number('versions', latest ? 512 : bulk ? 64 : many || jobs ? 256 
 assert(!jobs || ![rotating, filter, audit, policy, denied, bulk, many, prefetch, license, publisher,
   option('requests') !== undefined, process.argv.includes('--gzip')].some(Boolean), 'Use --ci separately from other scenarios')
 assert(jobs || option('jobs') === undefined, 'Use --jobs with --ci')
-const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName})
+const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName,
+  shared: number('shared-percent', 60, 0), tailVersions: number('tail-versions', 32, 2)})
 assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standard rules for --latest, --diverse and --dated')
 const transport = process.argv.includes('--uws') ? 'uws' : 'node'
 const batches = audit && cold ? {auditRequests: 0, maxBatchSize: 0} : undefined
@@ -126,11 +127,13 @@ function proxyConfig(registry, mode, dir) {
   const cache = {ttl: 1, dir: dir || undefined, limit: cacheMB * 1024 * 1024}
   if (mode === 'hybrid') cache.memoryLimit = 1024 * 1024
   const config = option('config')
+  const performance = config && JSON.parse(readFileSync(config, 'utf8')).performance
+  assert(!config || performance?.constructor === Object, '--config must contain a performance object')
   const route = {registry, rules: makeRules(), token: routeToken ? 'benchmark' : undefined}
   const pair = [registry, registry + '/mirror']
   return {
     packumentEncoding: identity ? 'identity' : 'gzip',
-    performance: config ? JSON.parse(readFileSync(config, 'utf8')).performance : undefined,
+    performance,
     server: {host, port: 0, transport}, log: {level: info ? 'info' : 'error'}, cache: cold ? false : cache, warmup: prefetch,
     firewall: mirrors ? {'/r': {...route, registry: pair}, '/s': {...route, registry: pair.slice().reverse()}} : {'/r': route}
   }
@@ -240,8 +243,10 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
         const t = performance.now()
         const size = await get(false, url)
         if (!ci && !rotateVersions && (!gzip || !cold)) assert.equal(size, body.length)
-        times[completed++] = performance.now() - t
+        const elapsed = performance.now() - t
+        times[completed++] = elapsed
         responseBytes += size
+        return elapsed
       }
       if (ci) return ci.load(Math.ceil(n / jobs), request)
       await Promise.all(Array.from({length: concurrency}, async () => {
@@ -264,7 +269,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       times.sort()
       const percentile = p => +times[Math.ceil(count * p) - 1].toFixed(2)
       console.log(JSON.stringify({...scenario, registryReads, registryBytes, responseBytes: responseBytes / count,
-        ...profile, count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
+        ...profile?.(), count, concurrency, rps, p95ms: percentile(.95), p99ms: percentile(.99),
         cpuUs: +(cpu / count).toFixed(1), v8BytesPerRequest, ...batches, ...usage}))
     }
   }

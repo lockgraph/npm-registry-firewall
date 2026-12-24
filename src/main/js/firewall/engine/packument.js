@@ -17,27 +17,31 @@ const record = value => value && typeof value === 'object' && !Array.isArray(val
 const validPackage = pkg => record(pkg?.versions) && record(pkg.time) && record(pkg['dist-tags'])
 
 // Check cached bytes too. Extensions get separate objects but can share decompression.
-const readPackument = async (ctx, {buffer, headers}, name) => {
+const readPackument = async (ctx, {buffer, headers}, name, loaded) => {
   const limits = ctx.config?.performance || defaults
   const encoding = headers['content-encoding']?.toLowerCase() ?? 'identity'
   if (limits.packumentMaxBytes && buffer.length > limits.packumentMaxBytes) throw upstreamError(ctx, 'oversized')
   if (encoding !== 'identity' && encoding !== 'gzip') throw upstreamError(ctx)
   try {
     const data = encoding === 'gzip' ? await shareInFlight(ctx, buffer, () =>
-      time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer)) : buffer
+      time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer, loaded.reserve)) : buffer
     if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
+    // Plain JSON, custom codecs and independent plugin copies pay before parsing.
+    if (loaded.charge && !loaded.charge.bytes) loaded.reserve(data.length)
     const source = JSON.parse(utf8.decode(data))
     if (!validPackage(source)) throw upstreamError(ctx)
-    return validateVersions(source, ctx.cacheScope?.semver)
+    const parsed = validateVersions(source, ctx.cacheScope?.semver)
+    if (loaded.charge) parsed.charge = loaded.charge
+    loaded.parsed = parsed
+    return parsed
   } catch (error) {
     if (error.statusCode === SERVICE_UNAVAILABLE || error.upstream) throw error
     throw upstreamError(ctx, error.code === 'ERR_BUFFER_TOO_LARGE' ? 'oversized' : 'invalid')
   }
 }
 
-export const loadPackument = async (ctx, {registry, authorization, packumentPrefix, name}, validate = false) => {
-  let parsed
-  const raw = await cached(ctx, packumentPrefix + name, async () => {
+const loadSource = async (ctx, {registry, authorization, packumentPrefix, name}, validate, loaded) => {
+  loaded.raw = await cached(ctx, packumentPrefix + name, async () => {
     const limits = ctx.config?.performance || defaults
     const sources = asArray(registry)
     const fetch = r => sendRequest(ctx, {
@@ -57,13 +61,42 @@ export const loadPackument = async (ctx, {registry, authorization, packumentPref
     const reply = sources.length === 1 ? await request(sources[0]) : await tryQueue(request, ...sources.map(r => [r]))
     // A rule may hide a malformed release. Never retain incomplete metadata.
     if (validate || !isNoCache(ctx)) {
-      parsed = await readPackument(ctx, reply, name)
-      if (parsed.source.name !== name) throw upstreamError(ctx)
+      await readPackument(ctx, reply, name, loaded)
+      if (loaded.parsed.source.name !== name) throw upstreamError(ctx)
     }
     return reply
-  }, undefined, () => parsed?.complete)
-  return {raw, parsed}
+  }, undefined, () => loaded.parsed?.complete)
+  return loaded
 }
+
+const release = (ctx, charge) => {
+  if (!--charge.readers) ctx.cacheScope.budget.used -= charge.bytes
+}
+
+// Hold the charge through cache writes, async rules and rendering, including failures.
+const withBudget = async (ctx, work) => {
+  const budget = ctx.cacheScope.budget
+  const charge = {bytes: 0, readers: 1}
+  const reserve = bytes => {
+    if (bytes > budget.limit - budget.used) {
+      budget.rejected++
+      throw httpError(SERVICE_UNAVAILABLE)
+    }
+    charge.bytes += bytes
+    budget.used += bytes
+    budget.peak = Math.max(budget.peak, budget.used)
+  }
+  const loaded = {charge, reserve}
+  try {
+    return await work(loaded)
+  } finally {
+    release(ctx, loaded.charge)
+  }
+}
+
+export const loadPackument = (ctx, bound, validate = false) => ctx.cacheScope?.budget
+  ? withBudget(ctx, loaded => loadSource(ctx, bound, validate, loaded))
+  : loadSource(ctx, bound, validate, {})
 
 // Rules can change in place. Keep one value snapshot per pipeline, never client credentials.
 const snapshots = new WeakMap()
@@ -165,13 +198,14 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
-  const load = async () => {
-    const loaded = await loadPackument(ctx, boundContext)
+  const read = async loaded => {
+    await loadSource(ctx, boundContext, false, loaded)
     if (!views || !targets) return evaluate(loaded, views)
     // Admission can fail at capacity. Only complete tables can be shared across versions.
     if (!views.canStorePolicy(key, loaded.raw, id)) return evaluate(loaded, false)
     return shareInFlight(ctx, id + key, () => evaluate(loaded, true))
   }
+  const load = () => ctx.cacheScope?.budget ? withBudget(ctx, read) : read({})
   return report(ctx, pending ? shareInFlight(ctx, pending, load) : load())
 }
 
@@ -226,22 +260,24 @@ const prepare = (ctx, boundContext, loaded, options) => {
   return evaluateSource(ctx, boundContext, loaded, options, views)
 }
 
-// A second version check may arrive after the response but before gzip finishes.
-const joinRead = (ctx, key, raw, pending) => {
-  if (isNoCache(ctx) && raw.headers['content-encoding']) {
-    shareInFlight(ctx, key, () => Promise.resolve(raw), pending)
-  }
-}
-
-const evaluateSource = async (ctx, boundContext, {raw, parsed: fresh}, options, views) => {
+const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
+  const {raw, parsed: fresh} = loaded
   const {depsLimit, slot, targets, plan, prefetch, transient} = options
   const {headers} = raw
   const {registry, entrypoint, name, packumentPrefix} = boundContext
   const extensions = !plan && boundContext.pipeline.some(isExtension)
-  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name)
+  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name, loaded)
   const pending = extensions ? read() : shareInFlight(ctx, raw, read)
-  if (targets) joinRead(ctx, packumentPrefix + name, raw, pending)
+  // Metadata and version checks share the source until decompression settles.
+  if (headers['content-encoding'] && isNoCache(ctx)) {
+    shareInFlight(ctx, packumentPrefix + name, () => Promise.resolve(raw), pending)
+  }
   const parsed = await pending
+  if (parsed.charge && loaded.charge !== parsed.charge) {
+    release(ctx, loaded.charge)
+    loaded.charge = parsed.charge
+    parsed.charge.readers++
+  }
   // A custom provider may return the same object for different package keys.
   if (parsed.source.name !== name) throw upstreamError(ctx)
   if (views && parsed.complete && parsed.uniform) views.versions(packumentPrefix + name, raw, parsed.keys)

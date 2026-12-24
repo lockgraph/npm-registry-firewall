@@ -620,6 +620,24 @@ test('bounds waiting inflates by count and compressed bytes, releasing slots aft
   }
 })
 
+test('alternates small inflates with FIFO and counts queued time', async () => {
+  const small = gzipSync('pkg'), large = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 1, inflateSmallBytes: small.length,
+    inflateQueueSize: 4, inflateQueueBytes: 4 * large.length})
+  const ctx = {telemetry: {samples: new Map()}}
+  const order = []
+  const jobs = [large, large, large, small, small].map((buffer, i) =>
+    queue.run(ctx, buffer).then(() => order.push(i)))
+  assert.equal(queue.stats().smallQueued, 2)
+  await assert.rejects(queue.run(ctx, small), {statusCode: 503})
+  await Promise.all(jobs)
+  assert.deepEqual(order, [0, 3, 1, 4, 2])
+  assert.equal(queue.stats().smallQueued, 0)
+  assert.equal(queue.stats().queuedBytes, 0)
+  assert.equal(ctx.telemetry.samples.get('inflate-wait').data.length, 4)
+  queue.stop()
+})
+
 test('skips cancelled warmup jobs and rejects pending inflates on stop', async () => {
   const input = gzipSync(chunk)
   const queue = createInflater({inflateConcurrency: 1, inflateQueueSize: 2, inflateQueueBytes: input.length * 2})
@@ -660,6 +678,101 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
     assert.deepEqual(JSON.parse(response.body), {'a@1.0.0': 'deny', 'a@1.0.1': 'deny'})
   } finally {
     await app.stop()
+  }
+})
+
+test('bounds concurrent decoded metadata across profiles until async filters finish', async () => {
+  const started = makeDeferred(), release = makeDeferred()
+  const json = name => Buffer.from(JSON.stringify({name, time: {}, 'dist-tags': {latest: '1.0.0'},
+    versions: {'1.0.0': {name, version: '1.0.0', dist: {tarball: 'url'}}}}))
+  const limit = json('a').length
+  const cache = {has: () => true, get(key) {
+    const name = key.slice(-1), buffer = json(name)
+    if (name === 'a') return {buffer: gzipSync(buffer), headers: {'content-encoding': 'gzip'}}
+    return {buffer, headers: {}}
+  }}
+  const registry = 'http://localhost'
+  const filter = async () => { started.resolve(); await release.promise; return false }
+  const app = createApp({
+    server: {transport, port: 0, metricsInterval: 10}, cache, warmup: false, log: {level: 'error'},
+    performance: {packumentBudgetBytes: limit},
+    firewall: {'/r': {registry, rules: [{deny: {filter}}]}, '/other': {registry}}
+  })
+  await app.start()
+  const get = path => request({url: 'http://127.0.0.1:' + app.server.address().port + path})
+  const active = get('/r/a')
+  try {
+    await Promise.race([active, started.promise])
+    await assert.rejects(get('/other/b'), {statusCode: 503})
+    await sleep(30)
+    const snapshot = JSON.parse((await get('/metrics/snapshot')).body)
+    assert.deepEqual(snapshot.packumentBudget, {limit, used: limit, peak: limit, rejected: 1})
+    assert.ok(snapshot.timerDelayMs >= 0)
+    release.resolve()
+    await active
+    assert.equal((await get('/other/b')).statusCode, 200)
+  } finally {
+    release.resolve()
+    await app.stop()
+  }
+})
+
+test('charges decoded gzip members once per shared parse and releases partial output', async () => {
+  const name = 'pkg', version = '1.0.0'
+  const json = Buffer.from(JSON.stringify({name, time: {}, 'dist-tags': {}, description: 'x'.repeat(65536),
+    versions: {[version]: {name, version, dist: {tarball: 'url'}}}}))
+  const packed = Buffer.concat([gzipSync(json.subarray(0, -1)), gzipSync(json.subarray(-1))])
+  const raw = {headers: {'content-encoding': 'gzip'}, buffer: packed}
+  const config = {performance: {packumentBudgetBytes: json.length, packumentMaxDecodedBytes: json.length + 1}}
+  const cacheScope = createCacheScope({has: () => true, get: () => raw}, {config})
+  const inflater = createInflater({inflateConcurrency: 1, inflateQueueSize: 0})
+  const ctx = {config, cacheScope, inflater, telemetry: {joins: 0}}
+  const boundContext = {name, version, pipeline: [], registry: 'local', packumentPrefix: 'packument:'}
+  const read = base => getPackument(ctx, {base, boundContext})
+  const {budget} = cacheScope
+  try {
+    const [a, b] = await Promise.all([read('/a'), read('/b')])
+    assert.deepEqual(a.body, b.body)
+    assert.equal(budget.peak, json.length)
+    assert.ok(ctx.telemetry.joins > 0)
+    assert.equal(budget.used, 0)
+    raw.buffer = Buffer.concat([packed, gzipSync(' ')])
+    await assert.rejects(read('/a'), {statusCode: 503})
+    assert.equal(budget.rejected, 1)
+    assert.equal(budget.used, 0)
+    raw.buffer = packed.subarray(0, -2)
+    await assert.rejects(read('/a'), {statusCode: 502})
+    assert.equal(budget.used, 0)
+    raw.buffer = packed
+    config.performance.packumentMaxDecodedBytes = json.length - 1
+    await assert.rejects(read('/a'), {statusCode: 502, upstream: 'oversized'})
+    assert.equal(budget.used, 0)
+    assert.equal(inflater.stats().active, 0)
+  } finally {
+    inflater.stop()
+    cacheScope.stop()
+  }
+})
+
+test('returns the metadata budget after failed validation or cache writes', async () => {
+  const {registry, close} = await createRegistry()
+  const config = {performance: {packumentBudgetBytes: 4096}}
+  const cache = {has: () => false, get() {}, add() { throw Error('write failed') }}
+  const cacheScope = createCacheScope(cache, {config})
+  const ctx = {cacheScope, config}
+  const boundContext = {registry, name: 'd', pipeline: [], packumentPrefix: 'packument:'}
+  try {
+    await assert.rejects(loadPackument(ctx, boundContext, true), /write failed/)
+    assert.ok(cacheScope.budget.peak > 0)
+    assert.equal(cacheScope.budget.used, 0)
+    cache.has = () => true
+    cache.get = () => ({headers: {}, buffer: Buffer.from('{"name":"other","time":{},"versions":{},"dist-tags":{}}')})
+    await assert.rejects(getPackument(ctx, {boundContext}), {statusCode: 502})
+    assert.equal(cacheScope.budget.used, 0)
+  } finally {
+    cacheScope.stop()
+    closeAgents(config)
+    await close()
   }
 })
 
@@ -708,7 +821,7 @@ test('limits decisions to requested versions when the cache cannot retain the so
   }
 })
 
-test('joins uncached version checks during inflation and releases the read on success or failure', async () => {
+test('joins uncached metadata and version checks during inflation and releases the read on success or failure', async () => {
   const {registry, close} = await createRegistry()
   const cacheScope = createCacheScope(false)
   const ctx = {cacheScope, config: {log: {level: 'error'}}}
@@ -716,7 +829,7 @@ test('joins uncached version checks during inflation and releases the read on su
   const bound = {registry, pipeline, name: 'licensed', packumentPrefix: cachePrefix('packument', registry)}
   let inflates = 0
   try {
-    for (const fail of [false, true]) {
+    for (const [metadata, fail] of [[false, false], [true, false], [true, true], [false, true]]) {
       const started = makeDeferred(), resume = makeDeferred()
       ctx.inflater = {async run(ctx, data) {
         inflates++
@@ -726,7 +839,7 @@ test('joins uncached version checks during inflation and releases the read on su
         return gunzip(ctx, data)
       }}
       const check = version => getPackument(ctx, {check: true, boundContext: {...bound, version}})
-      const first = check('1.0.0')
+      const first = metadata ? getPackument(ctx, {base: '/r', boundContext: bound}) : check('1.0.0')
       await Promise.race([started.promise, first])
       const second = check('2.0.0')
       const privateRead = !fail && getPackument(ctx, {boundContext: {
@@ -736,13 +849,14 @@ test('joins uncached version checks during inflation and releases the read on su
       if (fail) await Promise.all([first, second].map(p => assert.rejects(p, {statusCode: 502})))
       else {
         const [a, b, other] = await Promise.all([first, second, privateRead])
-        assert.equal(a.decisions.get('1.0.0'), false)
+        if (metadata) assert.deepEqual(Object.keys(JSON.parse(a.body).versions), ['1.0.0'])
+        else assert.equal(a.decisions.get('1.0.0'), false)
         assert.equal(b.decisions.get('2.0.0').policy, 'deny')
         assert.equal(other.packument.description, 'Private')
       }
       assert.equal(cacheScope.hits.size, 0)
     }
-    assert.equal(inflates, 3)
+    assert.equal(inflates, 6)
   } finally {
     cacheScope.stop()
     closeAgents(ctx.config)

@@ -89,8 +89,10 @@ export const createCacheScope = (opts, app = {}) => {
     packument: packument.cache === voidCache ? undefined : packument.cache,
     audit: audit.cache === voidCache ? undefined : audit.cache
   })
+  const limit = app.config?.performance?.packumentBudgetBytes
   return {
     caches, select, split,
+    budget: limit ? {limit, used: 0, peak: 0, rejected: 0} : null,
     mirrors: app.config?.firewall?.some(route => route.registry.length > 1),
     semver: createSemverCache(app.config?.performance),
     views: packument.custom ? undefined : packument.cache.views,
@@ -154,7 +156,10 @@ export const shareInFlight = (ctx, name, load, until) => {
   const scope = current(ctx)
   const hits = ctx.round?.hits || scope.hits
   const pending = hits.get(name)
-  if (pending) return pending
+  if (pending) {
+    if (!until && ctx.telemetry) ctx.telemetry.joins++
+    return pending
+  }
   const work = load(scope)
   hits.set(name, work)
   const done = () => hits.delete(name)

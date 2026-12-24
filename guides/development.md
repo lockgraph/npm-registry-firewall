@@ -49,11 +49,13 @@ npm run bench:local -- --core --ci --jobs=64 --cold --slow-every=10 --slow-ms=25
 ```
 
 `--ci` starts 32 jobs together, each with 8 concurrent requests and 1,000 distinct packages.
-Jobs share 60% of their dependencies and rotate the rest through a 4,096-package catalog.
-Shared packages have 256 releases, others up to 32. Fixtures include timestamps, dependencies
+Jobs share 60% of their dependencies (`--shared-percent=0..100`) and rotate the rest through
+a 4,096-package catalog. Shared packages have 256 releases (`--versions`), others up to
+32 (`--tail-versions`, capped at `--versions`). Fixtures include timestamps, dependencies
 and integrity hashes. The last of 32 rules denies version `1.0.0`.
 
 Each job requests filtered metadata for every fifth package and a tarball redirect for the rest.
+`sharedP95ms` and `tailP95ms` split request latency by the two package groups.
 `jobP95ms` and `jobMaxMs` measure completion of these proxy requests. Archive downloads,
 unpacking and build scripts are outside the measurement.
 
