@@ -1,4 +1,4 @@
-import {semver} from '../../semver.js'
+import {rangeMatcher, semver} from '../../semver.js'
 import {negated} from '../engine/rules.js'
 
 // Only rule strings define wildcards. Each star consumes at least one character.
@@ -39,11 +39,6 @@ const matchName = (pattern, name) => {
   return matchString(pattern.slice(0, at), name) && pattern.slice(at + 1)
 }
 
-const matchesRange = (ranges, version, cache) => {
-  for (const range of ranges) if (semver.satisfies(version, range, cache)) return true
-  return false
-}
-
 // Only synchronous pipelines can reuse the matching ranges. Regexes are handled by the caller.
 export const matchPackageName = (opts, name, prepare = false) => {
   if (!opts.name) return
@@ -59,7 +54,7 @@ export const matchPackageName = (opts, name, prepare = false) => {
     ranges.push(match)
   }
   if (!ranges) return invert
-  return (version, cache) => matchesRange(ranges, version, cache) !== invert
+  return rangeMatcher(ranges, invert)
 }
 
 export const mayMatchName = (opts, name) => opts.cond === 'or' || matchPackageName(opts, name) !== false

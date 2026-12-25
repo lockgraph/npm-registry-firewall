@@ -48,6 +48,7 @@ const parse = (input, partial = false, truncate = false) => {
 // In a short numeric release every component fits in a safe integer.
 const safeDigits = String(Number.MAX_SAFE_INTEGER).length - 1
 const release = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/
+const shortRelease = value => value.length <= safeDigits && release.test(value)
 
 // The short release expression guarantees three numeric components.
 const numeric = value => {
@@ -77,7 +78,7 @@ export const parsedVersion = (value, cache = standalone) => {
   const {versions, versionCacheSize} = cache
   const hit = versions.get(value)
   if (hit) return hit
-  const result = value.length <= safeDigits && release.test(value) ? numeric(value) : parse(value)
+  const result = shortRelease(value) ? numeric(value) : parse(value)
   if (result && versionCacheSize) {
     if (versions.size === versionCacheSize) {
       if (cache.scan) return result
@@ -186,7 +187,7 @@ const parseRange = (range, policy) => {
 }
 
 export const isVersion = (value, cache) => typeof value === 'string' && (
-  value.length <= safeDigits && release.test(value) || !!parsedVersion(value, cache) && value === value.trim()
+  shortRelease(value) || !!parsedVersion(value, cache) && value === value.trim()
 )
 
 // npm treats an empty alternative as "*". Require an explicit wildcard in firewall rules.
@@ -247,6 +248,24 @@ export const matchSets = (v, sets) => {
 }
 
 const satisfies = (version, range, cache) => matchSets(parsedVersion(version, cache), compile(range, cache))
+
+// Each package owns its list. Index exact releases and compile other ranges only when reached.
+export const rangeMatcher = (ranges, invert) => {
+  const exact = ranges.length > 1 ? new Set(ranges.filter(shortRelease)) : undefined
+  if (exact?.size) ranges = ranges.filter(range => !exact.has(range))
+  return (value, cache) => {
+    const v = parsedVersion(value, cache)
+    if (exact?.size && v && !v.pre) {
+      const key = shortRelease(value) ? value : `${v.major}.${v.minor}.${v.patch}`
+      if (exact.has(key)) return !invert
+    }
+    for (let i = 0; i < ranges.length; i++) {
+      if (typeof ranges[i] === 'string') ranges[i] = compile(ranges[i], cache)
+      if (matchSets(v, ranges[i])) return !invert
+    }
+    return invert
+  }
+}
 
 const validRange = range => {
   const sets = compile(range)

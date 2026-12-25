@@ -493,6 +493,25 @@ test('keeps all matching name ranges and negates their union once', async () => 
   assert.deepEqual(await check(), ['warn', 'warn', 'warn'])
 })
 
+test('matches exact releases and ranges in the same name list with semver caches disabled', async () => {
+  const name = '@team/pkg'
+  const keys = ['1.0.0', 'v1.0.0+build', '1.0.0-rc.1', '2.0.0-rc.1', '2.1.0', '3.0.0+build', '4.0.0']
+  const versions = Object.fromEntries(keys.map(version => [version, {name, version}]))
+  const patterns = ['@team/pkg@1.0.0', '@team/*@3.0.0', '@team/pkg@>=2.0.0-rc.1 <3']
+  const cacheScope = createCacheScope(false, {config: {performance: {versionCacheSize: 0, rangeCacheSize: 0}}})
+  try {
+    const pipeline = await getPipeline([{allow: {'!name': patterns}}, {deny: {name: patterns}}])
+    const check = async () => {
+      const result = await getDirectives({cacheScope}, {packument: {name, versions}, boundContext: {name, pipeline}})
+      return keys.map(key => result[key]?.policy)
+    }
+    assert.deepEqual(await check(), ['deny', 'deny', 'allow', 'deny', 'deny', 'deny', 'allow'])
+    for (const [, opts] of pipeline) opts.name[0] = '@team/pkg@4.0.0'
+    assert.deepEqual(await check(), ['allow', 'allow', 'allow', 'deny', 'deny', 'deny', 'deny'])
+    assert.equal(cacheScope.semver.versions.size + cacheScope.semver.ranges.size, 0)
+  } finally { cacheScope.stop() }
+})
+
 test('shares name checks only within a uniform package and keeps rule order', async () => {
   const name = '@team/pkg'
   const keys = ['1.0.0', '2.0.0']

@@ -80,6 +80,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--rules=N` | Put the matching rule last. Add `--ranges` or `--scopes` with N ≥ 2 to measure uncached version or scope checks. |
 | `--regex` | Use regular expressions with `--names=N` or `--scopes --rules=N`. |
 | `--names=N` | Uncached rule with a matching wildcard last in a list of N names. Add `--ranges` to test `name@range` lists. |
+| `--names=N --ranges --same-name` | Match one package against N−1 exact versions followed by a range. |
 | `--latest`, `--mixed`, `--diverse` | Replace a denied latest tag, interleave dates or vary minor versions by package. All disable storage. |
 | `--tags` | Restore `latest`, `beta` and `rc` after filtering a package with interleaved publication dates. Implies `--mixed`. |
 | `--dated` | Apply a publication date range to uncached releases with dependencies, scripts and other metadata. |

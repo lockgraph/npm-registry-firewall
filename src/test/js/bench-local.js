@@ -55,6 +55,7 @@ const integrity = !!jobs || process.argv.includes('--integrity')
 const diverse = process.argv.includes('--diverse')
 const mirrors = process.argv.includes('--mirrors')
 const ranges = process.argv.includes('--ranges')
+const sameName = process.argv.includes('--same-name')
 const rotateVersions = process.argv.includes('--rotate-versions')
 const policy = rotateVersions || process.argv.includes('--policy')
 const denied = process.argv.includes('--denied')
@@ -64,6 +65,7 @@ assert(!regex || !ranges && (names || scopes && ruleCount > 1), 'Use --regex wit
 assert(!scopes || ![audit, filter, names, ranges, bulk, policy].some(Boolean), 'Use --scopes with standard metadata rules')
 assert(!names || !(audit || filter || latest || diverse || bulk), 'Use --names with fixed releases and standard rules')
 assert(!ranges || names || ruleCount > 1, 'Use --ranges with --names or --rules=2 or more')
+assert(!sameName || ranges && names > 1, 'Use --same-name with --ranges --names=2 or more')
 assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
 const rotating = [names, scopes, ranges, mirrors, latest, diverse, dated].some(Boolean)
@@ -119,7 +121,8 @@ function makeRules() {
     rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
     if (regex) rule.name = rule.name.map(name => new RegExp('^' + name.replace('*', '.+')))
     if (ranges) {
-      rule.name = rule.name.map(name => name + '@' + deniedVersion)
+      rule.name = rule.name.map((name, i) => sameName && i < names - 1
+        ? `pkg*@${i + 1}.1.0` : name + '@' + deniedVersion)
       delete rule.version
     }
   }
@@ -195,7 +198,7 @@ const scenarioFor = (path, status, mode, gzip, post) => ({
   transport, path, status: ci ? [200, 302] : status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags,
   bulkRepeat: bulk ? bulkRepeat : undefined,
   dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
-  slowMs, routeToken, identity, mirrors, ranges, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
+  slowMs, routeToken, identity, mirrors, ranges, sameName, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
   dependencies: prefetch || ci ? dependencies : 0, interleave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
 })
 
