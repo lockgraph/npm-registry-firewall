@@ -1,3 +1,8 @@
+## [2.17.4](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.3...v2.17.4) (2026-12-25)
+
+### Fixes & improvements
+* perf: reuse version indexes across static policy evaluations ([5551a04d](https://github.com/lockgraph/npm-registry-firewall/commit/5551a04df49f210165b595426506f8ba09fddef3))
+
 ## [2.17.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.2...v2.17.3) (2026-12-25)
 
 ### Fixes & improvements
