@@ -181,26 +181,9 @@ jobs:
           GIT_COMMITTER_NAME: ${{ vars.GIT_COMMITTER_NAME }}
           GIT_COMMITTER_EMAIL: ${{ vars.GIT_COMMITTER_EMAIL }}
           GIT_SIGN_KEY: ${{ secrets.GIT_SIGN_KEY }}
-        run: npm run release
-
-  post-release:
-    name: Published package smoke (Node 14)
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '14'
-          package-manager-cache: false
-      # This isolated job checks the public latest tag with install scripts disabled.
-      - run: npm install --no-save --ignore-scripts npm-registry-firewall@latest # zizmor: ignore[adhoc-packages]
-      - name: Start and stop the published proxy
         run: |
-          node --input-type=module <<'JS'
-          import {createApp} from 'npm-registry-firewall'
-          const app = createApp({server: {port: 0}, firewall: {}})
-          await app.start()
-          await app.stop()
-          JS
+          before=$(node -p "require('./package.json').version")
+          npm run release
+          if [[ $(node -p "require('./package.json').version") != "$before" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=npm-published
+          fi

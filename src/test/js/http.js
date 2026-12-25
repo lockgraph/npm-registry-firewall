@@ -1083,8 +1083,13 @@ test('shares pending mirror reads across routes but isolates priorities, credent
   const calls = []
   const server = http.createServer((req, res) => {
     calls.push(req.method + ' ' + req.url)
-    if (req.url === '/a/missing') return res.writeHead(404).end()
-    res.end(req.headers.authorization || req.url)
+    if (req.method === 'HEAD') return res.end()
+    if (req.headers.authorization === 'private' && req.url === '/a/pkg') return res.end('authenticated')
+    if (req.headers.authorization) return res.writeHead(403).end()
+    if (req.url === '/a/pkg') return res.end('primary')
+    if (req.url === '/b/pkg') return res.end('secondary')
+    if (req.url === '/b/missing') return res.end('fallback')
+    res.writeHead(404).end()
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -1103,11 +1108,11 @@ test('shares pending mirror reads across routes but isolates priorities, credent
     assert.deepEqual(await Promise.all([
       read([a, b]), read([b, a]), read([a]), read([a], 'private'), read([a], undefined, 'pkg', round),
       head([a, b]), head([b, a]), head([a, b])
-    ]), ['/a/pkg', '/b/pkg', '/a/pkg', 'private', '/a/pkg', a + '/pkg.tgz', b + '/pkg.tgz', a + '/pkg.tgz'])
+    ]), ['primary', 'secondary', 'primary', 'authenticated', 'primary', a + '/pkg.tgz', b + '/pkg.tgz', a + '/pkg.tgz'])
     assert.deepEqual(calls.sort(), ['GET /a/pkg', 'GET /a/pkg', 'GET /a/pkg', 'GET /b/pkg', 'HEAD /a/pkg.tgz', 'HEAD /b/pkg.tgz'])
     const missing = () => read([a], undefined, 'missing')
     const [fallback] = await Promise.all([read([a, b], undefined, 'missing'), assert.rejects(missing(), {statusCode: 404})])
-    assert.equal(fallback, '/b/missing')
+    assert.equal(fallback, 'fallback')
     await assert.rejects(missing(), {statusCode: 404})
     assert.equal(calls.filter(s => s === 'GET /a/missing').length, 2)
     assert.equal(cacheScope.hits.size + round.hits.size, 0)

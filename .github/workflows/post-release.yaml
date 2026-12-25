@@ -1,0 +1,32 @@
+name: Post-release
+
+on:
+  repository_dispatch:
+    types: [npm-published]
+
+permissions: {}
+
+jobs:
+  smoke:
+    name: Published package smoke (Node 14)
+    environment: post-release # 5-minute wait timer in GitHub settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '14'
+          package-manager-cache: false
+      - name: Install latest from npm
+        run: |
+          echo '{"private":true,"dependencies":{"npm-registry-firewall":"latest"}}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund
+          npm ls npm-registry-firewall
+      - name: Start and stop the published proxy
+        run: |
+          node --input-type=module <<'JS'
+          import {createApp} from 'npm-registry-firewall'
+          const app = createApp({server: {port: 0}, firewall: {}})
+          await app.start()
+          await app.stop()
+          JS

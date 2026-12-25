@@ -45,7 +45,7 @@ const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
 
 // Bound outstanding packuments per request, including when the cache is disabled.
 const maxEntryLength = encodedPackageLength + 1 + maxVersionLength
-const bulkEntry = /^((?:@[a-z0-9._-]+(?:%2f|\/))?([a-z0-9._-]+))@([^@/]+)$/i
+const bulkEntry = /^(?:(@[a-z0-9._-]+)(?:%2f|\/))?([a-z0-9._-]+)@([^@/]+)$/i
 
 const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const {bulkConcurrency = defaults.bulkConcurrency, bulkMaxEntries = defaults.bulkMaxEntries} = ctx.config?.performance || {}
@@ -58,8 +58,8 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const items = data.map(entry => {
     const match = typeof entry === 'string' && entry.length <= maxEntryLength && bulkEntry.exec(entry)
     if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
-    const [, raw, , version] = match
-    const name = raw.includes('%') ? raw.replace(/%2f/i, '/') : raw
+    const [, scope, pkg, version] = match
+    const name = scope ? scope + '/' + pkg : pkg
     if (!fitsName(name) || version.length > maxVersionLength) throw httpError(BAD_REQUEST)
     const item = {entry, name, version, policy: undefined}
     const group = shared && groups.get(name)
