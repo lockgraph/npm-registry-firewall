@@ -1,5 +1,6 @@
 import {jsonBuffer} from '../util.js'
 import {performance} from 'node:perf_hooks'
+import {clearInterval, setInterval} from 'node:timers'
 import {getMetricsDigest} from '../metric.js'
 import {poolStats} from '../http/agent.js'
 import {log} from '../logger.js'

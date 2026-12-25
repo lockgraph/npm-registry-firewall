@@ -42,6 +42,14 @@ const prepareRanges = (ranges, options) => {
   }
 }
 
+const prepareStd = (options, rule, regexp, ranges) => {
+  if (options !== rule || !rule._raw) options = normalizeFilters(options)
+  // Recheck mutable rules at startup. Avoid repeating a load-time warning.
+  if (regexp !== 'warn' || !rule._raw || rule.plugin) checkPatterns(options, regexp)
+  if (ranges && !options.filter) prepareRanges(ranges, options)
+  return options
+}
+
 export const getPipeline = async (rules, {plugins, dir = process.cwd(), ranges, regexp} = {}) =>
   Promise.all(normalizePipeline(rules).map(async ([name, options, rule]) => {
     let plugin = name
@@ -53,11 +61,6 @@ export const getPipeline = async (rules, {plugins, dir = process.cwd(), ranges, 
     if (typeof plugin !== 'function') throw new TypeError(`Plugin ${name} must export a function`)
     if (auditAliases.has(plugin)) plugin = audit
     if (plugin === audit) options = prepareAuditOptions(options)
-    if (plugin === std) {
-      if (options !== rule || !rule._raw) options = normalizeFilters(options)
-      // Recheck mutable rules at startup. Avoid repeating a load-time warning.
-      if (regexp !== 'warn' || !rule._raw || rule.plugin) checkPatterns(options, regexp)
-      if (ranges && !options.filter) prepareRanges(ranges, options)
-    }
+    if (plugin === std) options = prepareStd(options, rule, regexp, ranges)
     return [plugin, options, rule]
   }))

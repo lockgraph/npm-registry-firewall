@@ -2,7 +2,8 @@ import {assert, testFactory, objectContaining} from '../test-utils.js'
 import {createApp, loadConfig} from '../../main/js/index.js'
 import {require} from '../../main/js/util.js'
 import {once} from 'node:events'
-import {readFileSync} from 'node:fs'
+import {chmodSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs'
+import {localTLS} from '../../main/js/http/local-tls.js'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import https from 'node:https'
@@ -15,11 +16,11 @@ const test = testFactory('config', import.meta)
 test('limits policy regexps before serving requests', () => {
   const config = (rules, regexp, server = {}) => loadConfig({server, regexp, firewall: {'/r': {registry: 'local', rules}}})
   const name = [/^@team\/[a-z0-9._-]+$/i, /pkg$/, /lib-?js/, /\d+/, /^pkg\.\w+$/, /[\]{}+*?()|]+/,
-    /^\(x\)\*$/, new RegExp('x'.repeat(256))]
+    /^\(x\)\*$/, /^pkg[\]\\]+$/, /^\[[a-z]+\]$/, new RegExp('x'.repeat(256))]
   assert.equal(config({deny: {name}}).regexp, 'strict')
   for (const mode of [null, false, 'off', 'WARN']) assert.throws(() => config([], mode), /cfg: regexp/)
   const unsupported = [/(pkg)/, /pkg|lib/, /^ab{2}$/, /a+b$/, /^a+b+$/, /^a+?$/, /^a+$/m,
-    /^(?=pkg)/, /\x61/, /^a[+]b+c?$/, new RegExp('x'.repeat(257))]
+    /^(?=pkg)/, /\x61/, /[\x61]/, /^a[+]b+c?$/, /^a[\]]+b+$/, new RegExp('x'.repeat(257))]
   if ('unicodeSets' in RegExp.prototype) unsupported.push(new RegExp('[a-z]', 'v'))
   for (const pattern of unsupported) {
     assert.throws(() => config({deny: {'!name': ['ok', pattern]}}), /firewall.rules.name unsupported RegExp/)
@@ -112,31 +113,63 @@ if (process.getActiveResourcesInfo) test('invalid TLS configuration leaves no ca
   assert.equal(timers(), before)
 })
 
-test('requires the selected µWS transport at startup and supports TLS restarts', async () => {
-  const secure = {key: resolve(__dirname, '../../../ssl/key.pem'), cert: resolve(__dirname, '../../../ssl/cert.pem')}
-  const app = createApp({server: {transport: 'uws', port: 0, secure}, firewall: {}})
+const withTLS = async run => {
+  const root = mkdtempSync(resolve(os.tmpdir(), 'nrf-tls-'))
   try {
-    require.resolve('uWebSockets.js')
-  } catch {
-    await assert.rejects(app.start(), /server.transport.*requires uWebSockets\.js/)
-    assert.equal(app.server.listening, false)
-    return
+    await run(localTLS('localhost', root), root)
+  } finally {
+    rmSync(root, {recursive: true, force: true})
   }
+}
+
+test('keeps local TLS private and never replaces an incomplete pair', () => withTLS(({key, cert}, root) => {
+  const config = host => loadConfig({server: {host, secure: true}, firewall: {}})
+  assert.throws(() => config('0.0.0.0'), /loopback/)
+  const original = readFileSync(key)
+  const pair = localTLS('::1', root)
+  assert.deepEqual(readFileSync(pair.key), original)
+  assert.deepEqual(pair, {key, cert})
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(key).mode & 0o077, 0)
+    chmodSync(key, 0o644)
+    assert.throws(() => localTLS('localhost', root), /Unsafe/)
+    chmodSync(key, 0o600)
+  }
+  rmSync(cert)
+  assert.throws(() => localTLS('127.0.0.1', root), {code: 'ENOENT'})
+  assert.deepEqual(readFileSync(key), original)
+}))
+
+for (const transport of ['node', 'uws']) test(`supports local TLS restarts with ${transport}`, () => withTLS(async (secure, root) => {
+  const app = createApp({server: {transport, port: 0, secure}, firewall: {}})
+  if (transport === 'uws') {
+    try {
+      require.resolve('uWebSockets.js')
+    } catch {
+      await assert.rejects(app.start(), /server.transport.*requires uWebSockets\.js/)
+      assert.equal(app.server.listening, false)
+      return
+    }
+  }
+  const ca = readFileSync(secure.cert)
   for (let i = 0; i < 2; i++) {
+    localTLS('127.0.0.1', root)
     await app.start()
     try {
       const {port} = app.server.address()
-      const req = https.get({host: '127.0.0.1', port, servername: 'localhost', ca: readFileSync(secure.cert), path: '/healthcheck'})
+      const req = https.get({host: '127.0.0.1', port, servername: 'localhost', ca, agent: false, path: '/healthcheck'})
+      const closed = new Promise(resolve => req.once('close', resolve))
       const [res] = await once(req, 'response')
       res.resume()
       await once(res, 'end')
+      await closed
       assert.equal(res.statusCode, 200)
     } finally {
       await app.stop()
     }
     assert.equal(app.server.listening, false)
   }
-})
+}))
 
 test('rejects ambiguous version rules before starting the proxy', () => {
   const config = rule => loadConfig({

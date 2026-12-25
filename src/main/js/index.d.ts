@@ -50,7 +50,7 @@ type TServerConfig = {
   ready?: string | null
   metrics?: string | null
   metricsInterval?: number
-  secure?: {
+  secure?: boolean | {
     key: string,
     cert: string
   }

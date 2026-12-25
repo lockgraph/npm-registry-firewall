@@ -30,27 +30,34 @@ export const regexpMode = (mode = 'strict') => {
 
 const maxPatternLength = 256
 
+// Escapes and character classes each count as one token.
+const nextToken = (source, i) => {
+  const inClass = source[i] === '['
+  if (inClass) i++
+  while (i < source.length) {
+    const c = source[i++]
+    if (c === '\\' && !'\\^$.*+?()[]{}|/-dDsSwWbB'.includes(source[i++])) return -1
+    if (!inClass || c === ']') return i
+  }
+  return -1
+}
+
 // A single repeated atom can backtrack from one start position. Without an
 // anchor, an unbounded repeat must be last so no suffix can force a retry.
-const simplePattern = pattern => {
-  for (const flag of pattern.flags) if (!'dgisuy'.includes(flag)) return false
-  const {source} = pattern
-  if (source.length > maxPatternLength) return false
-  let inClass = false, repeated = false
-  for (let i = 0; i < source.length; i++) {
+const simplePattern = ({source, flags}) => {
+  if (source.length > maxPatternLength || /[^dgisuy]/.test(flags)) return false
+  let repeated = false
+  for (let i = 0; i < source.length;) {
     const c = source[i]
-    if (c === '\\') {
-      if (!'\\^$.*+?()[]{}|/-dDsSwWbB'.includes(source[++i])) return false
-    } else if (inClass) {
-      if (c === ']') inClass = false
-    } else if (c === '[') inClass = true
-    else if ('(){}|'.includes(c)) return false
-    else if ('*+?'.includes(c)) {
+    if ('(){}|'.includes(c)) return false
+    if ('*+?'.includes(c)) {
       if (repeated || c !== '?' && source[0] !== '^' && i !== source.length - 1) return false
       repeated = true
     }
+    i = nextToken(source, i)
+    if (i < 0) return false
   }
-  return !inClass
+  return true
 }
 
 export const checkPattern = (pattern, mode, field) => {

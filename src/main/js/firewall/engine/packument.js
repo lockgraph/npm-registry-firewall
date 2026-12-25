@@ -16,6 +16,19 @@ import {defaults} from '../../performance.js'
 const record = value => value && typeof value === 'object' && !Array.isArray(value)
 const validPackage = pkg => record(pkg?.versions) && record(pkg.time) && record(pkg['dist-tags'])
 
+const parsePackument = (ctx, data, loaded, limit) => {
+  if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
+  if (limit && data.length > limit) throw upstreamError(ctx, 'oversized')
+  // Plain JSON, custom codecs and independent plugin copies pay before parsing.
+  if (loaded.charge && !loaded.charge.bytes) loaded.reserve(data.length)
+  const source = JSON.parse(utf8.decode(data))
+  if (!validPackage(source)) throw upstreamError(ctx)
+  const parsed = validateVersions(source, ctx.cacheScope?.semver)
+  if (loaded.charge) parsed.charge = loaded.charge
+  loaded.parsed = parsed
+  return parsed
+}
+
 // Check cached bytes too. Extensions get separate objects but can share decompression.
 const readPackument = async (ctx, {buffer, headers}, name, loaded) => {
   const limits = ctx.config?.performance || defaults
@@ -25,16 +38,7 @@ const readPackument = async (ctx, {buffer, headers}, name, loaded) => {
   try {
     const data = encoding === 'gzip' ? await shareInFlight(ctx, buffer, () =>
       time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer, loaded.reserve)) : buffer
-    if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
-    if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
-    // Plain JSON, custom codecs and independent plugin copies pay before parsing.
-    if (loaded.charge && !loaded.charge.bytes) loaded.reserve(data.length)
-    const source = JSON.parse(utf8.decode(data))
-    if (!validPackage(source)) throw upstreamError(ctx)
-    const parsed = validateVersions(source, ctx.cacheScope?.semver)
-    if (loaded.charge) parsed.charge = loaded.charge
-    loaded.parsed = parsed
-    return parsed
+    return parsePackument(ctx, data, loaded, limits.packumentMaxDecodedBytes)
   } catch (error) {
     if (error.statusCode === SERVICE_UNAVAILABLE || error.upstream) throw error
     throw upstreamError(ctx, error.code === 'ERR_BUFFER_TOO_LARGE' ? 'oversized' : 'invalid')
@@ -261,19 +265,23 @@ const prepare = (ctx, boundContext, loaded, options) => {
   return evaluateSource(ctx, boundContext, loaded, options, views)
 }
 
-const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
+const readSource = (ctx, {name, packumentPrefix}, loaded, extensions) => {
   const {raw, parsed: fresh} = loaded
-  const {depsLimit, slot, targets, plan, prefetch, transient} = options
-  const {headers} = raw
-  const {registry, entrypoint, name, packumentPrefix} = boundContext
-  const extensions = !plan && boundContext.pipeline.some(isExtension)
   const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name, loaded)
   const pending = extensions ? read() : shareInFlight(ctx, raw, read)
   // Metadata and version checks share the source until decompression settles.
-  if (headers['content-encoding'] && isNoCache(ctx)) {
+  if (raw.headers['content-encoding'] && isNoCache(ctx)) {
     shareInFlight(ctx, packumentPrefix + name, () => Promise.resolve(raw), pending)
   }
-  const parsed = await pending
+  return pending
+}
+
+const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
+  const {depsLimit, slot, targets, plan, prefetch, transient} = options
+  const {raw} = loaded
+  const {registry, entrypoint, name, packumentPrefix} = boundContext
+  const extensions = !plan && boundContext.pipeline.some(isExtension)
+  const parsed = await readSource(ctx, boundContext, loaded, extensions)
   if (parsed.charge && loaded.charge !== parsed.charge) {
     release(ctx, loaded.charge)
     loaded.charge = parsed.charge
@@ -297,7 +305,7 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const packument = patchPackument({packument: source, results, entrypoint, registry, keys})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
-  return render(ctx, headers, packument, deps, denied)
+  return render(ctx, raw.headers, packument, deps, denied)
 }
 
 const render = (ctx, headers, packument, deps, denied) => {

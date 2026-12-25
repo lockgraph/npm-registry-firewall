@@ -1,4 +1,5 @@
 import {strict as assert} from 'node:assert'
+import {clearTimeout, setTimeout} from 'node:timers'
 import {genId} from '../util.js'
 import {log} from '../logger.js'
 import {getBoundContext} from './engine/common.js'

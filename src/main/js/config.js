@@ -5,6 +5,7 @@ import {maxHeaderSize as defaultHeaderSize} from 'node:http'
 import {isSplitCache} from './cache.js'
 import {headerList, urlLimit} from './http/headers.js'
 import {poolOptions} from './http/pool-options.js'
+import {localTLS} from './http/local-tls.js'
 import {performanceOptions} from './performance.js'
 import {asArray, genId, load, normalizePath, mergeDeep} from './util.js'
 import {checkPattern, checkPatterns, expandRule, normalizeFilters, pluginList, regexpMode} from './firewall/engine/rules.js'
@@ -85,7 +86,7 @@ const populate = config => {
       assert.ok(Number.isInteger(value) && value > 0 && value <= 2 ** 31 - 1, 'cfg: server.' + key)
     }
     assert.ok(maxConnections === undefined || Number.isSafeInteger(maxConnections) && maxConnections > 0, 'cfg: server.maxConnections')
-    let secure = _secure || null
+    let secure = _secure === true ? localTLS(host) : _secure || null
     if (transport === 'uws') {
       assert.ok(Number.isInteger(+port) && +port >= 0 && +port <= 65535, 'cfg: server.port')
       assert.ok(!secure || secure.key && secure.cert, 'cfg: server.secure requires key and cert')

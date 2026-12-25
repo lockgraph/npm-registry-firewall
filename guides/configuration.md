@@ -24,7 +24,7 @@ All profiles share this app's listener, pools, stores and logger.
 | `transport` | `node` | Built-in HTTP(S) or [`uws`](#optional-µws-transport). |
 | `base` | `/` | Prefix for registry and operational routes. |
 | `entrypoint` | Configured scheme, host and port | Public origin for generated tarball links. |
-| `secure` | Off | TLS key and certificate paths. |
+| `secure` | Off | [TLS](#tls-and-public-urls) with your own files or `true` for local development. |
 | `maxConnections` | Unlimited | Open client connections per listener, including idle connections. |
 | `maxUrlBytes` | 4096 | Request target including mount path and query, before normalization or routing. Oversize returns HTTP 414. |
 | `maxHeaderSize` | [Node default](https://nodejs.org/api/http.html#httpmaxheadersize) | Request header bytes. Node enforces this in its parser. µWS checks the combined names and values. Oversize returns HTTP 431. |
@@ -44,6 +44,25 @@ Raising these limits cannot raise the native µWS parser limit. See also [body l
 
 ### TLS and public URLs
 
+For local HTTPS, set `server.secure` to `true` and use `127.0.0.1`, `::1` or `localhost`.
+The first configuration load creates a self-signed certificate and a private key in
+`~/.npm-registry-firewall/tls/`. Restarts reuse the same pair for this OS user.
+Keep `key.pem` private. With TLS enabled in the [quick start](../README.md#try-it-locally),
+trust the certificate for one npm command with
+
+```sh
+NODE_EXTRA_CA_CERTS="$HOME/.npm-registry-firewall/tls/cert.pem" npm ping --registry=https://127.0.0.1:8080/npm/
+```
+
+The certificate lasts one year. To renew it, stop local instances, move the `tls`
+directory aside, restart and update clients that copied `cert.pem`. An incomplete
+pair stops startup. Remove any trust previously granted to the old bundled certificate.
+On Deno, allow `--allow-sys=homedir` and grant read and write access to
+`$HOME/.npm-registry-firewall` in addition to the normal app permissions.
+
+For production, supply your own TLS files. Relative paths start in the working directory.
+Node reads the files when loading the configuration and µWS opens them when starting the listener.
+
 Behind a reverse proxy, set `server.entrypoint` to the origin clients use. The firewall appends
 the mounted path. A profile's own `entrypoint` overrides the entire URL, including the path.
 With `port: 0`, set a public URL explicitly or generated links will contain `:0`.
@@ -55,9 +74,6 @@ const server = {
   entrypoint: 'https://packages.example.org'
 }
 ```
-
-Supply your own TLS files. Relative paths start in the working directory. Node reads the files
-when loading the configuration and µWS opens them when starting the listener.
 
 ### Optional µWS transport
 

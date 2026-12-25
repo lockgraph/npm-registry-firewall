@@ -34,8 +34,7 @@
     "bench": "node src/test/js/bench.js"
   },
   "files": [
-    "src/main",
-    "ssl"
+    "src/main"
   ],
   "repository": {
     "type": "git",
