@@ -1,3 +1,9 @@
+## [2.17.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.0...v2.17.1) (2026-12-25)
+
+### Fixes & improvements
+* fix: replace bundled TLS credentials with persistent local certificates ([2984ab0](https://github.com/lockgraph/npm-registry-firewall/commit/2984ab0cd420ce804688c84ab0299391562c5a8c))
+* fix: release queued decompressions when warmup or refresh expires ([b2f1e7b](https://github.com/lockgraph/npm-registry-firewall/commit/b2f1e7b065ce3124809deed9b0b4af93f1e1ea9a))
+
 ## [2.17.0](https://github.com/lockgraph/npm-registry-firewall/compare/v2.16.2...v2.17.0) (2026-12-24)
 
 ### Fixes & improvements
