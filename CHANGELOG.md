@@ -1,3 +1,8 @@
+## [2.17.5](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.4...v2.17.5) (2026-12-25)
+
+### Fixes & improvements
+* perf: defer plugin logger binding and skip redundant policy scan ([c186ba35](https://github.com/lockgraph/npm-registry-firewall/commit/c186ba359af87ab09108d3f283a08f72c9e9a9c2))
+
 ## [2.17.4](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.3...v2.17.4) (2026-12-25)
 
 ### Fixes & improvements
