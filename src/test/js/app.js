@@ -247,7 +247,7 @@ test('handles scoped names, duplicates and invalid bulk inputs', async ({send}) 
   assert.deepEqual(JSON.parse((await post('/blocked', entries)).body), {'d@0.1.0': 'deny'})
   assert.equal((await post('/blocked', [])).body, '{}')
   assert.equal((await post('/registry', ['@antongolub%2Fgit-root@1.5.6'])).body, '{}')
-  for (const data of [{}, [null], ['unknown@1.0.0', 'bad'], ['@org/..@1.0.0'], ['@org%2f%2Fpkg@1.0.0']]) {
+  for (const data of [{}, [null], ['unknown@1.0.0', 'bad'], ['.@1'], ['..@1'], ['@org/..@1.0.0'], ['@org%2f%2Fpkg@1.0.0']]) {
     await assert.rejects(post('/registry', data), {statusCode: 400})
   }
 })
@@ -266,6 +266,17 @@ test('evaluates a package once per bulk request in input order', async ({registr
   await runInCtx({logger}, check, req, {json: value => { result = value }})
   assert.deepEqual(Object.keys(result), entries)
   assert.equal(denials.length, 3)
+})
+
+test('preserves duplicate bulk filter calls and the last input decision', async ({registry}) => {
+  let calls = 0, result
+  const filter = () => ++calls === 1
+  const check = advisory({registry, rules: [{deny: {filter}}]})
+  const req = {routeParams: {}, json: async () => ['d@0.1.0', 'd@0.1.0']}
+  const ctx = {config: {performance: {bulkConcurrency: 1}}}
+  await runInCtx(ctx, check, req, {json: value => { result = value }})
+  assert.equal(calls, 2)
+  assert.deepEqual(result, {'d@0.1.0': undefined})
 })
 
 test('refills a free bulk slot before the first lookup finishes and preserves input order', async ({registry}) => {

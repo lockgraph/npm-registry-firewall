@@ -11,6 +11,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url'
 import {gzipSync, gunzipSync} from 'node:zlib'
 import assert from 'node:assert'
 import {ciProfile, defaultLanes} from './bench-ci.js'
+import {defaults} from '../../main/js/performance.js'
 
 const host = '127.0.0.1'
 const option = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3)
@@ -40,6 +41,8 @@ const bulk = process.argv.includes('--bulk')
 const slowEvery = number('slow-every', 0, 0)
 const slowMs = number('slow-ms', 10)
 const bulkBytes = number('bulk-bytes', 0, 0)
+const bulkRepeat = number('bulk-repeat', 1)
+assert(bulk || bulkRepeat === 1, 'Use --bulk-repeat with --bulk')
 const tags = process.argv.includes('--tags')
 const mixed = tags || process.argv.includes('--mixed')
 const latest = mixed || process.argv.includes('--latest')
@@ -190,6 +193,7 @@ function requestPath(path, i) {
 
 const scenarioFor = (path, status, mode, gzip, post) => ({
   transport, path, status: ci ? [200, 302] : status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags,
+  bulkRepeat: bulk ? bulkRepeat : undefined,
   dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
   slowMs, routeToken, identity, mirrors, ranges, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
   dependencies: prefetch || ci ? dependencies : 0, interleave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
@@ -362,8 +366,10 @@ function fixtures(registry, metadata, delayed) {
 function checkBulk(target, releases) {
   const entries = releases.map((v, i) => many && !audit ? pkgName(i) + '@' + v : 'pkg@' + v)
   const expected = Object.fromEntries(entries.slice(1).map(key => [key, 'deny']))
+  assert(bulkRepeat === 1 || entries.length * bulkRepeat <= defaults.bulkMaxEntries, 'Repeated bulk request exceeds the default entry limit')
+  const post = JSON.stringify(Array(bulkRepeat).fill(entries).flat()).padEnd(bulkBytes)
   return measure(target, '/r/_check/bulk', audit ? 512 : 4096,
-    b => assert.deepEqual(JSON.parse(b), expected), {post: JSON.stringify(entries).padEnd(bulkBytes)})
+    b => assert.deepEqual(JSON.parse(b), expected), {post})
 }
 
 async function checkPolicy(target) {

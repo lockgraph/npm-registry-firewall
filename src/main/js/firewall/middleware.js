@@ -43,10 +43,25 @@ const warmupDepPackuments = async (ctx, parent, deps, depth, traversal) => {
   }
 }
 
-// Bound outstanding packuments per request, including when the cache is disabled.
 const maxEntryLength = encodedPackageLength + 1 + maxVersionLength
-const bulkEntry = /^(?:(@[a-z0-9._-]+)(?:%2f|\/))?([a-z0-9._-]+)@([^@/]+)$/i
+const plainEntry = /^[a-z0-9._-]+@[^@/]+$/i
+const scopedEntry = /^(@[a-z0-9._-]+)(?:%2f|\/)([a-z0-9._-]+)@([^@/]+)$/i
 
+const parseEntry = entry => {
+  if (typeof entry !== 'string' || entry.length > maxEntryLength) throw httpError(BAD_REQUEST)
+  if (entry[0] === '@') {
+    const match = scopedEntry.exec(entry)
+    if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
+    return {entry, name: match[1] + '/' + match[2], version: match[3], policy: undefined}
+  }
+  if (!plainEntry.test(entry)) throw httpError(BAD_REQUEST)
+  const at = entry.indexOf('@')
+  const name = entry.slice(0, at)
+  if (name === '.' || name === '..') throw httpError(BAD_REQUEST)
+  return {entry, name, version: entry.slice(at + 1), policy: undefined}
+}
+
+// Bound outstanding packuments per request, including when the cache is disabled.
 const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const {bulkConcurrency = defaults.bulkConcurrency, bulkMaxEntries = defaults.bulkMaxEntries} = ctx.config?.performance || {}
   if (!Array.isArray(data) || data.length > bulkMaxEntries) throw httpError(BAD_REQUEST)
@@ -55,13 +70,11 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const shared = !pipeline.some(step => isExtension(step) || step[1]?.age)
   const groups = shared && new Map()
   const jobs = []
-  const items = data.map(entry => {
-    const match = typeof entry === 'string' && entry.length <= maxEntryLength && bulkEntry.exec(entry)
-    if (!match || match[2] === '.' || match[2] === '..') throw httpError(BAD_REQUEST)
-    const [, scope, pkg, version] = match
-    const name = scope ? scope + '/' + pkg : pkg
+  const entries = shared && data.length > 1 ? [...new Set(data)] : data
+  const items = entries.map(entry => {
+    const item = parseEntry(entry)
+    const {name, version} = item
     if (!fitsName(name) || version.length > maxVersionLength) throw httpError(BAD_REQUEST)
-    const item = {entry, name, version, policy: undefined}
     const group = shared && groups.get(name)
     if (group) group.push(item)
     else {
