@@ -249,7 +249,7 @@ export const matchSets = (v, sets) => {
 
 const satisfies = (version, range, cache) => matchSets(parsedVersion(version, cache), compile(range, cache))
 
-// Each package owns its list. Index exact releases and compile other ranges only when reached.
+// The caller owns the list. Index exact releases and compile other ranges only when reached.
 export const rangeMatcher = (ranges, invert) => {
   const exact = ranges.length > 1 ? new Set(ranges.filter(shortRelease)) : undefined
   if (exact?.size) ranges = ranges.filter(range => !exact.has(range))

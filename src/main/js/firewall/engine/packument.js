@@ -1,7 +1,7 @@
 import {maxPackageLength} from '../package.js'
 import {stdPlugin} from '../plugins/std.js'
 import {auditPlugin, auditPolicy} from '../plugins/audit.js'
-import {negated, plainPattern} from './rules.js'
+import {groupRanges, nameGroup, negated, plainPattern} from './rules.js'
 import {auditChecks, byVersion, getDirectiveList, validateVersions, isExtension} from './common.js'
 import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
@@ -108,10 +108,15 @@ const snapshots = new WeakMap()
 const copy = items => Array.isArray(items)
   ? items.map(v => v instanceof RegExp ? new RegExp(v.source, v.flags) : v)
   : items
-const snapshot = ([, opts]) => ({
-  ...opts, name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
-  username: copy(opts.username), dateRange: copy(opts.dateRange)
-})
+
+const snapshot = ([, opts]) => {
+  const rule = {
+    ...opts, name: copy(opts.name), org: copy(opts.org), license: copy(opts.license),
+    username: copy(opts.username), dateRange: copy(opts.dateRange)
+  }
+  rule[nameGroup] = groupRanges(rule)
+  return rule
+}
 
 const same = (value, saved) => {
   if (value === saved) return true

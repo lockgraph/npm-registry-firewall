@@ -1,5 +1,5 @@
 import {rangeMatcher, semver} from '../../semver.js'
-import {negated} from '../engine/rules.js'
+import {nameGroup, negated} from '../engine/rules.js'
 
 // Only rule strings define wildcards. Each star consumes at least one character.
 const matchString = (pattern, value) => {
@@ -43,6 +43,8 @@ const matchName = (pattern, name) => {
 export const matchPackageName = (opts, name, prepare = false) => {
   if (!opts.name) return
   const invert = !!opts[negated]?.name
+  const group = prepare && opts[nameGroup]
+  if (group) return matchString(group.pattern, name) ? group.test : invert
   let ranges
   for (const pattern of opts.name) {
     if (pattern instanceof RegExp) return

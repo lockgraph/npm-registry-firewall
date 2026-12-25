@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert'
 import {asArray, asStrOrRegexpArray, isPlainObject} from '../../util.js'
-import {policyRange} from '../../semver.js'
+import {policyRange, rangeMatcher} from '../../semver.js'
 
 // Two plugin names/functions form a list. A plugin followed by an options object is a pair.
 export const pluginList = value => {
@@ -13,6 +13,18 @@ const checkRange = range => assert.ok(policyRange(range), 'cfg: firewall.rules.v
 const timestamp = d => typeof d === 'string' ? Date.parse(d) : Number(d)
 
 export const negated = Symbol('negated')
+export const nameGroup = Symbol('nameGroup')
+
+// A list for one package pattern needs only one version index per rule snapshot.
+export const groupRanges = ({name, [negated]: not}) => {
+  if (!name || name.length < 2 || typeof name[0] !== 'string') return
+  const at = name[0].indexOf('@', 1)
+  if (at < 0) return
+  const prefix = name[0].slice(0, at + 1)
+  if (!name.every(p => typeof p === 'string' && p.length > prefix.length && p.startsWith(prefix))) return
+  const ranges = name.map(p => p.slice(prefix.length))
+  return {pattern: name[0].slice(0, at), test: rangeMatcher(ranges, !!not?.name)}
+}
 
 // Only native matching behavior can be identified by a pattern and its flags.
 const regexpKeys = Object.getOwnPropertyNames(RegExp.prototype)

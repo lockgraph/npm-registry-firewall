@@ -157,6 +157,10 @@ test('a remaining static rule agrees with full evaluation on every release', asy
     await check({name: /pkg$/, org: /^team$/, version})
     await check({'!version': version})
     await check({name: '@team/pkg@2.0.0', version})
+    await check({name: ['@team/pkg@1.0.0', '@team/pkg@2.1.0']})
+    await check({'!name': ['@team/*@1.0.0', '@team/*@' + version]})
+    await check({'!name': ['@other/*@1', '@other/*@2']})
+    await check({name: ['@team/pkg@1', '@team/pkg-extra@2']})
     await check({name, version, cond: 'or'})
     await check({name, org})
     await check({name: /missing/})
@@ -175,6 +179,26 @@ test('a remaining static rule agrees with full evaluation on every release', asy
     await check({license: 'osi', '!username': 'a', cond: 'or'})
     versions['2.0.0'].name = 'other'
     await check({name, version})
+    await check({name: ['@team/pkg@1', '@team/pkg@2']})
+  } finally { cacheScope.stop() }
+})
+
+test('isolates grouped name ranges when a rule changes during a read', async () => {
+  const name = 'pkg', version = '2.0.0'
+  const versions = Object.fromEntries(['1.0.0', version].map(v => [v, {name, version: v, dist: {tarball: 'url'}}]))
+  const buffer = Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  const cacheScope = createCacheScope({has: () => true, get: () => ({headers: {}, buffer})})
+  const pipeline = await getPipeline([{deny: {name: ['pkg@1', 'pkg@2']}}])
+  const boundContext = {name, pipeline, packumentPrefix: 'pkg:'}
+  const ctx = {cacheScope, config: {log: {level: 'error'}}}
+  const check = () => getPackument(ctx, {boundContext, check: true})
+  try {
+    const pending = check()
+    pipeline[0][1].name[1] = 'pkg@3'
+    assert.equal((await pending).decisions.get(version).policy, 'deny')
+    assert.equal((await check()).decisions.get(version), false)
+    pipeline[0][1].name[1] = 'pkg@2'
+    assert.equal((await check()).decisions.get(version).policy, 'deny')
   } finally { cacheScope.stop() }
 })
 
