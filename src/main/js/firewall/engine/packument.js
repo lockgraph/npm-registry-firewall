@@ -6,7 +6,7 @@ import {auditChecks, byVersion, getDirectiveList, validateVersions, isExtension}
 import {responseHeaders} from '../../http/headers.js'
 import {sendRequest} from '../../http/client.js'
 import {BAD_GATEWAY, SERVICE_UNAVAILABLE, httpError, upstreamError} from '../../http/error.js'
-import {infoEnabled, log} from '../../logger.js'
+import {bindLogger, infoEnabled, log} from '../../logger.js'
 import {sha256, asArray, tryQueue, time, jsonBuffer, utf8} from '../../util.js'
 import {prefixFor, shareInFlight, cached, isNoCache} from '../../cache.js'
 import {semver, versionScan} from '../../semver.js'
@@ -286,6 +286,8 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const {raw} = loaded
   const {registry, entrypoint, name, packumentPrefix} = boundContext
   const extensions = !plan && boundContext.pipeline.some(isExtension)
+  // Only extensions need a bound logger. Cached responses skip this scan entirely.
+  if (extensions && !boundContext.logger) boundContext.logger = bindLogger(ctx)
   const parsed = await readSource(ctx, boundContext, loaded, extensions)
   if (parsed.charge && loaded.charge !== parsed.charge) {
     release(ctx, loaded.charge)

@@ -159,8 +159,10 @@ test('attributes shared audit work to all contributing traces within one app', a
 
 test('opens one compatibility scope for all versions checked by a custom filter', async ({registry}) => {
   const identities = []
-  const filter = async ({boundContext}) => {
+  const filter = async ({boundContext, logger}) => {
     await Promise.resolve()
+    assert.equal(typeof logger.info, 'function')
+    assert.equal(logger, boundContext.logger)
     identities.push([boundContext.traceId, getCtx().logExtra.traceId])
     return false
   }
@@ -183,6 +185,33 @@ test('opens one compatibility scope for all versions checked by a custom filter'
     als.run = run
     await app.stop()
   }
+})
+
+test('binds plugin loggers to the request and its background dependency reads', async ({registry}) => {
+  const records = []
+  const done = makeDeferred()
+  const logger = coreLogger({formatter: ({extra, msgChunks: [event, name]}) => {
+    if (event === 'check' || event === 'warm') records.push([event, name, extra.scope, extra.traceId])
+    if (event === 'check' && name === 'd') done.resolve()
+    return event
+  }})
+  const plugin = ({boundContext}) => { boundContext.logger.info('check', boundContext.name) }
+  plugin.warmup = ({logger, name}) => logger.info('warm', name)
+  const app = createCore({
+    server: {transport, port: 0}, cache: {ttl: 1}, prefetch: {depth: 1},
+    firewall: {'/r': {registry, rules: [{plugin}]}}
+  }, {logger})
+  try {
+    await app.start()
+    assert.equal(await get(app, '/r/ranges'), 200)
+    await done.promise
+    const id = records[0][3]
+    assert.ok(id)
+    assert.deepEqual(records, [
+      ['warm', 'ranges', 'request', id], ['check', 'ranges', 'request', id],
+      ['warm', 'd', 'prefetch', id], ['check', 'd', 'prefetch', id]
+    ])
+  } finally { await app.stop() }
 })
 
 test('core plugins, filters and providers keep explicit traces without ALS', async ({registry}) => {

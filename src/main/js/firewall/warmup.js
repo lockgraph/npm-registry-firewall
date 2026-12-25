@@ -1,6 +1,6 @@
 import {auditPlugin, warmAudit} from './plugins/audit.js'
 import {invoke} from '../extension.js'
-import {log} from '../logger.js'
+import {bindLogger, log} from '../logger.js'
 import {createSlots, defaults} from '../performance.js'
 import {makeDeferred} from '../util.js'
 
@@ -83,7 +83,9 @@ const warmupPlugin = async (ctx, plugin, opts, options) => {
 export const warmupPipeline = (ctx, pipeline, opts) => {
   const tasks = []
   for (const [plugin, options, rule] of pipeline) {
-    if (plugin.warmup) tasks.push(warmupPlugin(ctx, plugin, opts, options === rule ? undefined : options))
+    if (!plugin.warmup) continue
+    if (plugin !== auditPlugin && !opts.logger) opts.logger = bindLogger(ctx)
+    tasks.push(warmupPlugin(ctx, plugin, opts, options === rule ? undefined : options))
   }
   if (tasks.length) return Promise.all(tasks)
 }

@@ -1,6 +1,6 @@
 import {clientAuth} from '../../http/headers.js'
 import {normalizePath} from '../../util.js'
-import {bindLogger, log} from '../../logger.js'
+import {log} from '../../logger.js'
 import {stdPlugin, matchEntry, metadataMismatch, testFilter, mayMatchName, packageMatches} from '../plugins/std.js'
 import {prefixFor} from '../../cache.js'
 import {fitsName, maxPackageLength} from '../package.js'
@@ -42,7 +42,7 @@ export const getBoundContext = (ctx, opts, pipeline = ctx.pipelines?.get(opts.ru
 
   return {
     registry, entrypoint, authorization, packumentPrefix, name, org, version, pipeline, rules,
-    logger: pipeline.some(isExtension) ? bindLogger(ctx) : undefined,
+    logger: undefined,
     traceId: logExtra?.traceId, clientIp: logExtra?.clientIp
   }
 }
