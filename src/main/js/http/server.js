@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer'
 import { TextDecoder } from 'node:util'
 
 import {defaults} from '../performance.js'
-import { makeDeferred } from '../util.js'
+import { makeDeferred, utf8 } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
 import { log } from '../logger.js'
 import { createUwsServer } from './uws.js'
@@ -36,34 +36,38 @@ const sendJson = function(data, code = 200) {
     .end(body)
 }
 
-const getBody = async function(limit = defaults.bulkMaxBytes) {
-  const decoder = new TextDecoder('utf-8', {fatal: true})
-  let size = 0, body = ''
-  await new Promise((resolve, reject) => {
-    const overflow = () => {
+const getBody = function(limit = defaults.bulkMaxBytes) {
+  const length = Number(this.headers['content-length'])
+  let decoder, size = 0, body = ''
+  return new Promise((resolve, reject) => {
+    const invalid = () => {
       body = ''
       this.removeListener('data', append)
       this.resume()
-      reject(Error('Body too large'))
+      reject(httpError(BAD_REQUEST))
     }
     const append = chunk => {
       size += chunk.length
-      if (size > limit) return overflow()
+      if (size > limit || size > length) return invalid()
       try {
-        body += decoder.decode(chunk, {stream: true})
+        // A complete, fixed-length body needs no streaming state.
+        if (chunk.length === length) body = utf8.decode(chunk)
+        else {
+          if (!decoder) decoder = new TextDecoder('utf-8', {fatal: true})
+          body += decoder.decode(chunk, {stream: true})
+        }
       } catch {
-        overflow()
+        invalid()
       }
     }
     this.once('error', reject)
-    if (Number(this.headers['content-length']) > limit) return overflow()
-    this.on('data', append).once('end', resolve)
+    if (length > limit) return invalid()
+    this.on('data', append).once('end', () => {
+      this.removeListener('data', append)
+      if (!matchesLength(this.headers, size)) return reject(httpError(BAD_REQUEST))
+      try { resolve(decoder ? body + decoder.decode() : body) } catch (error) { reject(error) }
+    })
   })
-  // The request and its listeners can outlive the parsed JSON.
-  const text = body
-  body = ''
-  if (!matchesLength(this.headers, size)) throw httpError(BAD_REQUEST)
-  return text + decoder.decode()
 }
 const getJson = async function(limit) {
   try {

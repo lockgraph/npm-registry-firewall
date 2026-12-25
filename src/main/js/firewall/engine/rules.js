@@ -75,6 +75,13 @@ export const checkPatterns = (options, mode) => {
   for (const key of ['name', 'org']) {
     for (const pattern of asArray(options[key])) checkPattern(pattern, mode, 'firewall.rules.' + key)
   }
+  // Custom filters interpret their own options. Built-in comparisons use literal IDs.
+  if (options.filter) return
+  for (const key of ['license', 'username']) {
+    for (const pattern of asArray(options[key])) {
+      if (pattern instanceof RegExp) throw new TypeError(`cfg: firewall.rules.${key} requires string values`)
+    }
+  }
 }
 
 const validField = (key, value) => {

@@ -67,6 +67,9 @@ including releases without license metadata. Use each field once, with or withou
 Any value can satisfy that field. In names and scopes, each `*` matches **one or more**
 characters. Other characters are literal. JavaScript configurations also accept
 [regular expressions](#regular-expressions) for these two fields.
+Standard `license` and `username` conditions require strings. A regular expression in
+either field causes a configuration error even in `regexp: 'warn'` mode. Use a
+[custom filter](#custom-filters) for more complex matching.
 
 Use `"name": "eventsource@<1.1.1"` to restrict a range to one name. The built-in
 [semver matcher](../src/main/js/semver.js) supports comparators, `||`, hyphen ranges,

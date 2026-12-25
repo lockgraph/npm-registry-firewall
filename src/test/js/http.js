@@ -1629,13 +1629,20 @@ test('drops a stalled upload and rejects invalid UTF-8 before registry access', 
   try {
     await app.start()
     const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk'
-    for (const headers of [{'content-length': 20}, {}]) {
-      const req = http.request(url, {method: 'POST', headers})
-      req.write('["pkg@1"]')
-      const [res] = await once(req, 'response')
-      res.resume()
-      assert.equal(res.statusCode, 408)
-      req.destroy()
+    // Keep both uploads open regardless of the runtime's HTTP client buffering.
+    const bodyStart = '["pkg@1"]'
+    for (const [header, data] of [
+      ['Content-Length: 20', bodyStart],
+      ['Transfer-Encoding: chunked', bodyStart.length.toString(16) + '\r\n' + bodyStart + '\r\n']
+    ]) {
+      const socket = connect(app.server.address().port, '127.0.0.1')
+      try {
+        socket.write(`POST /r/_check/bulk HTTP/1.1\r\nHost: localhost\r\n${header}\r\n\r\n${data}`)
+        const [response] = await once(socket, 'data')
+        assert.match(response.toString(), /^HTTP\/1\.1 408 /)
+      } finally {
+        socket.destroy()
+      }
     }
     const body = Buffer.concat([Buffer.from('["pkg@'), Buffer.from([255]), Buffer.from('"]')])
     await assert.rejects(request({url, method: 'POST', body}), {statusCode: 400})

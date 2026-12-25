@@ -14,9 +14,13 @@ type TApp = {
   stop: () => Promise<void>
 }
 
-type TLogger = typeof console
+type TLogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
+type TLogger = Record<TLogLevel | 'log', (...args: any[]) => void>
 
-type TLogeLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
+type TPresets = {
+  extends?: string | string[]
+  preset?: string | string[]
+}
 
 type TPoolLimits = {
   maxSockets?: number
@@ -37,7 +41,7 @@ type TAgentConfig = TPoolOptions & {
   registries?: Record<string, TPoolLimits & {url: string}>
 }
 
-type TServerConfig = {
+type TServerConfig = TPresets & {
   transport?: 'node' | 'uws'
   maxConnections?: number
   maxHeaderSize?: number
@@ -58,7 +62,6 @@ type TServerConfig = {
   upstreamIdleTimeout?: number
   headersTimeout?: number
   keepAliveTimeout?: number
-  extend?: string
 }
 
 export type TPolicy = 'allow' | 'deny' | 'warn'
@@ -71,17 +74,13 @@ type TRule = {
   dateRange?: [string | number, string | number]
   age?: number | [number] | [number, number]
   version?: string,
-  license?: string | RegExp | Array<string | RegExp>
-  username?: string | RegExp | Array<string | RegExp>
+  license?: string | string[]
+  username?: string | string[]
   filter?: (entry: Record<string, any>) => LetAsync<boolean | undefined | null>
-  extend?: string
   plugin?: TPluginConfig
 }
 
-type TFields = Pick<TRule, 'name' | 'org' | 'dateRange' | 'age' | 'version'> & {
-  license?: string | string[]
-  username?: string | string[]
-}
+type TFields = Pick<TRule, 'name' | 'org' | 'dateRange' | 'age' | 'version' | 'license' | 'username'>
 type TConditions = TFields & {[K in keyof TFields as `!${K}`]?: TFields[K]} & Pick<TRule, 'cond'>
 type TFilter = NonNullable<TRule['filter']>
 type TBody = TConditions & {filter?: never, '!filter'?: never}
@@ -89,8 +88,10 @@ type TBody = TConditions & {filter?: never, '!filter'?: never}
 type TEnvelope = {
   [K in TPolicy]: Record<K, TBody> & Partial<Record<Exclude<TPolicy, K> | keyof TRule, never>>
 }[TPolicy]
-type TInputRule = TRule & Partial<Record<TPolicy, never>> | TEnvelope
+type TFlatRule = TRule & Partial<Record<TPolicy, never>>
   | TRule & {plugin: TPluginConfig} & Partial<Record<TPolicy, string>>
+type TInputRule = TFlatRule | TEnvelope
+type TConfigRule = (TFlatRule & TPresets) | TEnvelope
 
 type TPluginRef = string | TPlugin
 type TPluginSpec = TPluginRef | [TPluginRef, any]
@@ -125,14 +126,13 @@ export type TCacheImpl = {
   memoryByteLength?(): number
 }
 
-type TFirewallConfigEntry = {
+type TFirewallConfigEntry = TPresets & {
   registry: string | string[]
   entrypoint?: string
   token?: string
   forwardHeaders?: string[] | '*'
   proxyTarballs?: boolean
-  rules?: TInputRule | TInputRule[]
-  extend?: string
+  rules?: TConfigRule | TConfigRule[]
 }
 
 type TFirewallConfig = Record<string, TFirewallConfigEntry>
@@ -143,7 +143,6 @@ type TConfig = {
   regexp?: 'strict' | 'warn'
   packumentEncoding?: 'gzip' | 'identity'
   zlib?: string // ref to zlib implementation like `fflate`. Defaults to `node:zlib`
-  extend?: string
   agent?: TAgentConfig
   performance?: {
     versionCacheSize?: number
@@ -174,7 +173,7 @@ type TConfig = {
     prefetchConcurrency?: number
     prefetchQueueSize?: number
   }
-  log?: { level?: TLogeLevel }
+  log?: { level?: TLogLevel }
   cache?: TStores<TCacheConfig | TCacheImpl> | null
   popularity?: {limit?: number, file?: string, provider?: TPopularityProvider}
   warmup?: boolean | number | {
@@ -197,11 +196,11 @@ export type TValidationContext<Options = any> = {
     logger: TLogger
     traceId?: string
     clientIp?: string
-    registry: string
+    registry: string | string[]
     authorization?: string
     entrypoint: string
     name: string
-    org?: string
+    org?: string | null
     version?: string
   }
 }
@@ -223,13 +222,14 @@ export function getCache(options?: TCacheConfig | TCacheImpl): TCacheImpl
 export function stopCache(): LetAsync<void>
 
 type TLoggerOptions = {
+  level?: TLogLevel
   extra?: Record<string, any>,
-  formatter?: (logCtx: {level: string, msgChunks: string[], extra: Record<string, any>}) => string
+  formatter?: (logCtx: {level: string, msgChunks: unknown[], extra: Record<string, any>}) => string
 }
 
-export function createLogger(options: TLoggerOptions): TLogger
+export function createLogger(options?: TLoggerOptions): TLogger
 
-export function getPercentiles(name: string, percentiles: number[]): number[]
+export function getPercentiles(name: string, percentiles?: number[]): (number | undefined)[]
 
 export function getMetricsDigest(): Record<string, any>
 
@@ -241,4 +241,4 @@ export function assertPolicy(opts: {
   registry: string
   plugins?: Record<string, TPlugin>
   token?: string
-}, policy?: TPolicy): TPolicy
+}, policy?: TPolicy): Promise<TPolicy | undefined>

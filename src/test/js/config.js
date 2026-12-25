@@ -1,5 +1,6 @@
 import {assert, testFactory, objectContaining} from '../test-utils.js'
 import {createApp, loadConfig} from '../../main/js/index.js'
+import {getPipeline} from '../../main/js/firewall/engine/plugins.js'
 import {require} from '../../main/js/util.js'
 import {once} from 'node:events'
 import {chmodSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs'
@@ -27,6 +28,21 @@ test('limits policy regexps before serving requests', () => {
     assert.throws(() => config({policy: 'deny', org: pattern}, 'strict'), /firewall.rules.org unsupported RegExp/)
   }
   assert.throws(() => config([], 'strict', {ready: [/a|b/, []]}), /server.ready unsupported RegExp/)
+})
+
+test('rejects regexps in string-only standard fields without restricting custom plugins', async () => {
+  const config = rules => loadConfig({server: {}, firewall: {'/r': {registry: 'local', rules}}})
+  for (const key of ['license', 'username']) {
+    const rule = {policy: 'deny', [key]: ['literal', /pattern/]}
+    const error = {name: 'TypeError', message: `cfg: firewall.rules.${key} requires string values`}
+    assert.throws(() => config(rule), error)
+    await assert.rejects(getPipeline(rule), error)
+    await assert.rejects(getPipeline({plugin: ['npm-registry-firewall/std', rule]}, {regexp: 'warn'}), error)
+    config({...rule, filter: () => false})
+    const options = {[key]: /custom/}
+    const [[, actual]] = await getPipeline({plugin: [() => false, options]})
+    assert.equal(actual, options)
+  }
 })
 
 test('rejects ambiguous envelopes and invalid negated fields at startup', () => {

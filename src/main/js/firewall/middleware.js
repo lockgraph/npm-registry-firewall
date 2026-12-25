@@ -71,16 +71,21 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
   const groups = shared && new Map()
   const jobs = []
   const entries = shared && data.length > 1 ? [...new Set(data)] : data
+  let last
   const items = entries.map(entry => {
     const item = parseEntry(entry)
     const {name, version} = item
     if (!fitsName(name) || version.length > maxVersionLength) throw httpError(BAD_REQUEST)
-    const group = shared && groups.get(name)
-    if (group) group.push(item)
+    if (!shared) jobs.push([item])
     else {
-      const job = [item]
-      if (shared) groups.set(name, job)
-      jobs.push(job)
+      // Consecutive versions of one package need only one map lookup.
+      if (last?.[0].name !== name) last = groups.get(name)
+      if (!last) {
+        last = []
+        groups.set(name, last)
+        jobs.push(last)
+      }
+      last.push(item)
     }
     return item
   })

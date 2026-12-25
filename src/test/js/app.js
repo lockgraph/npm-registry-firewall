@@ -260,11 +260,13 @@ test('evaluates a package once per bulk request in input order', async ({registr
   }
   const check = advisory({registry, rules: [{policy: 'deny', name: /./}]})
   const scoped = ['/', '%2F', '%2f'].map(s => '@antongolub' + s + 'git-root@1.5.6')
-  const entries = ['eventsource@1.1.1', 'plain@1.0.0', 'eventsource@1.1.0', ...scoped]
+  const entries = ['eventsource@1.1.1', 'plain@1.0.0', 'eventsource@1.1.0', 'eventsource@1.1.2', ...scoped]
   const req = {routeParams: {}, json: async () => entries}
   let result
   await runInCtx({logger}, check, req, {json: value => { result = value }})
   assert.deepEqual(Object.keys(result), entries)
+  assert.equal(result['eventsource@1.1.0'], 'deny')
+  assert.equal(result['eventsource@1.1.2'], undefined)
   assert.equal(denials.length, 3)
 })
 
@@ -360,10 +362,13 @@ test('limits fixed and chunked bulk bodies in bytes before checking packages', a
   })
   await app.start()
   const url = 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk'
-  const chunked = async suffix => {
-    const req = http.request(url, {method: 'POST'})
+  const splitPost = async (suffix, length) => {
+    const headers = length && {'content-length': length}
+    const req = http.request(url, {method: 'POST', headers})
     const split = body.indexOf('é') + 1
     req.write(body.subarray(0, split))
+    // Decode another complete body while this request has a partial UTF-8 character.
+    if (length) await request({url, method: 'POST', body: '[]'})
     req.write(body.subarray(split))
     req.end(suffix)
     const [res] = await once(req, 'response')
@@ -373,11 +378,12 @@ test('limits fixed and chunked bulk bodies in bytes before checking packages', a
   }
   try {
     await assert.rejects(request({url, method: 'POST', body: body + ' '}), {statusCode: 400})
-    assert.equal(await chunked(' '), 400)
+    assert.equal(await splitPost(' '), 400)
     assert.equal(app.cache.size(), 0)
-    assert.equal(await chunked(''), 200)
+    assert.equal(await splitPost(''), 200)
+    assert.equal(await splitPost('', body.length), 200)
     assert.equal((await request({url, method: 'POST', body})).body, '{}')
-    assert.deepEqual(seen, ['é', 'é'])
+    assert.deepEqual(seen, ['é', 'é', 'é'])
   } finally {
     await app.stop()
   }
