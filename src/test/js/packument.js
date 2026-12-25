@@ -453,6 +453,30 @@ test('reuses only plain regexes within one package and preserves predicate order
   assert.deepEqual(await check([{deny: {name: /^@team/}}]), ['deny', false])
 })
 
+test('keeps rule order across groups of package misses discovered on different releases', async () => {
+  const cacheScope = createCacheScope(false)
+  try {
+    const pipeline = await getPipeline([
+      {allow: {version: '1'}},
+      {deny: {name: /^other/}},
+      {deny: {name: /pkg$/, org: /^other/}},
+      {warn: {org: /^other/, cond: 'or', version: '2'}},
+      {deny: {'!name': /pkg$/}},
+      {deny: {'!org': /^team$/}},
+      {deny: {version: '4'}}
+    ], {ranges: cacheScope.semver.configured})
+    const keys = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0']
+    const check = async org => {
+      const name = org + '/pkg'
+      const versions = Object.fromEntries(keys.map(version => [version, {name, version}]))
+      const result = await getDirectives({cacheScope}, {packument: {name, versions}, boundContext: {name, org, pipeline}})
+      return keys.map(key => result[key]?.policy)
+    }
+    assert.deepEqual(await check('@team'), ['allow', 'warn', undefined, 'deny', undefined])
+    assert.deepEqual(await check('@other'), ['allow', 'deny', 'deny', 'deny', 'deny'])
+  } finally { cacheScope.stop() }
+})
+
 test('keeps all matching name ranges and negates their union once', async () => {
   const name = '@team/pkg'
   const versions = Object.fromEntries(['1.0.0', '2.0.0', '3.0.0'].map(version => [version, {name, version}]))

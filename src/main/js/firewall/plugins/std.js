@@ -26,7 +26,7 @@ const deferred = Symbol('deferred')
 const fixedName = p => typeof p === 'string' ? p.indexOf('@', 1) < 0 : reusable(p)
 
 export const packageMatches = (opts, name, org) => {
-  const match = {name: matchPackageName(opts, name, true), org: undefined, skip: false}
+  const match = {name: matchPackageName(opts, name, true), org: undefined, skip: false, last: undefined}
   if (match.name === undefined && opts.name?.every(fixedName)) match.name = deferred
   if (opts.org?.every(p => typeof p === 'string')) match.org = matchByOrg(opts, org)
   else if (opts.org?.every(reusable)) match.org = deferred
@@ -74,7 +74,7 @@ export const matchEntry = ({boundContext: {org} = {}, now, timestamp}, entry, op
   if ((nameMatch ?? matchByName(opts, name, version, cache)) === decisive) return decisive
   if (matched?.org === deferred) {
     matched.org = matchByOrg(opts, org)
-    matched.skip = !decisive && !opts.name && !matched.org
+    matched.skip = !decisive && !matched.org && (!opts.name || matched.name === true)
   }
   if ((matched?.org ?? matchByOrg(opts, org)) === decisive ||
       signed(matchByLicense(opts, license), not?.license) === decisive ||

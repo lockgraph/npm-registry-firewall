@@ -278,9 +278,16 @@ const evaluate = (run, entry, start = 0, end = run.pipeline.length) => {
   const {ctx, pipeline} = run
   const version = run.ranges && parsedVersion(entry.version, run.cache)
   for (let i = start; i < end; i++) {
+    const matched = run.matched?.[i]
+    // Remember consecutive package-wide misses as later releases reach more rules.
+    if (matched?.skip) {
+      i = matched.last ?? i
+      while (i + 1 < end && run.matched[i + 1]?.skip) i++
+      matched.last = i
+      continue
+    }
     if (run.ranges?.[i] && !matchSets(version, run.ranges[i])) continue
-    const step = pipeline[i], matched = run.matched?.[i]
-    if (matched?.skip) continue
+    const step = pipeline[i]
     try {
       const result = runRule(run, entry, step, matched)
       if (!result) continue
