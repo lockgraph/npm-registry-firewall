@@ -1,3 +1,8 @@
+## [2.17.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.1...v2.17.2) (2026-12-25)
+
+### Fixes & improvements
+* fix: address CodeQL findings and improve post-release verification ([7930557b](https://github.com/lockgraph/npm-registry-firewall/commit/7930557b50f5395d8345992fbb01fcfbce189ae1))
+
 ## [2.17.1](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.0...v2.17.1) (2026-12-25)
 
 ### Fixes & improvements
