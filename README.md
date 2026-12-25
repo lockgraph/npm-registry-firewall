@@ -79,7 +79,7 @@ registries, lockfile URLs, local caches and direct Git or tarball dependencies.
 | Verify decisions, manage caches and monitor the proxy | [Operations][operations] |
 | Run tests and benchmarks or contribute | [Development][development] |
 
-[Issues](https://github.com/lockgraph/npm-registry-firewall/issues) · [Security policy][security]
+[Issues](https://github.com/lockgraph/npm-registry-firewall/issues) · [Security policy and threat model][security]
 
 [configuration]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/configuration.md
 [profiles]: https://github.com/lockgraph/npm-registry-firewall/blob/master/guides/configuration.md#multiple-profiles
