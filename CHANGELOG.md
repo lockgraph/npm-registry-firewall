@@ -1,3 +1,12 @@
+## [2.17.3](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.2...v2.17.3) (2026-12-25)
+
+### Fixes & improvements
+* perf: index exact releases and reuse compiled package ranges ([205fafac](https://github.com/lockgraph/npm-registry-firewall/commit/205fafac8bc1565deaaa6fdd37e3ce0dec35d275))
+* perf: skip groups of non-matching package rules across versions ([656f9595](https://github.com/lockgraph/npm-registry-firewall/commit/656f9595413fcdc890bcf58b20b40cdcf06c5c2d))
+* fix: reject unsupported policy patterns and align public API types ([7de054f4](https://github.com/lockgraph/npm-registry-firewall/commit/7de054f4c62c7e31793f14d9ae96e4c47048b4e0))
+* perf: reduce bulk grouping and HTTP body decoding overhead ([f91abc58](https://github.com/lockgraph/npm-registry-firewall/commit/f91abc5828c7ece90b6b89456cc39c9f5b27460f))
+* perf: deduplicate bulk policy checks and reduce parsing allocations ([657d94f9](https://github.com/lockgraph/npm-registry-firewall/commit/657d94f9cfbd1fbb6c7e424210b6d6b841f4f65f))
+
 ## [2.17.2](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.1...v2.17.2) (2026-12-25)
 
 ### Fixes & improvements
