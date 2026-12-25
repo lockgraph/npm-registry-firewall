@@ -25,6 +25,7 @@ const readPackument = async (ctx, {buffer, headers}, name, loaded) => {
   try {
     const data = encoding === 'gzip' ? await shareInFlight(ctx, buffer, () =>
       time(ctx, ctx.inflater?.run || inflatePackument, `unzip packument ${name}`, buffer, loaded.reserve)) : buffer
+    if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
     if (limits.packumentMaxDecodedBytes && data.length > limits.packumentMaxDecodedBytes) throw upstreamError(ctx, 'oversized')
     // Plain JSON, custom codecs and independent plugin copies pay before parsing.
     if (loaded.charge && !loaded.charge.bytes) loaded.reserve(data.length)

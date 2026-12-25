@@ -66,6 +66,7 @@ const inflateBudgeted = async (ctx, buffer, limit, reserve) => {
   let size = 0
   stream.end(buffer)
   for await (const chunk of stream) {
+    if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
     size += chunk.length
     if (limit && size > limit) throw upstreamError(ctx, 'oversized')
     reserve(chunk.length)
@@ -95,12 +96,23 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
     } else consecutive = 0
     job.resolve()
   }, small && next)
+  const waitForWarmup = (job, pending) => {
+    const cancel = () => {
+      // A slot may already be reserved before the waiter resumes.
+      if (!waiting.delete(job)) return
+      small?.delete(job)
+      bytes -= job.bytes
+      job.reject(httpError(SERVICE_UNAVAILABLE))
+    }
+    pending.add(cancel)
+    return job.promise.finally(() => pending.delete(cancel))
+  }
   return {
     slots,
     stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, smallActive, smallQueued: small?.size || 0,
       concurrency: slots.limit, capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
     async run(ctx, buffer, reserve) {
-      if (stopped) throw httpError(SERVICE_UNAVAILABLE)
+      if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
       const isSmall = small && buffer.length <= inflateSmallBytes
       let start
       if (!slots.take()) {
@@ -112,8 +124,9 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
         waiting.add(job)
         if (isSmall) small.add(job)
         bytes += job.bytes
+        const pending = ctx.round?.pending
         if (ctx.telemetry) start = performance.now()
-        await job.promise
+        await (pending ? waitForWarmup(job, pending) : job.promise)
       } else if (isSmall) smallActive++
       try {
         if (start !== undefined) pushMetric('inflate-wait', performance.now() - start, ctx)

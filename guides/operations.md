@@ -167,9 +167,9 @@ requests during startup. `GET /ready` returns 503 during the pass and 200 afterw
 and do not prevent readiness.
 
 `warmup.timeout` defaults to 30000 ms per pass. Timeout or shutdown cancels the pass's registry
-requests and queued audit checks. Refresh waits for the previous pass to settle, including
-hooks and cancelled requests still queued in a custom agent. Readiness and shutdown can
-proceed while these finish.
+requests, queued audit checks and queued decompressions. Refresh waits for the previous
+pass to settle, including hooks and cancelled requests still queued in a custom agent.
+Readiness and shutdown can proceed while these finish.
 
 ### Popularity provider
 

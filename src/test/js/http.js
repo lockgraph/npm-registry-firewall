@@ -678,6 +678,58 @@ test('bounds small-job overtaking and releases failed reservations after a live 
   queue.stop()
 })
 
+test('frees queued warmup bytes on timeout while the inflater is still busy', async () => {
+  const small = gzipSync('pkg'), large = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 1, inflateSmallBytes: small.length,
+    inflateQueueSize: 2, inflateQueueBytes: large.length + small.length})
+  const round = {pending: new Set()}
+  const active = queue.run({}, large)
+  const first = queue.run({}, large)
+  const expired = assert.rejects(queue.run({round}, small), {statusCode: 503})
+  round.cancelled = true
+  for (const cancel of round.pending) cancel()
+  const late = assert.rejects(queue.run({round}, small), {statusCode: 503})
+  const {active: running, queued, queuedBytes, smallQueued} = queue.stats()
+  const replacement = queue.run({}, small)
+  await Promise.all([active, first, expired, late, replacement])
+  assert.deepEqual([running, queued, queuedBytes, smallQueued], [1, 1, large.length, 0])
+  assert.equal(round.pending.size, 0)
+  assert.equal(queue.stats().queuedBytes, 0)
+  queue.stop()
+})
+
+test('cancels a reserved warmup slot without releasing queue bytes twice', async () => {
+  const data = gzipSync('pkg')
+  const queue = createInflater({inflateConcurrency: 1, inflateSmallBytes: data.length,
+    inflateQueueSize: 1, inflateQueueBytes: data.length})
+  const round = {pending: new Set()}
+  const active = queue.run({}, data)
+  const skipped = assert.rejects(queue.run({round}, data), {statusCode: 503})
+  queue.slots.limit = 2
+  queue.slots.drain()
+  round.cancelled = true
+  for (const cancel of round.pending) cancel()
+  const next = queue.run({}, data)
+  assert.equal(queue.stats().queuedBytes, data.length)
+  await Promise.all([active, skipped, next])
+  assert.equal(round.pending.size, 0)
+  assert.equal(queue.stats().smallActive, 0)
+  assert.equal(queue.stats().queuedBytes, 0)
+  queue.stop()
+})
+
+test('stops charging streamed output when refresh expires mid-inflate', async () => {
+  const queue = createInflater({inflateConcurrency: 1})
+  const round = {refresh: true}
+  let charged = 0
+  const active = queue.run({round}, gzipSync(chunk), bytes => { charged += bytes })
+  round.cancelled = true
+  await assert.rejects(active, {statusCode: 503})
+  assert.equal(charged, 0)
+  assert.equal(queue.stats().active, 0)
+  queue.stop()
+})
+
 test('skips cancelled warmup jobs and rejects pending inflates on stop', async () => {
   const input = gzipSync(chunk)
   const queue = createInflater({inflateConcurrency: 1, inflateQueueSize: 2, inflateQueueBytes: input.length * 2})
@@ -791,6 +843,28 @@ test('charges decoded gzip members once per shared parse and releases partial ou
   } finally {
     inflater.stop()
     cacheScope.stop()
+  }
+})
+
+test('skips parsing cancelled metadata after an active inflate', async () => {
+  const {registry, close} = await createRegistry()
+  const config = {performance: {packumentBudgetBytes: 4096}}
+  const cacheScope = createCacheScope({ttl: 10000}, {config})
+  const round = {hits: new Map(), pending: new Set()}
+  const inflater = {async run() {
+    round.cancelled = true
+    return Buffer.from('invalid JSON')
+  }}
+  try {
+    const bound = {registry, name: 'd', packumentPrefix: 'packument:'}
+    await assert.rejects(loadPackument({config, cacheScope, round, inflater}, bound, true), {statusCode: 503})
+    assert.equal(cacheScope.budget.peak, 0)
+    assert.equal(cacheScope.cache.size(), 0)
+    assert.equal(round.hits.size, 0)
+  } finally {
+    cacheScope.stop()
+    closeAgents(config)
+    await close()
   }
 })
 
