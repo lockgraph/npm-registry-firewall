@@ -277,9 +277,10 @@ HTTP 502, upstream inactivity with 504 and a total deadline with 408. Once strea
 has started, it closes the connection instead. The firewall does not retry failed transfers.
 
 Native gunzip enforces the decoded limit across gzip members during decompression.
-The chunk estimate is capped by `inflateMaxChunkBytes`, the decoded limit and
-the final gzip member's reported size plus one byte to avoid a second allocation.
-Small estimates use the codec default. A custom codec allocates its output before the size check.
+The firewall multiplies the compressed size by `inflateRatio` and caps the estimate
+at `inflateMaxChunkBytes` and the decoded limit. The final gzip member's reported
+size can lower the estimate. Native buffers can shrink to 4 KiB for small responses.
+A custom codec allocates its output before the size check.
 
 The budget counts native gzip output as chunks arrive and plain or custom-decoded JSON
 before parsing. Readers sharing a parse count once until the last evaluation finishes.

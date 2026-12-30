@@ -1273,6 +1273,12 @@ test('bounds the gunzip estimate independently of the reported size', () => {
   assert.equal(estimate(48000, {inflateRatio: 64, inflateMaxChunkBytes: 32768}), 32768)
   assert.equal(estimate(48000, undefined, 24000), 24000)
   assert.equal(estimate(0), undefined)
+  assert.equal(estimate(1023), undefined)
+  assert.equal(estimate(1024), 4096)
+  assert.equal(estimate(4095), 4096)
+  assert.equal(estimate(4096), undefined)
+  assert.equal(estimate(1024, undefined, 2048), undefined)
+  assert.equal(estimate(1024, {inflateRatio: 64, inflateMaxChunkBytes: 0}), undefined)
 })
 
 test('keeps gunzip output intact across chunk sizes and rejects truncation', async () => {
@@ -1287,6 +1293,11 @@ test('keeps gunzip output intact across chunk sizes and rejects truncation', asy
   }
   const joined = Buffer.concat([input, gzipSync('!')])
   assert.deepEqual(await gunzip({}, joined), Buffer.concat([body, Buffer.from('!')]))
+  const first = Buffer.alloc(65536), last = Buffer.alloc(2048)
+  const members = Buffer.concat([gzipSync(first), gzipSync(last)])
+  assert.equal(inflateOptions(members).chunkSize, 4096)
+  assert.deepEqual(await gunzip({}, members), Buffer.concat([first, last]))
+  await assert.rejects(gunzip({}, members, first.length))
   const invalid = Buffer.from(input)
   invalid.writeUInt32LE(0xffffffff, invalid.length - 4)
   await assert.rejects(gunzip({}, invalid))

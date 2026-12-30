@@ -10,18 +10,20 @@ import {pushMetric} from './metric.js'
 
 // Keep room for deflate lookahead even on tiny inputs.
 const minGzipWindow = 1024
+// Avoid a full 16 KiB allocation for small registry responses.
+const smallInflateChunk = 4 * 1024
 
-// The last gzip member can only shrink the estimate. Leave one byte free
-// so an exact fit doesn't trigger another allocation.
+// The trailer can only shrink the estimate. Leave one byte free for an exact fit.
 export const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = defaults, maxOutputLength) => {
-  const chunk = zlib.constants.Z_DEFAULT_CHUNK
+  const options = maxOutputLength ? {maxOutputLength} : {}
   let chunkSize = Math.min(buffer.length * inflateRatio, inflateMaxChunkBytes, maxOutputLength || Infinity)
-  if (chunkSize > chunk && Buffer.isBuffer(buffer) && buffer.length >= 4) {
+  if (chunkSize >= smallInflateChunk && Buffer.isBuffer(buffer) && buffer.length >= 4) {
     const size = buffer.readUInt32LE(buffer.length - 4)
+    // A very small trailer may describe only the last member of a larger gzip file.
+    if (size >= buffer.length && size < smallInflateChunk) options.chunkSize = smallInflateChunk
     chunkSize = Math.min(chunkSize, size + 1)
   }
-  const options = maxOutputLength ? {maxOutputLength} : {}
-  if (chunkSize > chunk) options.chunkSize = chunkSize
+  if (chunkSize > zlib.constants.Z_DEFAULT_CHUNK) options.chunkSize = chunkSize
   return options
 }
 
