@@ -115,6 +115,8 @@ const snapshot = ([, opts]) => {
     username: copy(opts.username), dateRange: copy(opts.dateRange)
   }
   rule[nameGroup] = groupRanges(rule)
+  // Decision tables can outlive a snapshot. Share only the immutable public fields.
+  rule.decision = Object.freeze({policy: rule.policy, pluginName: stdPlugin.name})
   return rule
 }
 
@@ -248,12 +250,13 @@ const selectVersions = (parsed, targets, plan, pipeline) => {
 }
 
 // Missing, allowed by default and explicitly denied are distinct outcomes.
-const decisionsFor = (versions, keys, results) => {
+const decisionsFor = (versions, keys, results, plan) => {
   const decisions = new Map()
   for (let i = 0; i < keys.length; i++) {
     const version = keys[i], rule = results[i]
     if (rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
-    decisions.set(version, rule ? {policy: rule.policy, pluginName: rule.pluginName} : false)
+    if (!rule) decisions.set(version, false)
+    else decisions.set(version, plan ? rule.options.decision : {policy: rule.policy, pluginName: rule.pluginName})
   }
   return decisions
 }
@@ -318,7 +321,7 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const pipeline = plan?.select(name, parsed.uniform)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline, uniform: parsed.uniform})
   const denied = deniedMessages(ctx, source.name, results, keys, transient)
-  if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
+  if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results, plan), denied}
   // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.
   if (prefetch && parsed.complete && !extensions) {
     return {deps: getDeps(source, depsLimit, ctx.cacheScope?.semver, keys, results), denied}

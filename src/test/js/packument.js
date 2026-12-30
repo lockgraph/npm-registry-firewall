@@ -1,6 +1,7 @@
 import {Buffer} from 'node:buffer'
 import { assert, testFactory, objectContaining } from '../test-utils.js'
 import {createCacheScope} from '../../main/js/cache.js'
+import {getByteLength} from '../../main/js/util.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
 import {getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engine/packument.js'
@@ -278,6 +279,30 @@ test('shares the source but isolates selected versions and validates the whole p
   versions['2.0.0'].version = 'unknown'
   await assert.rejects(check('1.0.0'), {statusCode: 502})
   cacheScope.stop()
+})
+
+test('shares immutable static decisions but budgets each version independently', async () => {
+  const name = 'pkg', versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0', '4.0.0']) {
+    versions[version] = {name, version, dist: {tarball: 'url'}}
+  }
+  const pipeline = await getPipeline([{deny: {version: '1 || 3'}}, {warn: {version: '2'}}])
+  const boundContext = {name, pipeline, packumentPrefix: 'raw:'}
+  const cacheScope = createCacheScope({ttl: 60000, limit: 65536})
+  const {cache} = cacheScope
+  try {
+    const buffer = Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+    cache.add('raw:pkg', {headers: {}, buffer})
+    const {decisions, denied} = await getPackument({cacheScope, logger: {info() {}}}, {boundContext, check: true})
+    const [first, second, third, fourth] = decisions.values()
+    assert.equal(first, third)
+    assert.throws(() => { first.policy = 'allow' }, TypeError)
+    assert.equal(second.policy, 'warn')
+    assert.equal(fourth, false)
+    const independent = new Map([...decisions].map(([key, value]) => [key, value && {...value}]))
+    const {id} = cache.store.get('raw:pkg').policy
+    assert.equal(cache.byteLength(), buffer.length + getByteLength({id, denied, decisions: independent}))
+  } finally { cacheScope.stop() }
 })
 
 test('only caches complete policy tables when space becomes available', async () => {

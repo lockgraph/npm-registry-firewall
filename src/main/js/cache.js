@@ -233,6 +233,19 @@ export const cached = (ctx, name, cb, ttl, accept) => shareInFlight(ctx, name, a
   return fill(ctx, scope, store, {name, cb, accept, ttl: scope.split && !custom ? undefined : ttl})
 })
 
+// Charge every version even when several share a decision. Avoid stacking the entire map.
+const viewBytes = view => {
+  const {decisions, denied} = view.result
+  if (!decisions) return getByteLength(view)
+  let bytes = getByteLength([view.id, denied])
+  const costs = new Map()
+  decisions.forEach((value, version) => {
+    if (!costs.has(value)) costs.set(value, getByteLength(value))
+    bytes += version.length * 2 + costs.get(value)
+  })
+  return bytes
+}
+
 export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinity}) => {
   const store = new Map()
   let totalByteLength = 0
@@ -289,7 +302,7 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         if (previous && (!result.body || previous.result.body)) return
         const view = {id, result}
         if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
-        const bytes = getByteLength(view) - (previous ? getByteLength(previous) : 0)
+        const bytes = viewBytes(view) - (previous ? viewBytes(previous) : 0)
         if (reserve(entry, bytes, result)) entry[slot] = view
       },
       // A warm dependency list stays warm until the earliest expiry or a removal.
