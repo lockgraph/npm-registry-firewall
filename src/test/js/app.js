@@ -1,10 +1,12 @@
 import http from 'node:http'
+import {connect} from 'node:net'
 import {Buffer} from 'node:buffer'
 import {once} from 'node:events'
 import {assert, testFactory, transport, objectContaining, sleep, smokeOnly} from '../test-utils.js'
 import {createRegistry} from '../fixtures/registry.js'
 import {advisory, createApp, createServer, request, runInCtx} from '../../main/js/index.js'
 import {createCacheScope} from '../../main/js/cache.js'
+import {getPipeline} from '../../main/js/firewall/engine/common.js'
 import {makeDeferred} from '../../main/js/util.js'
 
 const test = testFactory('app', import.meta, async () => {
@@ -270,6 +272,23 @@ test('evaluates a package once per bulk request in input order', async ({registr
   assert.equal(denials.length, 3)
 })
 
+test('rechecks static bulk rules when a worker takes the next package after waiting', async ({registry}) => {
+  const rules = [{deny: {name: ['plain', 'root1']}}, {warn: {name: 'root*'}}]
+  const pipeline = await getPipeline(rules)
+  const config = {performance: {bulkConcurrency: 2}, log: {level: 'error'}}
+  const ctx = {config, pipelines: new Map([[rules, pipeline]])}
+  const req = {routeParams: {}, json: () => ['plain@1.0.0', 'root1@1.0.0', 'root2@1.0.0']}
+  let policies
+  const check = () => runInCtx(ctx, advisory({registry, rules}), req, {json: value => { policies = Object.values(value) }})
+  const pending = check()
+  await Promise.resolve() // The first two reads have started.
+  pipeline[0][1].name[1] = 'root2'
+  await pending
+  assert.deepEqual(policies, ['deny', 'deny', 'deny'])
+  await check()
+  assert.deepEqual(policies, ['deny', 'warn', 'deny'])
+})
+
 test('preserves duplicate bulk filter calls and the last input decision', async ({registry}) => {
   let calls = 0, result
   const filter = () => ++calls === 1
@@ -340,13 +359,13 @@ test('keeps requested versions and stops scheduling bulk extensions after discon
 test('bounds bulk bodies and array length before package lookups', async ({send, base}) => {
   const post = body => send('/registry/_check/bulk', {method: 'POST', body})
   await assert.rejects(post('['), {statusCode: 400})
-  // A declared overflow must get a response before we send any payload.
-  const req = http.request(base + '/registry/_check/bulk', {method: 'POST', headers: {'content-length': 1024 * 1024 + 1}})
-  req.flushHeaders()
-  const [res] = await once(req, 'response')
-  res.resume()
-  req.destroy()
-  assert.equal(res.statusCode, 400)
+  // Send only headers, even when the runtime's HTTP client buffers them.
+  const socket = connect(Number(new URL(base).port), '127.0.0.1')
+  try {
+    socket.write(`POST /registry/_check/bulk HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${1024 * 1024 + 1}\r\n\r\n`)
+    const [response] = await once(socket, 'data')
+    assert.match(response.toString(), /^HTTP\/1\.1 400 /)
+  } finally { socket.destroy() }
   await assert.rejects(post(JSON.stringify(Array(4097).fill('missing@1'))), {statusCode: 400})
   assert.equal((await send('/healthcheck')).statusCode, 200)
 })

@@ -144,6 +144,22 @@ const signature = ({policy, cond, version, [negated]: not, name, org, license, u
 
 const serialize = (_, value) => value instanceof RegExp ? [value.source, value.flags] : value
 
+// Most packages miss every literal name. Keep the original order for hits and mixed metadata.
+const indexRules = rules => {
+  const steps = rules.map(rule => [stdPlugin, rule, rule])
+  const names = new Set()
+  const fallback = steps.filter(([, rule]) => {
+    if (rule.cond === 'or' || rule[negated]?.name) return true
+    if (!rule.name?.every(p => typeof p === 'string' && !p.includes('*'))) return true
+    for (const pattern of rule.name) {
+      const at = pattern.indexOf('@', 1)
+      names.add(at < 0 ? pattern : pattern.slice(0, at))
+    }
+    return false
+  })
+  return (name, uniform) => uniform && !names.has(name) ? fallback : steps
+}
+
 // The rules used after an asynchronous read must match the key chosen before it.
 const staticPlan = ({pipeline, entrypoint}, base, depsLimit) => {
   let saved = snapshots.get(pipeline)
@@ -157,7 +173,7 @@ const staticPlan = ({pipeline, entrypoint}, base, depsLimit) => {
     if (pipeline.some(dynamic)) return
     const rules = pipeline.map(snapshot)
     const id = sha256(JSON.stringify(rules.map(signature), serialize))
-    saved = {rules, id, pipeline: rules.map(rule => [stdPlugin, rule, rule])}
+    saved = {rules, id, select: indexRules(rules)}
     snapshots.set(pipeline, saved)
   }
   // Version checks never render URLs. The source key already scopes credentials and registries.
@@ -165,7 +181,7 @@ const staticPlan = ({pipeline, entrypoint}, base, depsLimit) => {
   const view = saved.view
   if (view && view.base === base && view.entrypoint === entrypoint && view.depsLimit === depsLimit) return view
   const id = JSON.stringify([base, entrypoint, depsLimit, saved.id])
-  saved.view = {base, entrypoint, depsLimit, id, pipeline: saved.pipeline}
+  saved.view = {base, entrypoint, depsLimit, id, select: saved.select}
   return saved.view
 }
 
@@ -299,7 +315,8 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   if (views && parsed.complete && parsed.uniform) views.versions(packumentPrefix + name, raw, parsed.keys)
   const {source} = parsed
   const keys = selectVersions(parsed, targets, plan, boundContext.pipeline)
-  const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline: plan?.pipeline, uniform: parsed.uniform})
+  const pipeline = plan?.select(name, parsed.uniform)
+  const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline, uniform: parsed.uniform})
   const denied = deniedMessages(ctx, source.name, results, keys, transient)
   if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results), denied}
   // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.

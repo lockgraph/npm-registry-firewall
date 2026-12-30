@@ -92,8 +92,8 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
 
   // A slow registry occupies one slot. Each worker drains synchronous hits before waiting.
   let i = 0
-  const work = async () => {
-    let lookup, common
+  const work = async lookup => {
+    let common
     try {
       while (i < jobs.length && !res.destroyed && !res.writableEnded) {
         const group = jobs[i++]
@@ -113,8 +113,12 @@ const checkBulk = async (ctx, res, data, {registry, rules, token}) => {
     }
   }
   const workers = []
+  // Share only the synchronous start. Custom loggers and stores can change rules on lookup.
+  const reuse = shared && !ctx.logger && (ctx.cacheScope?.views || isNoCache(ctx))
+  let initial
   while (i < jobs.length && workers.length < bulkConcurrency && !res.destroyed && !res.writableEnded) {
-    workers.push(work())
+    if (reuse && !initial) initial = policyBatch(ctx, pipeline)
+    workers.push(work(initial))
   }
   await Promise.all(workers)
   const result = {}

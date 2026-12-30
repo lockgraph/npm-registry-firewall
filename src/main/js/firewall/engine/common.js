@@ -109,12 +109,12 @@ const pruneRanges = (run, keys, cache) => {
   run.ranges = run.pipeline.length > 1 ? ranges.filter(retained) : undefined
 }
 
-const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform}) => {
-  const extensions = pipeline.some(isExtension)
+const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform, pipeline: snapshot}) => {
+  const extensions = !snapshot && pipeline.some(isExtension)
   const {versions} = packument
   const name = boundContext?.name || packument.name
   // Extensions may change entries or rules. Registry metadata can contain mixed names.
-  const audit = pipeline.some(([plugin]) => plugin === auditPlugin)
+  const audit = !snapshot && pipeline.some(([plugin]) => plugin === auditPlugin)
   const standard = !extensions && !audit
   const checkPackage = !extensions && (keys.length > 1 || pipeline.length > 1) &&
     pipeline.some(([plugin, opts]) => plugin === stdPlugin && (opts.name || opts.org))

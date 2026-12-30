@@ -162,6 +162,9 @@ test('a remaining static rule agrees with full evaluation on every release', asy
     await check({'!name': ['@other/*@1', '@other/*@2']})
     await check({name: ['@team/pkg@1', '@team/pkg-extra@2']})
     await check({name, version, cond: 'or'})
+    await check({name: 'other', version, cond: 'or'})
+    await check({'!name': 'other'})
+    await check({name: ['other', '@team/*']})
     await check({name, org})
     await check({name: /missing/})
     await check({license: 'mit', version})
@@ -178,6 +181,7 @@ test('a remaining static rule agrees with full evaluation on every release', asy
     await check({username: 'a'})
     await check({license: 'osi', '!username': 'a', cond: 'or'})
     versions['2.0.0'].name = 'other'
+    await check({name: 'other'})
     await check({name, version})
     await check({name: ['@team/pkg@1', '@team/pkg@2']})
   } finally { cacheScope.stop() }
