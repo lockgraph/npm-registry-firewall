@@ -105,6 +105,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--concurrency=N` | Concurrent keep-alive clients, default 32. |
 | `--info` | Format info logs in the proxy and discard them before terminal I/O. Defaults to error logging. |
 | `--idle=MS` | Pause between forced GCs after each round. Defaults to 1000 ms with `--memory` or multiple rounds, otherwise zero. |
+| `--sustained` | Skip pauses and forced GC between rounds. Wait `--idle` once after traffic stops and capture `idle` before shutdown. |
 | `--packages=N`, `--versions=N` | Pool size and releases per package, with at least two releases. |
 | `--dependencies=N` | Direct dependencies selected from the pool. |
 | `--bytes=N`, `--payload=N` | Description bytes per release before compression and large pass-through response bytes. |
@@ -116,7 +117,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 Each JSON line covers one round. For sustained load and shutdown measurements, try
 
 ```sh
-npm run bench:local -- --core --memory --mixed --packages=64 --bytes=256 --requests=1024 --rounds=6 --idle=350
+npm run bench:local -- --core --memory --ci --cold --jobs=16 --dependencies=256 --packages=512 --versions=96 --info --sustained --rounds=40 --idle=10000
 ```
 
 - `rps` counts HTTP requests, including one per bulk POST. Client p95/p99 use milliseconds
@@ -124,18 +125,20 @@ npm run bench:local -- --core --memory --mixed --packages=64 --bytes=256 --reque
 - Compare `registryReads` with `count` for shared reads without storage. `registryBytes` counts
   upstream metadata bytes before decoding. `responseBytes` is the mean response body size.
   Cold audit runs report `auditRequests` and `maxBatchSize`.
-- Memory uses MiB. `busy` captures load completion before forced GC. Top-level readings follow
-  GC and the idle interval. Only the last reading follows shutdown (`stopped: true`).
+- Memory uses MiB. `busy` captures load completion. Top-level readings follow each round
+  and any forced GC. Only the last reading follows shutdown (`stopped: true`).
   `peakMB` is peak RSS since process start.
 - `heapMB` measures used V8 heap, `heapTotalMB` its capacity. Where available,
   `v8BytesPerRequest` includes temporary allocations. Array buffers count toward external memory.
 - With `--memory`, runtimes that expose `process.getActiveResourcesInfo()` also report
-  `resources` after each idle interval. Check for sockets and timers that survive shutdown.
+  `resources` at each round boundary. Check for sockets and timers that survive shutdown.
   The benchmark's IPC pipe stays open until the last result reaches the parent.
 
-On macOS, if RSS stays high as heap and buffers shrink, compare a run prefixed with
-`MallocMediumZone=0`. The effect depends on the [allocator](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c)
-and OS version. Check throughput and tail latency alongside RSS.
+On macOS, if RSS stays high as heap and buffers shrink, check physical footprint and
+resident malloc regions with `vmmap -summary <proxy-pid>`. For a diagnostic comparison,
+prefix the command with `MallocMediumZone=0 MallocMaxMagazines=1`. These process-wide
+[allocator](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c)
+settings depend on the OS version. Compare footprint, throughput and p99 alongside RSS.
 
 ## Optional µWS transport
 

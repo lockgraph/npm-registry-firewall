@@ -78,7 +78,9 @@ const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
 const memory = process.argv.includes('--memory')
+const sustained = process.argv.includes('--sustained')
 const idleMs = number('idle', memory || rounds > 1 ? 1000 : 0, 0)
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const length = number('versions', latest ? 512 : bulk ? 64 : many || jobs ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
 assert(!jobs || ![rotating, filter, audit, policy, denied, bulk, many, prefetch, license, publisher,
   option('requests') !== undefined, process.argv.includes('--gzip')].some(Boolean), 'Use --ci separately from other scenarios')
@@ -172,15 +174,23 @@ async function serve(root, registry, mode, dir) {
     const allocatedBytes = allocated === undefined ? undefined : getHeapStatistics().total_allocated_bytes - allocated
     const busy = snapshot()
     const last = round === rounds
+    // Measure the idle service before shutdown or forced collection can release memory.
+    let idle
+    if (sustained && last) {
+      await pause(idleMs)
+      idle = snapshot(memory)
+    }
     if (last) await app.stop()
-    global.gc()
-    if (idleMs) {
-      await new Promise(resolve => setTimeout(resolve, idleMs))
+    if (!sustained || last) {
       global.gc()
+      if (idleMs) {
+        await pause(sustained ? 0 : idleMs)
+        global.gc()
+      }
     }
     const after = snapshot(memory)
     const peakMB = mib(process.resourceUsage().maxRSS * 1024)
-    process.send({round, idleMs, stopped: last, busy, allocatedBytes, cpu: user + system,
+    process.send({round, idleMs, sustained, stopped: last, busy, idle, allocatedBytes, cpu: user + system,
       peakMB, ...after, performance: app.config.performance, samples})
     if (!last) await once(process, 'message')
   }
