@@ -126,7 +126,7 @@ const planRules = (ctx, pipeline, {boundContext, packument, keys, uniform, pipel
     pipeline = pipeline.filter(([plugin, opts]) => {
       if (plugin !== stdPlugin) return true
       if (!standard) return mayMatchName(opts, name)
-      const match = (opts.name || opts.org) && packageMatches(opts, name, boundContext?.org)
+      const match = (opts.name || opts.org) && packageMatches(opts, name, boundContext?.org, !!snapshot)
       if (opts.cond !== 'or' && (match?.name === false || match?.org === false)) return false
       matched.push(match)
       return true

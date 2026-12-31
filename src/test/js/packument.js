@@ -156,6 +156,9 @@ test('a remaining static rule agrees with full evaluation on every release', asy
   try {
     const version = '>=2.0.0-rc.1 <3'
     await check({name: /pkg$/, org: /^team$/, version})
+    await check({name: ['other', /pkg$/g], org: [/^other/, /^team$/y]})
+    await check({name: [/missing/, '@team/pkg@2'], '!org': ['other', /^third$/]})
+    await check({'!name': [/missing/, 'other'], org: [/missing/, 'team'], version})
     await check({'!version': version})
     await check({name: '@team/pkg@2.0.0', version})
     await check({name: ['@team/pkg@1.0.0', '@team/pkg@2.1.0']})

@@ -18,18 +18,18 @@ export const stdPlugin = async args => !!await testFilter(args) && (args.options
 
 setFnName(stdPlugin, 'std-plugin')
 
-// Defer regexes until the rule is reached. Stateful and custom matchers stay per release.
-const reusable = p => plainPattern(p) && !p.global && !p.sticky
-
 const deferred = Symbol('deferred')
+const stateless = p => !p.global && !p.sticky
+const fixedName = p => typeof p === 'string' ? p.indexOf('@', 1) < 0 : stateless(p)
+const checkedName = p => plainPattern(p) && fixedName(p)
+const checkedOrg = p => plainPattern(p) && stateless(p)
 
-const fixedName = p => typeof p === 'string' ? p.indexOf('@', 1) < 0 : reusable(p)
-
-export const packageMatches = (opts, name, org) => {
+// Snapshots contain only validated copies. Stateful patterns still run per release.
+export const packageMatches = (opts, name, org, snapshot) => {
   const match = {name: matchPackageName(opts, name, true), org: undefined, skip: false, last: undefined}
-  if (match.name === undefined && opts.name?.every(fixedName)) match.name = deferred
+  if (match.name === undefined && opts.name?.every(snapshot ? fixedName : checkedName)) match.name = deferred
   if (opts.org?.every(p => typeof p === 'string')) match.org = matchByOrg(opts, org)
-  else if (opts.org?.every(reusable)) match.org = deferred
+  else if (opts.org?.every(snapshot ? stateless : checkedOrg)) match.org = deferred
   return match
 }
 
