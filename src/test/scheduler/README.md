@@ -44,14 +44,15 @@ test doubles. These tests run in process without HTTP traffic or timing threshol
 
 ## Mutation checks
 
-Run StrykerJS from the repository root after installing the scheduler dependencies.
-The semver target also needs the root dev dependencies (`npm ci --ignore-scripts`)
-for the npm semver reference. npm fetches the pinned CLI on demand. Its transitive
-dependencies are outside the project lockfiles. Run in an isolated checkout.
+StrykerJS has a separate [test package](../stryker/package.json) and lockfile.
+Use Node.js 22.18+ on the 22.x line or 24.11+ for this toolchain. Run the
+commands below from the repository root. The scheduler target uses the
+scheduler install above. The semver target also needs the root dev dependencies
+(`npm ci --ignore-scripts`) for the npm semver reference.
 
 ```sh
-NRF_MUTATE=semver npm exec --yes --ignore-scripts --package=@stryker-mutator/core@10.3.0 -- \
-  stryker run src/test/scheduler/stryker.config.js
+npm --prefix src/test/stryker ci --ignore-scripts
+NRF_MUTATE=semver npm --prefix src/test/stryker run mutate
 ```
 
 Select one target per run. Two workers operate on temporary copies and stop
@@ -68,4 +69,9 @@ Read the counts for killed, timed-out and surviving mutants separately.
 Stryker counts timeouts as detected. For example, removing the body of the
 queue drain loop stalls the worker. A survivor can also be equivalent, as
 when a version counter used only for equality changes direction.
-Append `--reporters clear-text,json` for a local `reports/mutation/mutation.json`.
+Append `-- --reporters clear-text,json` for a local `reports/mutation/mutation.json`.
+
+The test package overrides `minimatch` under Stryker and `qs` under its HTTP
+client to pick up advisory fixes outside their declared ranges. When updating
+Stryker, check whether each override is still needed. Run
+`npm --prefix src/test/stryker audit --include=dev` and repeat all four targets.

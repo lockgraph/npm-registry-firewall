@@ -1,0 +1,19 @@
+{
+  "name": "nrf-mutation-tests",
+  "private": true,
+  "engines": {"node": "^22.18.0 || >=24.11.0"},
+  "scripts": {
+    "mutate": "cd ../../.. && stryker run src/test/scheduler/stryker.config.js"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.3.0"
+  },
+  "overrides": {
+    "@stryker-mutator/core@10.3.0": {
+      "minimatch": "11.0.31",
+      "typed-rest-client@2.3.1": {
+        "qs": "6.17.2"
+      }
+    }
+  }
+}
