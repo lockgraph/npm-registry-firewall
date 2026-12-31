@@ -56,8 +56,11 @@ and integrity hashes. The last of 32 rules denies version `1.0.0`.
 
 Each job requests filtered metadata for every fifth package and a tarball redirect for the rest.
 `sharedP95ms` and `tailP95ms` split request latency by the two package groups, as do
-`sharedP99ms` and `tailP99ms`. Compare `initialP99ms` (the first request in each lane)
-with `remainingP99ms` to isolate the opening burst. Empty groups report `null`.
+`sharedP99ms` and `tailP99ms`. `initialP99ms` covers the first request in each lane and
+`remainingP99ms` covers later requests. Empty groups report `null`.
+`overlapRequests` counts follow-up requests that start while any opening request is still in flight.
+Repeat with `--first-wave` to send just one request per lane after the same warmup.
+This keeps the opening package list unchanged and removes competition from later requests.
 `jobP95ms` and `jobMaxMs` measure completion of these proxy requests. Archive downloads,
 unpacking and build scripts are outside the measurement.
 

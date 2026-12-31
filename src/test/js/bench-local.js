@@ -87,6 +87,8 @@ assert(!jobs || ![rotating, filter, audit, policy, denied, bulk, many, prefetch,
 assert(jobs || option('jobs') === undefined, 'Use --jobs with --ci')
 const interleave = process.argv.includes('--interleave')
 assert(jobs || !interleave, 'Use --interleave with --ci')
+const firstWave = process.argv.includes('--first-wave')
+assert(jobs || !firstWave, 'Use --first-wave with --ci')
 const ci = jobs && ciProfile({jobs, concurrency, dependencies, packages, versions: length, pkgName, interleave,
   shared: number('shared-percent', 60, 0), tailVersions: number('tail-versions', 32, 2)})
 assert(!(latest || diverse || dated) || !(bulk || filter || audit), 'Use standard rules for --latest, --diverse and --dated')
@@ -236,7 +238,7 @@ const scenarioFor = (path, status, mode, gzip, post) => ({
   bulkRepeat: bulk ? bulkRepeat : undefined,
   dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
   slowMs, routeToken, identity, mirrors, ranges, literal, sameName, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
-  dependencies: prefetch || ci ? dependencies : 0, interleave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
+  dependencies: prefetch || ci ? dependencies : 0, interleave, firstWave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
 })
 
 async function measure({root, registry}, path, count, check, {gzip = false, post} = {}) {
@@ -282,7 +284,7 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
     })
     const body = await get(true)
     check(gzip ? gunzipSync(body) : body)
-    const times = new Float64Array(count)
+    let times = new Float64Array(count)
     const load = async n => {
       let i = 0, completed = 0
       const request = async url => {
@@ -300,6 +302,11 @@ async function measure({root, registry}, path, count, check, {gzip = false, post
       }))
     }
     await load(count / 4)
+    // Keep the same warmup, package IDs and connections as a full CI run.
+    if (firstWave) {
+      count = concurrency
+      times = times.subarray(0, count)
+    }
     for (let round = 1; round <= rounds; round++) {
       child.send('start')
       await once(child, 'message')

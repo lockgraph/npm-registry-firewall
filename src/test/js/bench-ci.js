@@ -25,6 +25,7 @@ export const ciProfile = ({jobs, concurrency, dependencies, packages, versions, 
   const load = async (count, request) => {
     const times = new Float64Array(jobs)
     const sharedTimes = [], tailTimes = [], initial = [], remaining = []
+    let overlapRequests = 0
     const start = performance.now()
     await Promise.all(Array.from({length: jobs}, async (_, position) => {
       // Alternate the two halves without changing any job's requests.
@@ -33,6 +34,7 @@ export const ciProfile = ({jobs, concurrency, dependencies, packages, versions, 
       await Promise.all(Array.from({length: lanes}, async () => {
         while (i < count) {
           const index = i++, id = packageId(job, index)
+          if (initial.length < concurrency && index >= lanes) overlapRequests++
           const elapsed = await request(target(job, index, id))
           const samples = id < common ? sharedTimes : tailTimes
           samples.push(elapsed)
@@ -47,7 +49,7 @@ export const ciProfile = ({jobs, concurrency, dependencies, packages, versions, 
     return () => {
       for (const samples of [times, sharedTimes, tailTimes, initial, remaining]) samples.sort((a, b) => a - b)
       return {
-        jobs, lanes, common, tailVersions: releases(common), metadataRequests: jobs * Math.ceil(count / 5),
+        jobs, lanes, common, overlapRequests, tailVersions: releases(common), metadataRequests: jobs * Math.ceil(count / 5),
         sharedP95ms: percentile(sharedTimes, .95), tailP95ms: percentile(tailTimes, .95),
         sharedP99ms: percentile(sharedTimes, .99), tailP99ms: percentile(tailTimes, .99),
         initialP99ms: percentile(initial, .99), remainingP99ms: percentile(remaining, .99),
