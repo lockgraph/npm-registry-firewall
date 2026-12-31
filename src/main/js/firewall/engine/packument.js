@@ -317,10 +317,18 @@ const prepare = (ctx, boundContext, loaded, options) => {
   return evaluateSource(ctx, boundContext, loaded, options, views)
 }
 
+// Readers join synchronously. The in-flight entry is removed before any reader resumes.
+const sharedReads = new WeakSet()
+
 const readSource = (ctx, {name, packumentPrefix}, loaded, extensions) => {
   const {raw, parsed: fresh} = loaded
-  const read = () => fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name, loaded)
+  let started = false
+  const read = () => {
+    started = true
+    return fresh ? Promise.resolve(fresh) : readPackument(ctx, raw, name, loaded)
+  }
   const pending = extensions ? read() : shareInFlight(ctx, raw, read)
+  if (!started) sharedReads.add(pending)
   // Metadata and version checks share the source until decompression settles.
   if (raw.headers['content-encoding'] && isNoCache(ctx)) {
     shareInFlight(ctx, packumentPrefix + name, () => Promise.resolve(raw), pending)
@@ -335,7 +343,8 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const extensions = !plan && boundContext.pipeline.some(isExtension)
   // Only extensions need a bound logger. Cached responses skip this scan entirely.
   if (extensions && !boundContext.logger) boundContext.logger = bindLogger(ctx)
-  const parsed = await readSource(ctx, boundContext, loaded, extensions)
+  const pending = readSource(ctx, boundContext, loaded, extensions)
+  const parsed = await pending
   if (parsed.charge && loaded.charge !== parsed.charge) {
     release(ctx, loaded.charge)
     loaded.charge = parsed.charge
@@ -354,10 +363,14 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   if (prefetch && parsed.complete && !extensions) {
     return {deps: getDeps(source, depsLimit, ctx.cacheScope?.semver, keys, results), denied}
   }
-  if (!keys.length || results.length && results.every(rule => rule?.policy === 'deny')) {
+  let blocked = 0
+  for (const rule of results) if (rule?.policy === 'deny') blocked++
+  if (blocked === keys.length) {
     return slot ? {denied} : {directives: byVersion(keys, results), denied}
   }
-  const packument = patchPackument({packument: source, results, entrypoint, registry, keys})
+  // Only consume private JSON when removing fewer entries than we would copy.
+  const exclusive = slot === 'view' && plan && blocked * 2 < keys.length && !sharedReads.has(pending)
+  const packument = patchPackument({packument: source, results, entrypoint, registry, keys, exclusive})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
   return render(ctx, raw.headers, packument, deps, denied)
@@ -441,34 +454,46 @@ const restoreTags = (tags, latest, markers, keys, time) => {
 }
 
 // A single remaining release needs no scan to preserve timestamp order for the ETag.
-const releaseTimes = (source, versions, only) => {
+const releaseTimes = (source, versions, only, exclusive) => {
   const time = {created: source.created, modified: source.modified}
   if (only) {
     if (Object.prototype.hasOwnProperty.call(source, only)) time[only] = source[only]
     return time
   }
-  for (const key of Object.keys(source)) {
-    if (Object.prototype.hasOwnProperty.call(versions, key)) time[key] = source[key]
+  const keys = Object.keys(source)
+  // Reuse only if the timestamps are already in response order.
+  const ordered = keys[0] === 'created' && keys[1] === 'modified'
+  const reuse = exclusive && (ordered || !('created' in source) && !('modified' in source))
+  for (let i = ordered ? 2 : 0; i < keys.length; i++) {
+    const key = keys[i]
+    const keep = Object.prototype.hasOwnProperty.call(versions, key)
+    if (reuse) {
+      if (!keep) delete source[key]
+    } else if (keep) time[key] = source[key]
   }
-  return time
+  return reuse ? source : time
 }
 
-export const patchPackument = ({packument, directives, entrypoint, registry,
+export const patchPackument = ({packument, directives, entrypoint, registry, exclusive,
   keys = Object.keys(packument.versions), results = keys.map(key => directives[key])}) => {
-  const versions = {}
+  const versions = exclusive ? packument.versions : {}
   const registries = asArray(registry)
   let count = 0, only
   for (let i = 0; i < keys.length; i++) {
-    if (results[i]?.policy === 'deny') continue
+    if (results[i]?.policy === 'deny') {
+      if (exclusive) delete versions[keys[i]]
+      continue
+    }
     const v = packument.versions[keys[i]]
     let tarball = v.dist?.tarball
     if (typeof tarball !== 'string') throw httpError(BAD_GATEWAY)
     for (const r of registries) tarball = tarball.replace(r, entrypoint)
-    versions[v.version] = {...v, dist: {...v.dist, tarball}}
+    if (exclusive) v.dist.tarball = tarball
+    else versions[v.version] = {...v, dist: {...v.dist, tarball}}
     only = v.version
     count++
   }
-  const time = releaseTimes(packument.time, versions, count === 1 ? only : undefined)
+  const time = releaseTimes(packument.time, versions, count === 1 ? only : undefined, exclusive)
   const distTags = guessDistTags(packument['dist-tags'], versions, time)
   const latestEntry = versions[distTags.latest]
 

@@ -655,6 +655,39 @@ test('replaces only the missing latest tag and prefers stable releases by public
   assert.equal(guessDistTags(tags, versions, {...time, [rc]: 'invalid'}).latest, '2.0.0')
 })
 
+test('renders identical bytes and ETags from private and shared metadata', async () => {
+  const name = 'pkg', registry = 'https://registry.example'
+  const versions = {}, time = {created: '2021-01-01', modified: '2023-01-01', extra: 'unused'}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) {
+    versions[version] = {name, version, dist: {tarball: registry + '/' + version, integrity: 'hash'}}
+    time[version] = '202' + version[0] + '-01-01'
+  }
+  const json = JSON.stringify({name, versions, time, 'dist-tags': {latest: '3.0.0'}})
+  const raw = {headers: {'content-encoding': 'gzip'}, buffer: Buffer.from(json)}
+  const cacheScope = createCacheScope({has: () => true, get: () => raw})
+  let inflates = 0
+  const ctx = {cacheScope, config: {log: {level: 'error'}},
+    inflater: {run: async (_, data) => { inflates++; return data }}}
+  const route = async (base, version) => {
+    const pipeline = await getPipeline([{deny: {version}}])
+    const boundContext = {name, registry, pipeline, entrypoint: base, packumentPrefix: 'raw:'}
+    return () => getPackument(ctx, {base, boundContext, depsLimit: 0})
+  }
+  try {
+    const a = await route('/a', '3'), b = await route('/b', '1')
+    const first = await a(), second = await b()
+    const body = JSON.parse(first.body)
+    assert.deepEqual(Object.keys(body.time), ['created', 'modified', '1.0.0', '2.0.0'])
+    assert.equal(body['dist-tags'].latest, '2.0.0')
+    assert.equal(body.versions['2.0.0'].dist.tarball, '/a/2.0.0')
+    assert.equal(JSON.parse(second.body).versions['2.0.0'].dist.tarball, '/b/2.0.0')
+    assert.deepEqual(await Promise.all([a(), b()]), [first, second])
+    assert.equal(inflates, 3)
+    assert.equal(raw.buffer.toString(), json)
+    assert.equal(cacheScope.hits.size, 0)
+  } finally { cacheScope.stop() }
+})
+
 test('keeps keyed directives and original URLs when rendering multiple routes', async () => {
   const registry = 'https://registry.example'
   const tarball = registry + '/pkg/-/pkg-1.0.0.tgz'
