@@ -57,22 +57,29 @@ export const gunzip = codec('gunzip')
 export const inflatePackument = (ctx, buffer, reserve) => {
   const limit = ctx.config?.performance?.packumentMaxDecodedBytes ?? defaults.packumentMaxDecodedBytes
   const provider = ctx.config?.zlib
-  if (!reserve || provider && provider !== 'node:zlib') return gunzip(ctx, buffer, limit)
-  return inflateBudgeted(ctx, buffer, limit, reserve)
+  if ((!reserve && !ctx.round?.pending) || (provider && provider !== 'node:zlib')) return gunzip(ctx, buffer, limit)
+  return inflateStream(ctx, buffer, limit, reserve)
 }
 
 // Gzip trailers are hints, never reservations. Count output across all members.
-const inflateBudgeted = async (ctx, buffer, limit, reserve) => {
+const inflateStream = async (ctx, buffer, limit, reserve) => {
   const stream = zlib.createGunzip(inflateOptions(buffer, ctx.config?.performance, limit))
+  const pending = ctx.round?.pending
+  const cancel = () => { stream.destroy(httpError(SERVICE_UNAVAILABLE)) }
   const chunks = []
   let size = 0
-  stream.end(buffer)
-  for await (const chunk of stream) {
-    if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
-    size += chunk.length
-    if (limit && size > limit) throw upstreamError(ctx, 'oversized')
-    reserve(chunk.length)
-    chunks.push(chunk)
+  pending?.add(cancel)
+  try {
+    stream.end(buffer)
+    for await (const chunk of stream) {
+      if (ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
+      size += chunk.length
+      if (limit && size > limit) throw upstreamError(ctx, 'oversized')
+      reserve?.(chunk.length)
+      chunks.push(chunk)
+    }
+  } finally {
+    pending?.delete(cancel)
   }
   return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size)
 }
@@ -83,6 +90,7 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
   const waiting = new Set()
   const small = inflateSmallBytes ? new Set() : null
   let smallActive = 0, consecutive = 0
+  let peakQueued = 0, peakQueuedBytes = 0, rejected = 0
   let bytes = 0, stopped = false
   // Always give FIFO a turn after at most one pool's worth of small jobs.
   const next = () => {
@@ -99,12 +107,18 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
     job.resolve()
   }, small && next)
   const enqueue = (size, isSmall, pending) => {
-    if (waiting.size >= inflateQueueSize || bytes + size > inflateQueueBytes) throw httpError(SERVICE_UNAVAILABLE)
+    if (waiting.size >= inflateQueueSize || bytes + size > inflateQueueBytes) {
+      rejected++
+      throw httpError(SERVICE_UNAVAILABLE)
+    }
+    if (!waiting.size) consecutive = 0
     const job = makeDeferred()
     job.bytes = size
     waiting.add(job)
     if (isSmall) small.add(job)
     bytes += size
+    peakQueued = Math.max(peakQueued, waiting.size)
+    peakQueuedBytes = Math.max(peakQueuedBytes, bytes)
     if (!pending) return job.promise
 
     const cancel = () => {
@@ -120,7 +134,7 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
   return {
     slots,
     stats: () => ({active: slots.active, queued: waiting.size, queuedBytes: bytes, smallActive, smallQueued: small?.size || 0,
-      concurrency: slots.limit, capacity: inflateQueueSize, byteLimit: inflateQueueBytes}),
+      concurrency: slots.limit, capacity: inflateQueueSize, byteLimit: inflateQueueBytes, peakQueued, peakQueuedBytes, rejected}),
     async run(ctx, buffer, reserve) {
       if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
       const isSmall = small && buffer.length <= inflateSmallBytes
@@ -130,8 +144,8 @@ export const createInflater = ({inflateConcurrency, inflateQueueSize, inflateQue
         await enqueue(buffer.length, isSmall, ctx.round?.pending)
       } else if (isSmall) smallActive++
       try {
-        if (start !== undefined) pushMetric('inflate-wait', performance.now() - start, ctx)
         if (stopped || ctx.round?.cancelled) throw httpError(SERVICE_UNAVAILABLE)
+        if (start !== undefined) pushMetric('inflate-wait', performance.now() - start, ctx)
         return await inflatePackument(ctx, buffer, reserve)
       } finally {
         if (isSmall) smallActive--

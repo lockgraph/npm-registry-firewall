@@ -244,7 +244,8 @@ last good snapshot. Until one succeeds, the endpoint returns HTTP 503.
 | `cache` | Source `hits` and `misses`, response or decision reuse (`viewHits`) and shared work keys outside startup and refresh (`inFlight`). `joins` counts reuse of pending work at each stage. One request can join several stages. |
 | `packumentBudget` | Decoded bytes in use (`used`), `limit`, `peak` and cumulative `rejected` reservations. `null` when disabled. |
 | `pools.http`, `pools.https`, `pools.registries.<name>` | Active, idle and queued counts with [limits](configuration.md#connection-pools). Named pools appear under their configured names without URLs. Unknown or unbounded limits are `null`. A supplied agent appears under `pools.external`. |
-| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. `inflate.smallActive` and `inflate.smallQueued` count small jobs within the totals. `inflate` is `null` when disabled. |
+| `queues` | Background, prefetch, audit and decompression activity, backlog and targets. |
+| `queues.inflate` | `null` when disabled. `smallActive` and `smallQueued` are subsets of the totals. `peakQueued` and `peakQueuedBytes` track the highest waiting job count and compressed byte count since startup. `rejected` counts jobs refused by either queue limit. |
 | `metrics` | Flat metrics with app-local timings and process-wide CPU and memory. |
 
 Timing series appear after the first sample. Suffixes `p50`, `p75`, `p95` and `p99` cover the
@@ -286,4 +287,4 @@ as the second argument to `createApp`.
 | Tarball links point to the wrong host | Check the [public URL](configuration.md#tls-and-public-urls) and profile override. |
 | Audit returns 502 | Inspect the [advisory response and range limits](policies.md#npm-audit-rules). |
 | Audit returns 503 | Check [batch capacity](configuration.md#bulk-checks-and-advisories) and [outbound queues](configuration.md#connection-pools). |
-| Metadata returns 503 | Check `packumentBudget.rejected` and [decompression queue limits](configuration.md#metadata-and-compression). |
+| Metadata returns 503 | Check which counter rose, `packumentBudget.rejected` or `queues.inflate.rejected`, then review the [limits](configuration.md#metadata-and-compression). |

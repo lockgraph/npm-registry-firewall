@@ -618,6 +618,8 @@ test('bounds waiting inflates by count and compressed bytes, releasing slots aft
     assert.deepEqual(await pending, chunk)
     const next = await Promise.all([queue.run({}, input), queue.run({}, input)])
     assert.deepEqual(next, [chunk, chunk])
+    const {peakQueued, peakQueuedBytes, rejected} = queue.stats()
+    assert.deepEqual([peakQueued, peakQueuedBytes, rejected], [1, input.length, 1])
     queue.stop()
   }
 })
@@ -659,6 +661,17 @@ test('counts small slot reservations before waking waiters and lets FIFO use spa
   const batch = [small, small, small, small].map(data => queue.run({}, data))
   assert.equal(queue.stats().smallActive, 4)
   await Promise.all(batch)
+  queue.stop()
+})
+
+test('starts a new inflate backlog with a fresh small-job turn', async () => {
+  const small = gzipSync('pkg'), large = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 1, inflateSmallBytes: small.length,
+    inflateQueueSize: 2, inflateQueueBytes: large.length + small.length})
+  await Promise.all([queue.run({}, large), queue.run({}, small)])
+  const order = []
+  await Promise.all([large, large, small].map((data, i) => queue.run({}, data).then(() => order.push(i))))
+  assert.deepEqual(order, [0, 2, 1])
   queue.stop()
 })
 
@@ -704,7 +717,8 @@ test('cancels a reserved warmup slot without releasing queue bytes twice', async
     inflateQueueSize: 1, inflateQueueBytes: data.length})
   const round = {pending: new Set()}
   const active = queue.run({}, data)
-  const skipped = assert.rejects(queue.run({round}, data), {statusCode: 503})
+  const telemetry = {samples: new Map()}
+  const skipped = assert.rejects(queue.run({round, telemetry}, data), {statusCode: 503})
   queue.slots.limit = 2
   queue.slots.drain()
   round.cancelled = true
@@ -712,9 +726,29 @@ test('cancels a reserved warmup slot without releasing queue bytes twice', async
   const next = queue.run({}, data)
   assert.equal(queue.stats().queuedBytes, data.length)
   await Promise.all([active, skipped, next])
+  assert.equal(telemetry.samples.has('inflate-wait'), false)
   assert.equal(round.pending.size, 0)
   assert.equal(queue.stats().smallActive, 0)
   assert.equal(queue.stats().queuedBytes, 0)
+  queue.stop()
+})
+
+test('cancels an active native inflate with or without a budget and admits the next client', async () => {
+  const data = gzipSync(chunk)
+  const queue = createInflater({inflateConcurrency: 1, inflateQueueSize: 1, inflateQueueBytes: data.length})
+  for (const reserve of [undefined, () => assert.fail('charged after cancellation')]) {
+    const round = {pending: new Set()}
+    const active = assert.rejects(queue.run({round}, data, reserve), {statusCode: 503})
+    const next = queue.run({}, data)
+    assert.equal(round.pending.size, 1)
+    round.cancelled = true
+    for (const cancel of round.pending) cancel()
+    await active
+    assert.deepEqual(await next, chunk)
+    assert.equal(round.pending.size, 0)
+    assert.equal(queue.stats().active, 0)
+    assert.equal(queue.stats().rejected, 0)
+  }
   queue.stop()
 })
 
@@ -756,18 +790,25 @@ test('shares one inflate per source and returns 503 when all slots are occupied'
     return {buffer, headers: {'content-encoding': 'gzip'}}
   }}
   const app = createApp({
-    server: {transport, port: 0}, cache, warmup: false, performance: {inflateConcurrency: 1, inflateQueueSize: 0},
+    server: {transport, port: 0, metricsInterval: 10}, cache, warmup: false, performance: {inflateConcurrency: 1, inflateQueueSize: 0},
     firewall: {'/r': {registry: 'http://localhost', rules: [{policy: 'deny', filter: () => true}]}}
   }, {logger: {debug() {}, info() {}, error() {}}})
   const check = versions => request({url: 'http://127.0.0.1:' + app.server.address().port + '/r/_check/bulk',
     method: 'POST', body: JSON.stringify(versions)})
+  const rejected = async () => {
+    const url = 'http://127.0.0.1:' + app.server.address().port + '/metrics/snapshot'
+    return JSON.parse((await request({url})).body).queues.inflate.rejected
+  }
   try {
     await app.start()
     await assert.rejects(check(['a@1.0.0', 'b@1.0.0']), {statusCode: 503})
+    for (let i = 0; i < 50 && !await rejected(); i++) await sleep(5)
+    assert.equal(await rejected(), 1)
     await app.stop()
     await app.start()
     const response = await check(['a@1.0.0', 'a@1.0.1'])
     assert.deepEqual(JSON.parse(response.body), {'a@1.0.0': 'deny', 'a@1.0.1': 'deny'})
+    assert.equal(await rejected(), 0)
   } finally {
     await app.stop()
   }

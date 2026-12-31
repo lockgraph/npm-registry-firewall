@@ -289,11 +289,13 @@ for codec buffers, parsed objects, caches and responses when sizing the process.
 
 With positive `inflateConcurrency`, client and background work share slots. One buffer
 uses one slot. Both queue limits apply. A full queue returns HTTP 503. Shutdown cancels
-waiting jobs and lets active calls finish.
+waiting jobs and lets active client calls finish. Cancelling a warmup or refresh also
+stops its active native gunzip streams.
 
 A positive `inflateSmallSlots` gives the oldest small job priority while the active
 count is below target. After `inflateConcurrency` consecutive small starts from the
-queue, the oldest job overall gets a turn. Either size can use all free slots.
+queue, the oldest job overall gets a turn. An empty queue resets the count.
+Either size can use all free slots.
 
 ### Bulk checks and advisories
 
