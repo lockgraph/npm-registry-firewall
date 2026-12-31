@@ -326,6 +326,7 @@ test('shares immutable static decisions but budgets each version independently',
     const buffer = Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
     cache.add('raw:pkg', {headers: {}, buffer})
     const {decisions, denied} = await getPackument({cacheScope, logger: {info() {}}}, {boundContext, check: true})
+    assert.deepEqual(denied, ['denied pkg versions: 1.0.0,3.0.0 by std-plugin'])
     const [first, second, third, fourth] = decisions.values()
     assert.equal(first, third)
     assert.throws(() => { first.policy = 'allow' }, TypeError)
@@ -334,6 +335,30 @@ test('shares immutable static decisions but budgets each version independently',
     const independent = new Map([...decisions].map(([key, value]) => [key, value && {...value}]))
     const {id} = cache.store.get('raw:pkg').policy
     assert.equal(cache.byteLength(), buffer.length + getByteLength({id, denied, decisions: independent}))
+  } finally { cacheScope.stop() }
+})
+
+test('groups denials by plugin and rechecks visible tarballs after plugin edits', async () => {
+  const name = 'pkg', versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
+  const buffer = Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  const cacheScope = createCacheScope({has: () => true, get: () => ({headers: {}, buffer})})
+  let policy = 'deny'
+  function edit({entry}) {
+    delete entry.dist.tarball
+    return policy
+  }
+  const rules = [{deny: {version: '1 || 3'}}, {plugin: edit}]
+  const pipeline = await getPipeline(rules)
+  const boundContext = {name, pipeline, packumentPrefix: 'raw:'}
+  const check = () => getPackument({cacheScope, logger: {info() {}}}, {boundContext, check: true})
+  try {
+    assert.deepEqual((await check()).denied, [
+      'denied pkg versions: 1.0.0,3.0.0 by std-plugin',
+      'denied pkg versions: 2.0.0 by edit'
+    ])
+    policy = 'allow'
+    await assert.rejects(check(), {statusCode: 502})
   } finally { cacheScope.stop() }
 })
 

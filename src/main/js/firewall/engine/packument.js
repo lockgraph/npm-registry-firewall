@@ -274,11 +274,15 @@ const selectVersions = (parsed, targets, plan, pipeline) => {
 }
 
 // Missing, allowed by default and explicitly denied are distinct outcomes.
-const decisionsFor = (versions, keys, results, plan) => {
+const decisionsFor = (parsed, keys, results, plan) => {
   const decisions = new Map()
+  // Static rules cannot change tarballs already validated by validateVersions.
+  const validate = !plan || !parsed.complete
   for (let i = 0; i < keys.length; i++) {
     const version = keys[i], rule = results[i]
-    if (rule?.policy !== 'deny' && typeof versions[version].dist?.tarball !== 'string') throw httpError(BAD_GATEWAY)
+    if (validate && rule?.policy !== 'deny' && typeof parsed.source.versions[version].dist?.tarball !== 'string') {
+      throw httpError(BAD_GATEWAY)
+    }
     if (!rule) decisions.set(version, false)
     else decisions.set(version, plan ? rule.options.decision : {policy: rule.policy, pluginName: rule.pluginName})
   }
@@ -344,8 +348,8 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const keys = selectVersions(parsed, targets, plan, boundContext.pipeline)
   const pipeline = plan?.select(name, parsed.uniform)
   const results = await getDirectiveList(ctx, {packument: source, boundContext, keys, pipeline, uniform: parsed.uniform})
-  const denied = deniedMessages(ctx, source.name, results, keys, transient)
-  if (slot === 'policy') return {decisions: decisionsFor(source.versions, keys, results, plan), denied}
+  const denied = deniedMessages(ctx, source.name, results, keys, transient, plan)
+  if (slot === 'policy') return {decisions: decisionsFor(parsed, keys, results, plan), denied}
   // Prefetch needs no rendered response. Incomplete or plugin-edited metadata still needs validation.
   if (prefetch && parsed.complete && !extensions) {
     return {deps: getDeps(source, depsLimit, ctx.cacheScope?.semver, keys, results), denied}
@@ -518,8 +522,12 @@ export const getDeps = (packument, limit = Infinity, cache, keys, results) => {
 
 const denial = (name, plugin, versions) => `denied ${name} versions: ${versions.join(',')} by ${plugin}`
 
-const deniedMessages = (ctx, name, results, keys, transient) => {
-  if (transient && !infoEnabled(ctx)) return []
+const deniedMessages = (ctx, name, results, keys, transient, plan) => {
+  if (!results.length || transient && !infoEnabled(ctx)) return []
+  if (plan) {
+    const denied = keys.filter((_, i) => results[i]?.policy === 'deny')
+    return denied.length ? [denial(name, stdPlugin.name, denied)] : []
+  }
   const denied = new Map()
   for (let i = 0; i < results.length; i++) {
     const directive = results[i]
