@@ -1,7 +1,42 @@
 import {testFactory, assert} from '../test-utils.js'
 import {flatten, expand, makeDeferred, time, tryQueue} from '../../main/js/util.js'
+import {createLogger, log} from '../../main/js/logger.js'
 
 const test = testFactory('util', import.meta)
+
+test('keeps log fields separate within one millisecond and follows clock changes', () => {
+  const {now} = Date, {info} = console
+  const lines = []
+  let ms = 1000
+  try {
+    Date.now = () => ms
+    console.info = line => lines.push(JSON.parse(line))
+    for (const traceId of ['a', 'b']) log({logExtra: {traceId}}, 'info', 'GET', '/' + traceId)
+    const logger = createLogger({extra: {scope: 'app', traceId: 'default'}})
+    for (ms of [1001, 999]) log({logger, logExtra: {traceId: 'c'}}, 'info', {ms})
+  } finally {
+    Date.now = now
+    console.info = info
+  }
+  assert.deepEqual(lines.map(row => row.timestamp), [1000, 1000, 1001, 999].map(t => new Date(t).toISOString()))
+  assert.deepEqual(lines.map(row => row.traceId), ['a', 'b', 'c', 'c'])
+  assert.deepEqual(lines.map(row => row.message), ['GET /a', 'GET /b', '{"ms":1001}', '{"ms":999}'])
+  assert.equal(lines[2].scope, 'app')
+})
+
+test('gives custom log formatters their own copy of request fields', () => {
+  const logExtra = {traceId: 'original'}
+  const logger = createLogger({formatter: ({extra}) => {
+    extra.traceId = 'edited'
+    return extra.traceId
+  }})
+  const {info} = console
+  try {
+    console.info = line => assert.equal(line, 'edited')
+    log({logger, logExtra}, 'info', 'test')
+  } finally { console.info = info }
+  assert.equal(logExtra.traceId, 'original')
+})
 
 test('skips disabled timers and reports both outcomes to a custom logger', async () => {
   const task = Promise.resolve(42)

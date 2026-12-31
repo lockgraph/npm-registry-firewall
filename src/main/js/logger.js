@@ -1,8 +1,19 @@
 import {invoke} from './extension.js'
 
+// Only the ISO string is shared. Recompute it on any clock change, including rollback.
+let lastMs, lastTime
+const timestamp = () => {
+  const ms = Date.now()
+  if (ms !== lastMs) {
+    lastTime = new Date(ms).toISOString()
+    lastMs = ms
+  }
+  return lastTime
+}
+
 export const format = ({level = 'INFO', msgChunks = [], extra}) => JSON.stringify({
   level,
-  timestamp: new Date(),
+  timestamp: timestamp(),
   ...extra,
   message: msgChunks.map(c => typeof c === 'object' ? JSON.stringify(c) : `${c}`).join(' '),
 })
@@ -17,11 +28,13 @@ export const infoEnabled = ctx => {
   return !!ctx.logger || (level !== 'warn' && level !== 'error')
 }
 
-export const createLogger = ({extra = {}, formatter = format, level = 'info'} = {}, context = () => ({})) => {
+export const createLogger = ({extra, formatter = format, level = 'info'} = {}, context = () => ({})) => {
+  const copy = extra || formatter !== format
   const sink = {
     [write](ctx, severity, args) {
       if (levels.indexOf(severity) < levels.indexOf(ctx.config?.log?.level || level)) return
-      const record = {level: severity.toUpperCase(), msgChunks: args, extra: {...extra, ...ctx.logExtra}}
+      const fields = copy ? {...extra, ...ctx.logExtra} : ctx.logExtra
+      const record = {level: severity.toUpperCase(), msgChunks: args, extra: fields}
       console[severity](formatter === format ? format(record) : invoke(ctx, formatter, record))
     }
   }
