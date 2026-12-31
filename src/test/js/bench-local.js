@@ -153,6 +153,23 @@ function proxyConfig(registry, mode, dir) {
   }
 }
 
+// Reading page tables can be expensive. Keep it outside the traffic window.
+const checkpoint = () => {
+  const usage = snapshot(memory)
+  if (!memory) return usage
+  const heap = getHeapStatistics()
+  usage.heapPhysicalMB = mib(heap.total_physical_size)
+  usage.heapLimitMB = mib(heap.heap_size_limit)
+  if (process.platform !== 'linux') return usage
+  let rollup
+  try { rollup = readFileSync('/proc/self/smaps_rollup', 'utf8') }
+  catch { return usage } // procfs can be restricted in containers.
+  for (const [, key, kb] of rollup.matchAll(/^(Pss|Anonymous|Swap):\s+(\d+)/gm)) {
+    usage[key.toLowerCase() + 'MB'] = mib(Number(kb) * 1024)
+  }
+  return usage
+}
+
 // Give native buffers a turn to finalize before checking what the live app retains.
 const retained = async (delay = 0) => {
   global.gc()
@@ -160,7 +177,7 @@ const retained = async (delay = 0) => {
     await pause(delay)
     global.gc()
   }
-  return snapshot(memory)
+  return checkpoint()
 }
 
 // Fork a fresh proxy per case. Only the proxy contributes to CPU and memory figures.
@@ -189,7 +206,7 @@ async function serve(root, registry, mode, dir) {
     let idle, live
     if (sustained && last) {
       await pause(idleMs)
-      idle = snapshot(memory)
+      idle = checkpoint()
       if (memory) live = await retained()
     }
     if (last) await app.stop()

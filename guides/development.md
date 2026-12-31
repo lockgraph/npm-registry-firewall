@@ -134,6 +134,10 @@ npm run bench:local -- --core --memory --ci --cold --jobs=16 --dependencies=256 
   cache with `--cold` to separate cache growth from other retained data.
 - `heapMB` measures used V8 heap, `heapTotalMB` its capacity. Where available,
   `v8BytesPerRequest` includes temporary allocations. Array buffers count toward external memory.
+- With `--memory`, idle and post-GC readings include V8 physical heap size (`heapPhysicalMB`)
+  and its limit (`heapLimitMB`). On Linux, readable `/proc/self/smaps_rollup` adds `pssMB`
+  (shared pages counted proportionally), `anonymousMB` and `swapMB`. These process
+  measurements overlap. Check the container's memory limit separately.
 - With `--memory`, runtimes that expose `process.getActiveResourcesInfo()` also report
   `resources` at each round boundary. Check for sockets and timers that survive shutdown.
   The benchmark's IPC pipe stays open until the last result reaches the parent.
