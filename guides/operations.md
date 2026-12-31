@@ -258,7 +258,9 @@ last 1024 observations. Use `getPercentiles('response-time', [0.5, 0.95, 0.99])`
 | `inflate-wait-p95` | Milliseconds waiting for a decompression slot, sampled only for queued jobs that start. |
 | `cache-size`, `cache-byte-length` | Stored entries and estimated bytes. |
 | `cache-memory-size`, `cache-memory-byte-length` | File entries retained in memory and their encoded bytes. |
-| `memory-usage-rss`, `memory-usage-heap-used` | Process bytes. |
+| `memory-usage-rss` | Resident process memory in bytes. |
+| `memory-usage-heap-used`, `memory-usage-heap-total` | Used and allocated JS heap in bytes. |
+| `memory-usage-external`, `memory-usage-array-buffers` | External bytes and the subset used by array buffers, including Node.js buffers. |
 | `cpu-usage-user`, `cpu-usage-system` | Cumulative process microseconds. |
 
 ### Log context

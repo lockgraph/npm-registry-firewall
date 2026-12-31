@@ -153,6 +153,16 @@ function proxyConfig(registry, mode, dir) {
   }
 }
 
+// Give native buffers a turn to finalize before checking what the live app retains.
+const retained = async (delay = 0) => {
+  global.gc()
+  if (memory || idleMs) {
+    await pause(delay)
+    global.gc()
+  }
+  return snapshot(memory)
+}
+
 // Fork a fresh proxy per case. Only the proxy contributes to CPU and memory figures.
 async function serve(root, registry, mode, dir) {
   const entry = process.argv.includes('--core') ? 'core.js' : 'index.js'
@@ -161,7 +171,8 @@ async function serve(root, registry, mode, dir) {
   await app.start()
   process.send(app.server.address().port)
   await once(process, 'message')
-  global.gc()
+  const warm = memory && sustained ? await retained() : undefined
+  if (!warm) global.gc()
   for (let round = 1; round <= rounds; round++) {
     const samples = memory ? [] : undefined
     const timer = memory && setInterval(() => samples.push(snapshot()), 500)
@@ -175,22 +186,17 @@ async function serve(root, registry, mode, dir) {
     const busy = snapshot()
     const last = round === rounds
     // Measure the idle service before shutdown or forced collection can release memory.
-    let idle
+    let idle, live
     if (sustained && last) {
       await pause(idleMs)
       idle = snapshot(memory)
+      if (memory) live = await retained()
     }
     if (last) await app.stop()
-    if (!sustained || last) {
-      global.gc()
-      if (idleMs) {
-        await pause(sustained ? 0 : idleMs)
-        global.gc()
-      }
-    }
-    const after = snapshot(memory)
+    const after = sustained && !last ? snapshot(memory) : await retained(sustained ? 0 : idleMs)
     const peakMB = mib(process.resourceUsage().maxRSS * 1024)
-    process.send({round, idleMs, sustained, stopped: last, busy, idle, allocatedBytes, cpu: user + system,
+    process.send({round, idleMs, sustained, stopped: last, busy, idle, live, warm: last ? warm : undefined,
+      proxyPid: memory ? process.pid : undefined, allocatedBytes, cpu: user + system,
       peakMB, ...after, performance: app.config.performance, samples})
     if (!last) await once(process, 'message')
   }

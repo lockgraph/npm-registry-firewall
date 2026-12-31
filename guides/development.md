@@ -128,14 +128,19 @@ npm run bench:local -- --core --memory --ci --cold --jobs=16 --dependencies=256 
 - Memory uses MiB. `busy` captures load completion. Top-level readings follow each round
   and any forced GC. Only the last reading follows shutdown (`stopped: true`).
   `peakMB` is peak RSS since process start.
+- With `--memory --sustained`, compare `warm` and `live` in the last row. Both capture the
+  running proxy after two forced GCs, first after warmup and then after the `idle` sample.
+  Compare `live` with the top-level readings to see what shutdown releases. Disable the
+  cache with `--cold` to separate cache growth from other retained data.
 - `heapMB` measures used V8 heap, `heapTotalMB` its capacity. Where available,
   `v8BytesPerRequest` includes temporary allocations. Array buffers count toward external memory.
 - With `--memory`, runtimes that expose `process.getActiveResourcesInfo()` also report
   `resources` at each round boundary. Check for sockets and timers that survive shutdown.
   The benchmark's IPC pipe stays open until the last result reaches the parent.
 
-On macOS, if RSS stays high as heap and buffers shrink, check physical footprint and
-resident malloc regions with `vmmap -summary <proxy-pid>`. For a diagnostic comparison,
+On macOS, if RSS stays high as heap and buffers shrink, use `proxyPid` from an earlier
+`--memory` row to check physical footprint and resident malloc regions with
+`vmmap -summary <proxyPid>` while the proxy runs. For a diagnostic comparison,
 prefix the command with `MallocMediumZone=0 MallocMaxMagazines=1`. These process-wide
 [allocator](https://github.com/apple-oss-distributions/libmalloc/blob/main/src/malloc.c)
 settings depend on the OS version. Compare footprint, throughput and p99 alongside RSS.
