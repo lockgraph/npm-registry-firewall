@@ -1,12 +1,50 @@
 import {Buffer} from 'node:buffer'
+import {gzipSync} from 'node:zlib'
 import { assert, testFactory, objectContaining } from '../test-utils.js'
 import {createCacheScope} from '../../main/js/cache.js'
+import {gunzip} from '../../main/js/zip.js'
 import {getByteLength} from '../../main/js/util.js'
 import { guessDistTags } from '../../main/js/firewall/index.js'
 import {getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {getDeps, getPackument, patchPackument} from '../../main/js/firewall/engine/packument.js'
 
 const test = testFactory('packument', import.meta)
+
+test('reuses a rendered package scan for tarballs without displacing the response', async () => {
+  const name = 'pkg', key = 'raw:pkg'
+  const versions = {}
+  for (const version of ['1.0.0', '2.0.0', '3.0.0']) versions[version] = {name, version, dist: {tarball: 'url'}}
+  const buffer = gzipSync(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  const pipeline = await getPipeline([{deny: {version: '1'}}, {warn: {version: '2'}}])
+  const boundContext = {name, registry: 'url', entrypoint: '/r', pipeline, packumentPrefix: 'raw:'}
+  let limit = 65536
+  for (const fits of [true, false]) {
+    const cacheScope = createCacheScope({ttl: 60000, limit})
+    const {cache} = cacheScope
+    let inflates = 0
+    const ctx = {cacheScope, config: {log: {level: 'error'}}, inflater: {
+      run(ctx, data) {
+        inflates++
+        return gunzip(ctx, data)
+      }
+    }}
+    try {
+      cache.add(key, {buffer, headers: {'content-encoding': 'gzip'}})
+      const view = await getPackument(ctx, {boundContext, base: '/r'})
+      assert.equal(getPackument(ctx, {boundContext, base: '/r'}), view)
+      const {decisions, denied} = await getPackument(ctx, {boundContext, check: true})
+      assert.equal(inflates, fits ? 1 : 2)
+      assert.equal(decisions.get('1.0.0').policy, 'deny')
+      assert.equal(decisions.get('2.0.0').policy, 'warn')
+      assert.equal(decisions.get('3.0.0'), false)
+      assert.equal(decisions.has('4.0.0'), false)
+      assert.deepEqual(denied, view.denied)
+      assert.ok(cache.byteLength() <= limit)
+      if (fits) limit = cache.byteLength() - 1
+      else assert.equal(cache.store.get(key).policy, undefined)
+    } finally { cacheScope.stop() }
+  }
+})
 
 test('uses the same rules for a pending read and its cached decision', async () => {
   const cacheScope = createCacheScope({ttl: 60000, limit: 65536})

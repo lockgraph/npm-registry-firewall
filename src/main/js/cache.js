@@ -303,7 +303,9 @@ export const createCache = ({ttl, evictionTimeout = ttl, warmup, limit = Infinit
         const view = {id, result}
         if (result.deps?.length) Object.assign(view, {generation: -1, warmUntil: 0})
         const bytes = viewBytes(view) - (previous ? viewBytes(previous) : 0)
-        if (reserve(entry, bytes, result)) entry[slot] = view
+        if (!reserve(entry, bytes, result)) return
+        entry[slot] = view
+        return true
       },
       // A warm dependency list stays warm until the earliest expiry or a removal.
       warm({packumentPrefix, name}, result, limit) {

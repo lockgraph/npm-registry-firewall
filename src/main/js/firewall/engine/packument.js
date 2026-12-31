@@ -207,7 +207,7 @@ const staticPlan = ({pipeline, entrypoint}, base, depsLimit) => {
   const view = saved.view
   if (view && view.base === base && view.entrypoint === entrypoint && view.depsLimit === depsLimit) return view
   const id = JSON.stringify([base, entrypoint, depsLimit, saved.id])
-  saved.view = {base, entrypoint, depsLimit, id, select: saved.select}
+  saved.view = {base, entrypoint, depsLimit, id, policyId: saved.id, select: saved.select}
   return saved.view
 }
 
@@ -246,7 +246,10 @@ export const getPackument = (ctx, {boundContext, depsLimit, base, check = false,
     const result = await prepare(ctx, boundContext, loaded, {
       depsLimit, slot, targets: retain ? undefined : targets, group, plan, prefetch, transient: prefetch || slot && !retain
     })
-    if (retain) views.set(key, loaded.raw, id, result, slot)
+    const stored = retain && views.set(key, loaded.raw, id, result, slot)
+    if (stored && loaded.policy && views.canStorePolicy(key, loaded.raw, plan.policyId)) {
+      views.set(key, loaded.raw, plan.policyId, loaded.policy(), 'policy')
+    }
     if (pending && !check && result.body && isNoCache(ctx)) result.pendingKey = pending
     return result
   }
@@ -373,6 +376,10 @@ const evaluateSource = async (ctx, boundContext, loaded, options, views) => {
   const packument = patchPackument({packument: source, results, entrypoint, registry, keys, exclusive})
   const deps = getDeps(packument, depsLimit, ctx.cacheScope?.semver)
   if (!slot) return {packument, directives: byVersion(keys, results), denied, deps}
+  // Build the tarball table only after the rendered response fits in cache.
+  if (plan && !transient && parsed.complete) {
+    loaded.policy = () => ({decisions: decisionsFor(parsed, keys, results, plan), denied})
+  }
   return render(ctx, raw.headers, packument, deps, denied)
 }
 

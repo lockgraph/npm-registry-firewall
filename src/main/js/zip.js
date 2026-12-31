@@ -20,7 +20,7 @@ export const inflateOptions = (buffer, {inflateMaxChunkBytes, inflateRatio} = de
   if (chunkSize >= smallInflateChunk && Buffer.isBuffer(buffer) && buffer.length >= 4) {
     const size = buffer.readUInt32LE(buffer.length - 4)
     // A very small trailer may describe only the last member of a larger gzip file.
-    if (size >= buffer.length && size < smallInflateChunk) options.chunkSize = smallInflateChunk
+    if (size >= buffer.length && size < chunkSize) options.chunkSize = Math.max(smallInflateChunk, size + 1)
     chunkSize = Math.min(chunkSize, size + 1)
   }
   if (chunkSize > zlib.constants.Z_DEFAULT_CHUNK) options.chunkSize = chunkSize

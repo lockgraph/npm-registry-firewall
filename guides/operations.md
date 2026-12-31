@@ -56,7 +56,8 @@ live entries to make room. Budget separately for indexes, objects, sockets and a
 For [static rules](architecture.md#what-requests-can-share), a different profile, public URL
 or policy requires a fresh render. When no versions remain, the proxy can reuse the local
 `404` until a visible response fits in the same slot. A registry `404` is never cached.
-Tarball and `_check` requests can reuse a decision table when the source, credentials and policy match.
+After storing a visible response, the memory cache also saves its version decisions if space
+permits. Tarball and `_check` requests reuse them when the source, credentials and policy match.
 
 ### File storage
 
