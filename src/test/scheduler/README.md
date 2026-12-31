@@ -1,4 +1,4 @@
-# Cache and background scheduling tests
+# Boundary and scheduling tests
 
 Run from the repository root with Node.js 22.12 or newer. This optional suite
 has its own lockfile and runs separately from the root `npm test`.
@@ -9,8 +9,22 @@ npm --prefix src/test/scheduler test
 node src/test/scheduler/cache.js all 1000 42
 ```
 
-The npm test script runs the fixed cases in `edges.js` followed by the generated
-cases in `cache.js`. Run the latter directly to replay a schedule.
+The npm test script runs the following fixed cases before the generated schedules.
+
+| File | Checks |
+| --- | --- |
+| `semver.js` | Cache quotas, scans, range overlap, indexed matchers and prerelease ordering |
+| `file-cache.js` | Concurrent writes, exact byte limits, expiry, replacement, failed writes and restart |
+| `performance.js` | Configuration limits, slot allocation, live changes and shutdown |
+| `edges.js` | Shared reads, TTL overrides, prefetch admission and cancellation |
+
+Run an individual file with `node src/test/scheduler/file-cache.js`, for example.
+The disk tests use temporary directories and restore the clock and filesystem
+mocks after each case. Each file runs in its own Node process.
+
+## Generated schedules
+
+Run `cache.js` directly to replay a schedule.
 Its arguments are the suite, runs per suite (1–10000) and a signed 32-bit seed.
 Defaults are `all 100 42`. Change the seed to explore other schedules. On failure,
 run the printed `Replay` command from the repository root. Its fourth argument
@@ -30,18 +44,25 @@ test doubles. These tests run in process without HTTP traffic or timing threshol
 
 ## Mutation checks
 
-After the install above, run StrykerJS from the repository root. npm fetches
-the pinned CLI on demand and keeps it outside the project dependencies.
+Run StrykerJS from the repository root after installing the scheduler dependencies.
+The semver target also needs the root dev dependencies (`npm ci --ignore-scripts`)
+for the npm semver reference. npm fetches the pinned CLI on demand. Its transitive
+dependencies are outside the project lockfiles. Run in an isolated checkout.
 
 ```sh
-npm exec --yes --ignore-scripts --package=@stryker-mutator/core@10.3.0 -- \
+NRF_MUTATE=semver npm exec --yes --ignore-scripts --package=@stryker-mutator/core@10.3.0 -- \
   stryker run src/test/scheduler/stryker.config.js
 ```
 
-The configuration selects `shareInFlight` through `cached` in the cache module
-and `createWarmupQueue` in the warmup module. Each mutation runs the scheduler
-properties with seed 42, the fixed cases and the existing cache unit tests,
-stopping at the first failure. Two workers operate on temporary copies.
+Select one target per run. Two workers operate on temporary copies and stop
+testing each mutation at the first failure.
+
+| `NRF_MUTATE` | Mutation scope | Tests |
+| --- | --- | --- |
+| `scheduler` (default) | `shareInFlight` through `cached` and `createWarmupQueue` | Schedules with seed 42, fixed cases in `edges.js`, cache unit tests |
+| `semver` | All of `semver.js` | Boundary cases and npm reference comparisons |
+| `file-cache` | All of `file-cache.js` | Disk boundary cases and existing file cache tests with a loopback registry |
+| `performance` | All of `performance.js` | Resource limit and live tuning cases |
 
 Read the counts for killed, timed-out and surviving mutants separately.
 Stryker counts timeouts as detected. For example, removing the body of the
