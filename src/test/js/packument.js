@@ -188,6 +188,35 @@ test('a remaining static rule agrees with full evaluation on every release', asy
   } finally { cacheScope.stop() }
 })
 
+test('preserves first match across indexed names, shared rules and mixed metadata', async () => {
+  const name = '@team/pkg'
+  const keys = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0', '6.0.0']
+  const versions = Object.fromEntries(keys.map(version => [version, {name, version, dist: {tarball: 'url'}}]))
+  const pipeline = await getPipeline([
+    {warn: {name: 'other', version: '1', cond: 'or'}},
+    {deny: {name: ['@team/pkg@1', 'other@2', '@team/pkg@2']}},
+    {warn: {name: 'other'}},
+    {allow: {name: '@team/*', version: '<4'}},
+    {deny: {name, version: '<5'}},
+    {warn: {name, version: '5'}},
+    {allow: {'!name': 'other'}}
+  ])
+  const boundContext = {name, org: '@team', pipeline, packumentPrefix: 'pkg:'}
+  const cacheScope = createCacheScope({has: () => true, get: () => ({
+    headers: {}, buffer: Buffer.from(JSON.stringify({name, versions, time: {}, 'dist-tags': {}}))
+  })})
+  const check = async () => {
+    const ctx = {cacheScope, config: {log: {level: 'error'}}}
+    const {decisions} = await getPackument(ctx, {boundContext, check: true})
+    return keys.map(key => decisions.get(key)?.policy)
+  }
+  try {
+    assert.deepEqual(await check(), ['warn', 'deny', 'allow', 'deny', 'warn', 'allow'])
+    versions['4.0.0'].name = 'other'
+    assert.deepEqual(await check(), ['warn', 'deny', 'allow', 'warn', 'warn', 'allow'])
+  } finally { cacheScope.stop() }
+})
+
 test('isolates grouped name ranges when a rule changes during a read', async () => {
   const name = 'pkg', version = '2.0.0'
   const versions = Object.fromEntries(['1.0.0', version].map(v => [v, {name, version: v, dist: {tarball: 'url'}}]))

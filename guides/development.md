@@ -78,6 +78,7 @@ Append flags after `--`. See the [driver](../src/test/js/bench-local.js) for val
 | `--denied` | Deny every release and verify the metadata `404`. Add `--cold` to repeat the check without storage. |
 | `--filter`, `--audit` | Custom filter or local critical advisory. Add `--cold` to rotate packages. |
 | `--rules=N` | Put the matching rule last. Add `--ranges` or `--scopes` with N ≥ 2 to measure uncached version or scope checks. |
+| `--cold --literal --packages=N` | Match each package by exact name against N separate rules. |
 | `--regex` | Use regular expressions with `--names=N` or `--scopes --rules=N`. |
 | `--names=N` | Uncached rule with a matching wildcard last in a list of N names. Add `--ranges` to test `name@range` lists. |
 | `--names=N --ranges --same-name` | Match one package against N−1 exact versions followed by a range. |

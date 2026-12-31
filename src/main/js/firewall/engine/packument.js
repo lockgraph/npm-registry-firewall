@@ -146,20 +146,44 @@ const signature = ({policy, cond, version, [negated]: not, name, org, license, u
 
 const serialize = (_, value) => value instanceof RegExp ? [value.source, value.flags] : value
 
-// Most packages miss every literal name. Keep the original order for hits and mixed metadata.
+// Only positive literal AND rules can be skipped by package name.
 const indexRules = rules => {
   const steps = rules.map(rule => [stdPlugin, rule, rule])
-  const names = new Set()
-  const fallback = steps.filter(([, rule]) => {
-    if (rule.cond === 'or' || rule[negated]?.name) return true
-    if (!rule.name?.every(p => typeof p === 'string' && !p.includes('*'))) return true
+  const names = new Map(), fallback = []
+  for (const step of steps) {
+    const rule = step[1]
+    if (rule.cond === 'or' || rule[negated]?.name ||
+        !rule.name?.every(p => typeof p === 'string' && !p.includes('*'))) {
+      fallback.push(step)
+      continue
+    }
+    // Names in a long list share the same first match until another rule mentions them.
+    const hit = {step, before: fallback.length}, first = [hit]
     for (const pattern of rule.name) {
       const at = pattern.indexOf('@', 1)
-      names.add(at < 0 ? pattern : pattern.slice(0, at))
+      const name = at < 0 ? pattern : pattern.slice(0, at)
+      const hits = names.get(name)
+      if (!hits) names.set(name, first)
+      else if (hits[hits.length - 1] === hit) continue
+      else if (hits.length === 1) names.set(name, [hits[0], hit])
+      else hits.push(hit)
     }
-    return false
-  })
-  return (name, uniform) => uniform && !names.has(name) ? fallback : steps
+  }
+  return (name, uniform) => {
+    if (!uniform) return steps
+    const hits = names.get(name)
+    if (!hits) return fallback
+    if (hits.length + fallback.length === steps.length) return steps
+    // Merge in rule order without copying shared rules into every bucket.
+    const selected = []
+    let i = 0
+    for (const {step, before} of hits) {
+      while (i < before) selected.push(fallback[i++])
+      selected.push(step)
+    }
+    while (i < fallback.length) selected.push(fallback[i++])
+    return selected
+  }
 }
 
 // The rules used after an asynchronous read must match the key chosen before it.

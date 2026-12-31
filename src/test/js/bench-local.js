@@ -25,7 +25,8 @@ const concurrency = number('concurrency', jobs ? jobs * defaultLanes : 32)
 const rounds = number('rounds', 1)
 const packages = number('packages', jobs ? 4096 : 128)
 const cacheMB = number('cache-mb', 64)
-const ruleCount = number('rules', jobs ? 32 : 1)
+const literal = process.argv.includes('--literal')
+const ruleCount = number('rules', literal ? packages : jobs ? 32 : 1)
 const names = number('names', 0, 0)
 const routeToken = process.argv.includes('--route-token')
 const bytes = number('bytes', 0, 0)
@@ -38,6 +39,7 @@ const filter = process.argv.includes('--filter')
 const audit = process.argv.includes('--audit')
 const info = process.argv.includes('--info')
 const bulk = process.argv.includes('--bulk')
+const many = process.argv.includes('--many')
 const slowEvery = number('slow-every', 0, 0)
 const slowMs = number('slow-ms', 10)
 const bulkBytes = number('bulk-bytes', 0, 0)
@@ -70,10 +72,11 @@ assert(!mirrors || !bulk, 'Use --mirrors with package metadata')
 assert(!policy || !(mirrors || diverse || latest || bulk), 'Use --policy with fixed releases and one registry')
 const rotating = [names, scopes, ranges, mirrors, latest, diverse, dated].some(Boolean)
 const cold = rotateVersions || rotating || process.argv.includes('--cold')
+assert(!literal || cold && ruleCount >= packages && !(names || ranges || scopes || filter || audit || bulk && !many),
+  'Use --literal with --cold, one standard rule per package or more, and --many for bulk')
 const identity = process.argv.includes('--identity')
 let registryReads = 0, registryBytes = 0
 const prefetch = process.argv.includes('--prefetch')
-const many = process.argv.includes('--many')
 const memory = process.argv.includes('--memory')
 const idleMs = number('idle', memory || rounds > 1 ? 1000 : 0, 0)
 const length = number('versions', latest ? 512 : bulk ? 64 : many || jobs ? 256 : filter || policy || audit || cold ? 64 : 2, 2)
@@ -117,6 +120,7 @@ function makeRules() {
   if (dated) rule.dateRange = ['2020-01-01', '9999-12-31']
   if (license) rule.license = license
   if (publisher) rule.username = 'ci'
+  if (literal) return Array.from({length: ruleCount}, (_, i) => ({...rule, name: pkgName(i)}))
   if (names) {
     rule.name = [...Array.from({length: names - 1}, (_, i) => 'absent-' + i), 'pkg*']
     if (regex) rule.name = rule.name.map(name => new RegExp('^' + name.replace('*', '.+')))
@@ -198,7 +202,7 @@ const scenarioFor = (path, status, mode, gzip, post) => ({
   transport, path, status: ci ? [200, 302] : status, gzip, filter, audit, info, many, prefetch, latest, mixed, tags,
   bulkRepeat: bulk ? bulkRepeat : undefined,
   dated, license, publisher, integrity, diverse, packages, versions: length, bytes, rules: ruleCount, names, slowEvery,
-  slowMs, routeToken, identity, mirrors, ranges, sameName, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
+  slowMs, routeToken, identity, mirrors, ranges, literal, sameName, scopes, regex, requestBytes: post ? Buffer.byteLength(post) : 0,
   dependencies: prefetch || ci ? dependencies : 0, interleave, cache: cold ? 'off' : mode, cacheMB: cold ? 0 : cacheMB
 })
 
