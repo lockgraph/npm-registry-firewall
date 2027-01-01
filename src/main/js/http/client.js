@@ -197,19 +197,32 @@ const track = (ctx, owner, request) => {
   promise.then(done, done)
 }
 
-// Only private reads can be cancelled when a higher-priority mirror wins.
+// Keep only the best complete reply while higher-priority mirrors are pending.
 export const readMirrors = async (ctx, res, registries, read) => {
-  const upstream = {pending: new Set(), cancelled: ctx.upstream?.cancelled}
-  const client = {...ctx, upstream}
-  const cancel = () => {
-    upstream.cancelled = true
-    for (const stop of upstream.pending) stop()
-    upstream.pending.clear()
+  const active = []
+  let best
+  const cancelFrom = index => {
+    while (active.length > index) {
+      const upstream = active.pop()
+      upstream.cancelled = true
+      for (const stop of upstream.pending) stop()
+    }
+  }
+  const cancel = () => cancelFrom(0)
+  const attempt = async (registry, index) => {
+    const upstream = {pending: new Set(), cancelled: ctx.upstream?.cancelled}
+    active.push(upstream)
+    const value = await read({...ctx, upstream}, registry)
+    if (!upstream.cancelled) {
+      best = value
+      cancelFrom(index + 1)
+    }
   }
   ctx.upstream?.pending.add(cancel)
   res?.once('close', cancel)
   try {
-    return await tryQueue(read, ...registries.map(r => [client, r]))
+    await tryQueue(attempt, ...registries.map((r, i) => [r, i]))
+    return best
   } finally {
     res?.removeListener('close', cancel)
     ctx.upstream?.pending.delete(cancel)

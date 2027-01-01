@@ -6,6 +6,14 @@ import {
 const test = testFactory('semver boundaries', import.meta)
 const cacheOf = size => createSemverCache({versionCacheSize: size, rangeCacheSize: size})
 
+test('rejects oversized versions before hashing a cache key', () => {
+  const cache = cacheOf(1)
+  const version = '1.2.3+'.padEnd(256, 'a')
+  assert.ok(parsedVersion(version, cache))
+  cache.versions.get = () => assert.fail('unexpected lookup for an oversized version')
+  assert.equal(parsedVersion(version + 'a', cache), null)
+})
+
 test('a large scan uses spare capacity without flushing hot versions', () => {
   const cache = cacheOf(2)
   const first = parsedVersion('1.0.0', cache)
@@ -81,6 +89,15 @@ test('policy ranges require explicit alternatives and safe expanded bounds', () 
   assert.equal(semver.validRange('<0.0.0-0 || 1.0.0'), '1.0.0')
   for (const range of ['^1.x.2', '~1.x.2', '1.x.2 - 2']) assert.ok(semver.satisfies('1.0.0', range), range)
   assert.equal(semver.validRange('1.x.2'), null)
+})
+
+test('compares prerelease identifiers correctly on the first lookup in either order', () => {
+  // A previous comparison may have already split the identifiers of the right operand.
+  for (const [lower, upper] of [['alpha.2', 'alpha.10'], ['rc.1', 'rc.1.0'], ['2.beta', '10.alpha']]) {
+    const a = '1.0.0-' + lower, b = '1.0.0-' + upper
+    assert.equal(semver.compare(a, b, cacheOf(2)), -1)
+    assert.equal(semver.compare(b, a, cacheOf(2)), 1)
+  }
 })
 
 test('preserves numeric precision and compares prerelease identifiers one at a time', () => {

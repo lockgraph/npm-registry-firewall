@@ -1096,6 +1096,36 @@ test('shares uncached metadata only until gzip succeeds or fails', async () => {
   }
 })
 
+test('drops lower-priority downloads as soon as a fallback is complete', async () => {
+  const first = makeDeferred(), second = makeDeferred(), last = makeDeferred()
+  let closed = false
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/a/')) return first.resolve(res)
+    if (req.url.startsWith('/b/')) return second.resolve(res)
+    req.once('aborted', () => { closed = true })
+    res.once('close', () => { closed = true })
+    res.write('partial')
+    last.resolve()
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const registry = ['a', 'b', 'c'].map(path => 'http://127.0.0.1:' + server.address().port + '/' + path)
+  const app = createApp({server: {transport, port: 0}, firewall: {'/r': {registry}}})
+  try {
+    await app.start()
+    const reply = request({url: 'http://127.0.0.1:' + app.server.address().port + '/r/-/read'})
+    const [a, b] = await Promise.all([first.promise, second.promise, last.promise])
+    b.end('fallback')
+    for (let i = 0; !closed && i < 100; i++) await sleep(5)
+    const cancelled = closed
+    a.end('primary')
+    assert.equal((await reply).body, 'primary')
+    assert.ok(cancelled)
+  } finally {
+    await app.stop()
+    server.close()
+  }
+})
+
 test('cancels private mirror reads on selection and disconnect, including redirects', async () => {
   let primary, secondary
   const server = http.createServer((req, res) => {
