@@ -1,0 +1,67 @@
+urn:repometry:schema:viewer-dependency-index:1
+urn:repometry:schema:viewer-dependencies:2
+inputs	3
+input	1
+package-lock.json	npm			2	0	0
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+losses	0
+group-counts	1
+dev	2
+graph	1
+npm-3	npm
+roots	1
+0
+root-edges	1
+0	=fflate	=semver
+parts	1
+874eda6938b55880fe08b9bb1550dc42d2f3ef2b4ea5a672ce8d21cee91d5de5	30
+advisory-links	0
+input	1
+src/test/scheduler/package-lock.json	npm			2	0	0
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+losses	0
+group-counts	1
+dev	2
+graph	1
+npm-3	npm
+roots	1
+0
+root-edges	1
+0	=fast-check
+parts	1
+789a381e21777023b790dc060199686678c0b92fbb7600b9f1943740f9e1f1fa	15
+advisory-links	0
+input	1
+src/test/stryker/package-lock.json	npm			195	1	0
+facts	6
+direct
+integrity
+installScripts
+deprecated
+edges
+license
+losses	0
+group-counts	1
+dev	196
+graph	1
+npm-3	npm
+roots	1
+0
+root-edges	1
+0	=@stryker-mutator/core
+parts	2
+a32fe25d767037ac5fbb9cb68023d95ec0a3cc4803a4e4aa7565e9d51da815c7	15
+4096d50a3f1d3d514e510bef2826b47b513c119e1d1c3f5249fcefe6adba67dd	2163
+advisory-links	0

@@ -1,0 +1,390 @@
+urn:repometry:schema:viewer-dependency-part:1
+sources	1
+registry
+groups	1
+dev
+licenses	6
+Apache-2.0	osi
+BSD-3-Clause	osi
+BlueOak-1.0.0	osi
+CC-BY-4.0	other
+ISC	osi
+MIT	osi
+packages	144
+@babel/code-frame	8.1.8	0	0	5	5		14
+@babel/compat-data	8.1.7	0	0	5	5		10
+@babel/core	8.0.10	0	0	5	5		32
+@babel/generator	8.0.10	0	0	5	5		18
+@babel/helper-annotate-as-pure	8.1.5	0	0	5	5		13
+@babel/helper-compilation-targets	8.1.5	0	0	5	5		17
+@babel/helper-create-class-features-plugin	8.1.8	0	0	5	5		22
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-globals	8.1.7	0	0	5	5		10
+@babel/helper-member-expression-to-functions	8.1.8	0	0	5	5		15
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-module-imports	8.1.5	0	0	5	5		14
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-module-transforms	8.1.8	0	0	5	5		19
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-optimise-call-expression	8.1.5	0	0	5	5		13
+@babel/helper-plugin-utils	8.1.5	0	0	5	5		13
+@babel/helper-replace-supers	8.1.5	0	0	5	5		18
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-skip-transparent-expression-wrappers	8.1.8	0	0	5	5		14
+@babel/generator	8.1.9	0	0	5	5		18
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.1.8	0	0	5	5		19
+@types/jsesc	3.0.3	0	0	5	5		7
+@babel/helper-string-parser	8.1.8	0	0	5	5		10
+@babel/helper-validator-identifier	8.1.8	0	0	5	5		10
+@babel/helper-validator-option	8.1.5	0	0	5	5		10
+@babel/helpers	8.1.8	0	0	5	5		14
+@babel/parser	8.0.10	0	0	5	5		16
+@babel/plugin-proposal-decorators	8.0.2	0	0	5	5		18
+@babel/plugin-syntax-decorators	8.1.5	0	0	5	5		16
+@babel/plugin-syntax-jsx	8.1.5	0	0	5	5		16
+@babel/plugin-syntax-typescript	8.1.5	0	0	5	5		16
+@babel/plugin-transform-destructuring	8.1.5	0	0	5	5		16
+@babel/plugin-transform-explicit-resource-management	8.1.5	0	0	5	5		17
+@babel/plugin-transform-modules-commonjs	8.1.5	0	0	5	5		17
+@babel/plugin-transform-react-display-name	8.1.5	0	0	5	5		16
+@babel/plugin-transform-react-jsx	8.1.5	0	0	5	5		20
+@babel/plugin-transform-react-jsx-development	8.1.5	0	0	5	5		16
+@babel/plugin-transform-react-pure-annotations	8.1.5	0	0	5	5		17
+@babel/plugin-transform-typescript	8.1.8	0	0	5	5		20
+@babel/preset-react	8.0.1	0	0	5	5		21
+@babel/preset-typescript	8.0.7	0	0	5	5		19
+@babel/template	8.1.5	0	0	5	5		15
+@babel/parser	8.1.9	0	0	5	5		16
+@babel/traverse	8.0.10	0	0	5	5		19
+@babel/types	8.1.8	0	0	5	5		14
+@inquirer/ansi	2.1.2	0	0	5	5		10
+@inquirer/checkbox	5.3.2	0	0	5	5		24
+@inquirer/confirm	6.4.2	0	0	5	5		22
+@inquirer/core	12.1.2	0	0	5	5		28
+@inquirer/editor	5.5.1	0	0	5	5		23
+@inquirer/expand	5.2.2	0	0	5	5		22
+@inquirer/external-editor	3.1.2	0	0	5	5		22
+@inquirer/figures	2.1.1	0	0	5	5		10
+@inquirer/input	5.2.2	0	0	5	5		22
+@inquirer/number	4.3.2	0	0	5	5		22
+@inquirer/password	5.3.2	0	0	5	5		23
+@inquirer/prompts	8.8.2	0	0	5	5		30
+@inquirer/rawlist	5.4.2	0	0	5	5		22
+@inquirer/search	4.4.2	0	0	5	5		23
+@inquirer/select	5.3.2	0	0	5	5		24
+@inquirer/type	4.3.2	0	0	5	5		18
+@isaacs/nonrecursive-glob-match	1.1.14	0	0	2	5		7
+@jridgewell/gen-mapping	0.4.0-beta.0	0	0	5	5		11
+@jridgewell/resolve-uri	3.1.3	0	0	5	5		10
+@jridgewell/sourcemap-codec	1.6.0	0	0	5	5		7
+@jridgewell/trace-mapping	0.3.31	0	0	5	5		11
+@sec-ant/readable-stream	0.4.1	0	0	5	5		7
+@sindresorhus/merge-streams	4.0.0	0	0	5	5		13
+@stryker-mutator/api	10.3.0	0	0	0	5		16
+@stryker-mutator/core	10.3.0	0	0	0	7		42
+@stryker-mutator/instrumenter	10.3.0	0	0	0	5		26
+@stryker-mutator/util	10.3.0	0	0	0	5		7
+@types/gensync	1.0.5	0	0	5	5		7
+@types/jsesc	2.5.1	0	0	5	5		7
+ajv	8.20.0	0	0	5	5		17
+angular-html-parser	10.11.0	0	0	5	5		10
+async-function	1.0.0	0	0	5	5		10
+async-generator-function	1.0.0	0	0	5	5		10
+balanced-match	4.0.4	0	0	5	5		10
+baseline-browser-mapping	2.11.46	0	0	0	5		13
+brace-expansion	5.1.6	0	0	5	5		13
+browserslist	4.30.0	0	0	5	5		34
+call-bind-apply-helpers	1.0.2	0	0	5	5		14
+call-bound	1.0.4	0	0	5	5		17
+caniuse-lite	1.0.30001835	0	0	3	5		21
+chalk	5.6.2	0	0	5	5		13
+chardet	2.2.3	0	0	5	5		7
+cli-width	4.1.0	0	0	4	5		10
+commander	14.0.3	0	0	5	5		10
+convert-source-map	2.0.0	0	0	5	5		7
+cross-spawn	7.1.2	0	0	5	5		15
+des.js	1.1.0	0	0	5	5		11
+diff-match-patch	1.0.5	0	0	0	5		7
+dunder-proto	1.0.1	0	0	5	5		15
+electron-to-chromium	1.5.517	0	0	4	5		7
+emoji-regex	10.6.0	0	0	5	5		7
+empathic	2.1.0	0	0	5	5		10
+es-define-property	1.0.1	0	0	5	5		10
+es-errors	1.3.0	0	0	5	5		10
+es-object-atoms	1.1.2	0	0	5	5		13
+escalade	3.2.0	0	0	5	5		10
+execa	9.6.1	0	0	5	5		27
+fast-deep-equal	3.1.5	0	0	5	5		7
+fast-string-truncated-width	3.0.3	0	0	5	5		7
+fast-string-width	3.0.2	0	0	5	5		10
+fast-uri	3.1.9	0	0	1	5		17
+fast-wrap-ansi	0.2.4	0	0	5	5		10
+figures	6.1.0	0	0	5	5		16
+flru	1.0.2	0	0	5	5		10
+function-bind	1.1.2	0	0	5	5		10
+generator-function	2.0.1	0	0	5	5		10
+gensync	1.0.0-beta.2	0	0	5	5		10
+get-intrinsic	1.3.2	0	0	5	5		28
+get-proto	1.0.1	0	0	5	5		14
+get-stream	9.0.1	0	0	5	5		17
+gopd	1.2.0	0	0	5	5		13
+has-symbols	1.1.0	0	0	5	5		13
+hasown	2.0.4	0	0	5	5		13
+human-signals	8.0.1	0	0	0	5		10
+iconv-lite	0.7.4	0	0	5	5		17
+import-meta-resolve	4.2.0	0	0	5	5		11
+inherits	2.0.4	0	0	4	5		7
+is-plain-obj	4.1.0	0	0	5	5		13
+is-stream	4.0.1	0	0	5	5		13
+is-unicode-supported	2.1.0	0	0	5	5		13
+isexe	2.0.0	0	0	4	5		7
+js-md4	0.3.2	0	0	5	5		7
+extras	144
+0		1	
+1		2	
+2		3	
+3		4	
+4		5	
+5		6	
+6		7	
+7		8	
+8		9	
+9		a	
+10		b	
+11		c	
+12		d	
+13		e	
+14		f	
+15		g	
+16		h	
+17		i	
+18		j	
+19		k	
+20		l	
+21		m	
+22		n	
+23		o	
+24		p	
+25		q	
+26		r	
+27		s	
+28		t	
+29		u	
+30		v	
+31		w	
+32		x	
+33		y	
+34		z	
+35		10	
+36	1	1	
+37	1	2	
+38	1	3	
+39	1	4	
+40	1	5	
+41	1	6	
+42	1	7	
+43	1	8	
+44	1	9	
+45	1	a	
+46	1	b	
+47	1	c	
+48	1	d	
+49	1	e	
+50	1	f	
+51	1	g	
+52	1	h	
+53	1	i	
+54	1	j	
+55	1	k	
+56	1	l	
+57	1	m	
+58	1	n	
+59	1	o	
+60	1	p	
+61	1	q	
+62	1	r	
+63	1	s	
+64	1	t	
+65	1	u	
+66	1	v	
+67	1	w	
+68	1	x	
+69	1	y	
+70	1	z	
+71		20	
+72	1	1	
+73	1	2	
+74	1	3	
+75	1	4	
+76	1	5	
+77	1	6	
+78	1	7	
+79	1	8	
+80	1	9	
+81	1	a	
+82	1	b	
+83	1	c	
+84	1	d	
+85	1	e	
+86	1	f	
+87	1	g	
+88	1	h	
+89	1	i	
+90	1	j	
+91	1	k	
+92	1	l	
+93	1	m	
+94	1	n	
+95	1	o	
+96	1	p	
+97	1	q	
+98	1	r	
+99	1	s	
+100	1	t	
+101	1	u	
+102	1	v	
+103	1	w	
+104	1	x	
+105	1	y	
+106	1	z	
+107		30	
+108	1	1	
+109	1	2	
+110	1	3	
+111	1	4	
+112	1	5	
+113	1	6	
+114	1	7	
+115	1	8	
+116	1	9	
+117	1	a	
+118	1	b	
+119	1	c	
+120	1	d	
+121	1	e	
+122	1	f	
+123	1	g	
+124	1	h	
+125	1	i	
+126	1	j	
+127	1	k	
+128	1	l	
+129	1	m	
+130	1	n	
+131	1	o	
+132	1	p	
+133	1	q	
+134	1	r	
+135	1	s	
+136	1	t	
+137	1	u	
+138	1	v	
+139	1	w	
+140	1	x	
+141	1	y	
+142	1	z	
+143		40	
+edges	87
+0	=@babel/helper-validator-identifier	=js-tokens
+2	=@babel/code-frame	#4	=@babel/helper-compilation-targets	=@babel/helpers	#18	=@babel/template	#1p	=@babel/types	=@types/gensync	=convert-source-map	=empathic	=gensync	=import-meta-resolve	=json5	=obug	=verkit
+3	#18	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#2j	=jsesc
+4	=@babel/types
+5	=@babel/compat-data	=@babel/helper-validator-option	=browserslist	=flru	=verkit
+6	=@babel/helper-annotate-as-pure	=@babel/helper-member-expression-to-functions	=@babel/helper-optimise-call-expression	=@babel/helper-replace-supers	=@babel/helper-skip-transparent-expression-wrappers	#a	=verkit	=@babel/core
+7	#9	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#b	=jsesc
+8	=@babel/types
+9	=@babel/code-frame	#8	=@babel/helper-globals	#9	=@babel/template	=@babel/types	=obug
+12	=@babel/helper-skip-transparent-expression-wrappers	#g	=@babel/types
+13	#f	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#h	=jsesc
+14	=@babel/types
+15	=@babel/code-frame	#e	=@babel/helper-globals	#f	=@babel/template	=@babel/types	=obug
+17	#l	=@babel/types
+18	#k	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#m	=jsesc
+19	=@babel/types
+20	=@babel/code-frame	#j	=@babel/helper-globals	#k	=@babel/template	=@babel/types	=obug
+22	=@babel/helper-module-imports	=@babel/helper-skip-transparent-expression-wrappers	=@babel/helper-validator-identifier	#q	=@babel/core
+23	#p	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#r	=jsesc
+24	=@babel/types
+25	=@babel/code-frame	#o	=@babel/helper-globals	#p	=@babel/template	=@babel/types	=obug
+27	=@babel/types
+28	=@babel/core
+29	=@babel/helper-member-expression-to-functions	=@babel/helper-optimise-call-expression	#x	=@babel/core
+30	#w	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#y	=jsesc
+31	=@babel/types
+32	=@babel/code-frame	#v	=@babel/helper-globals	#w	=@babel/template	=@babel/types	=obug
+34	#12	=@babel/types
+35	#11	=@babel/types	=@jridgewell/gen-mapping	=@jridgewell/trace-mapping	#13	=jsesc
+36	=@babel/types
+37	=@babel/code-frame	#10	=@babel/helper-globals	#11	=@babel/template	=@babel/types	=obug
+42	=@babel/template	=@babel/types
+43	=@babel/types
+44	=@babel/helper-create-class-features-plugin	=@babel/helper-plugin-utils	=@babel/plugin-syntax-decorators	=@babel/core
+45	=@babel/helper-plugin-utils	=@babel/core
+46	=@babel/helper-plugin-utils	=@babel/core
+47	=@babel/helper-plugin-utils	=@babel/core
+48	=@babel/helper-plugin-utils	=@babel/core
+49	=@babel/helper-plugin-utils	=@babel/plugin-transform-destructuring	=@babel/core
+50	=@babel/helper-module-transforms	=@babel/helper-plugin-utils	=@babel/core
+51	=@babel/helper-plugin-utils	=@babel/core
+52	=@babel/helper-annotate-as-pure	=@babel/helper-module-imports	=@babel/helper-plugin-utils	=@babel/plugin-syntax-jsx	=@babel/types	=@babel/core
+53	=@babel/plugin-transform-react-jsx	=@babel/core
+54	=@babel/helper-annotate-as-pure	=@babel/helper-plugin-utils	=@babel/core
+55	=@babel/helper-annotate-as-pure	=@babel/helper-create-class-features-plugin	=@babel/helper-plugin-utils	=@babel/helper-skip-transparent-expression-wrappers	=@babel/plugin-syntax-typescript	=@babel/core
+56	=@babel/helper-plugin-utils	=@babel/helper-validator-option	=@babel/plugin-transform-react-display-name	=@babel/plugin-transform-react-jsx	=@babel/plugin-transform-react-jsx-development	=@babel/plugin-transform-react-pure-annotations	=@babel/core
+57	=@babel/helper-plugin-utils	=@babel/helper-validator-option	=@babel/plugin-transform-modules-commonjs	=@babel/plugin-transform-typescript	=@babel/core
+58	=@babel/code-frame	#1o	=@babel/types
+59	=@babel/types
+60	=@babel/code-frame	#4	=@babel/helper-globals	#18	=@babel/template	=@babel/types	=obug
+61	=@babel/helper-string-parser	=@babel/helper-validator-identifier
+63	=@inquirer/ansi	=@inquirer/core	=@inquirer/figures	=@inquirer/type
+64	=@inquirer/core	=@inquirer/type
+65	=@inquirer/ansi	=@inquirer/figures	=@inquirer/type	=cli-width	=fast-string-width	=fast-wrap-ansi	=mute-stream	=signal-exit
+66	=@inquirer/core	=@inquirer/external-editor	=@inquirer/type
+67	=@inquirer/core	=@inquirer/type
+68	=chardet	=iconv-lite
+70	=@inquirer/core	=@inquirer/type
+71	=@inquirer/core	=@inquirer/type
+72	=@inquirer/ansi	=@inquirer/core	=@inquirer/type
+73	=@inquirer/checkbox	=@inquirer/confirm	=@inquirer/editor	=@inquirer/expand	=@inquirer/input	=@inquirer/number	=@inquirer/password	=@inquirer/rawlist	=@inquirer/search	=@inquirer/select
+74	=@inquirer/core	=@inquirer/type
+75	=@inquirer/core	=@inquirer/figures	=@inquirer/type
+76	=@inquirer/ansi	=@inquirer/core	=@inquirer/figures	=@inquirer/type
+79	=@jridgewell/sourcemap-codec	=@jridgewell/trace-mapping
+82	=@jridgewell/resolve-uri	=@jridgewell/sourcemap-codec
+85	=mutation-testing-metrics	=mutation-testing-report-schema	=tslib	=typed-inject
+86	=@inquirer/prompts	=@stryker-mutator/api	=@stryker-mutator/instrumenter	=@stryker-mutator/util	=ajv	=chalk	=commander	=diff-match-patch	=emoji-regex	=execa	=json-rpc-2.0	=jsonc-parser	=lodash.groupby	=minimatch	=mutation-server-protocol	=mutation-testing-elements	=mutation-testing-metrics	=mutation-testing-report-schema	=npm-run-path	=progress	=rxjs	=semver	=source-map	=tree-kill	=tslib	=typed-inject	=typed-rest-client
+87	=@babel/core	#4	#18	=@babel/plugin-proposal-decorators	=@babel/plugin-transform-explicit-resource-management	=@babel/preset-react	=@babel/preset-typescript	#1p	=@stryker-mutator/api	=@stryker-mutator/util	=angular-html-parser	=semver	=tslib	=weapon-regex
+91	=fast-deep-equal	=fast-uri	=json-schema-traverse	=require-from-string
+97	=balanced-match
+98	=baseline-browser-mapping	=caniuse-lite	=electron-to-chromium	=node-releases	=update-browserslist-db
+99	=es-errors	=function-bind
+100	=call-bind-apply-helpers	=get-intrinsic
+107	#4m	=shebang-command	=which
+108	=inherits	=minimalistic-assert
+110	=call-bind-apply-helpers	=es-errors	=gopd
+116	=es-errors
+118	=@sindresorhus/merge-streams	=cross-spawn	=figures	=get-stream	=human-signals	=is-plain-obj	=is-stream	=npm-run-path	=pretty-ms	=signal-exit	=strip-final-newline	=yoctocolors
+121	=fast-string-truncated-width
+123	=fast-string-width
+124	=is-unicode-supported
+129	=async-function	=async-generator-function	=call-bind-apply-helpers	=es-define-property	=es-errors	=es-object-atoms	=function-bind	=generator-function	=get-proto	=gopd	=has-symbols	=hasown	=math-intrinsics
+130	=dunder-proto	=es-object-atoms
+131	=@sec-ant/readable-stream	=is-stream
+134	=function-bind
+136	=safer-buffer
