@@ -9,6 +9,7 @@ import {testFactory, transport, assert, sleep} from '../test-utils.js'
 import {createApp, request} from '../../main/js/index.js'
 import {sendRequest} from '../../main/js/http/client.js'
 import {closeAgents, agentFor, poolStats} from '../../main/js/http/agent.js'
+import {bunFetch} from '../../main/js/http/pending.js'
 import {makeDeferred} from '../../main/js/util.js'
 import {getDirectives, getPipeline} from '../../main/js/firewall/engine/common.js'
 import {getPackument, loadPackument} from '../../main/js/firewall/engine/packument.js'
@@ -286,7 +287,7 @@ test('isolates registry pools on one host through saturation and redirects', asy
     await Promise.all(pending)
     assert.equal((await get(a)).body, 'ok')
     // Bun owns socket reuse independently of the configured agent.
-    if (!process.versions.bun) assert.equal(sockets.size, 3)
+    if (!bunFetch) assert.equal(sockets.size, 3)
   } finally {
     release.resolve()
     await Promise.allSettled(pending)
@@ -496,7 +497,7 @@ test('reclaims idle sockets when the pool cap blocks another origin', async ({ur
     const local = 'http://127.0.0.1:' + app.server.address().port + '/healthcheck'
     assert.equal((await sendRequest(ctx, {url: local})).statusCode, 200)
     assert.equal(poolStats(app.config).http.queued, 0)
-    assert.equal(poolStats(app.config).http.idle, process.versions.bun ? 0 : 1)
+    assert.equal(poolStats(app.config).http.idle, bunFetch ? 0 : 1)
   } finally {
     await app.stop()
   }
@@ -1632,7 +1633,7 @@ test('bounds archive streams, rejects incomplete replies and releases a single s
     await reject(res => res.end())
     await reject(res => res.writeHead(206).end('abc'))
     const extra = res => res.writeHead(200, {'content-length': 2}).end('abc')
-    if (process.versions.bun) {
+    if (bunFetch) {
       // Bun's HTTP parser exposes exactly the declared bytes.
       reply = extra
       const n = calls + 1
@@ -1677,7 +1678,7 @@ test('bounds archive streams, rejects incomplete replies and releases a single s
     const {upstream, pools} = JSON.parse((await get(base + '/metrics/snapshot')).body)
     assert.equal(upstream.oversized, 3)
     assert.equal(upstream.idle, 3)
-    assert.ok(upstream.invalid >= (process.versions.bun ? 4 : 5))
+    assert.ok(upstream.invalid >= (bunFetch ? 4 : 5))
     assert.equal(pools.http.active + pools.http.queued, 0)
   } finally {
     await app.stop()

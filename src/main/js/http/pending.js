@@ -1,4 +1,8 @@
+import http from 'node:http'
 import {httpError, SERVICE_UNAVAILABLE} from './error.js'
+
+// Fetch-backed Bun clients never get a socket from http.Agent.
+export const bunFetch = process.versions.bun && !http.ClientRequest.prototype.onSocket
 
 export const count = groups => {
   let total = 0
@@ -6,7 +10,7 @@ export const count = groups => {
   return total
 }
 
-// Bun manages sockets outside http.Agent. Count requests through the end of the body.
+// Count requests through the end of the body when the runtime owns the sockets.
 const bunSlots = (agent, wake) => {
   const active = new Map()
   let total = 0
@@ -92,7 +96,7 @@ export const createPending = agent => {
       queueMicrotask(drain)
     }
   }
-  const slots = (process.versions.bun ? bunSlots : nodeSlots)(agent, wake)
+  const slots = (bunFetch ? bunSlots : nodeSlots)(agent, wake)
   return {
     slots,
     get size() { return size },

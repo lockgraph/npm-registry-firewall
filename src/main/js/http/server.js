@@ -123,7 +123,8 @@ export const createServer = (app, config) => {
   const {host, port, secure, router, keepAliveTimeout, headersTimeout, requestTimeout} = config
   const maxUrlBytes = urlLimit(config.maxUrlBytes)
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
-  const bun = process.versions.bun && config.transport !== 'uws'
+  // Only Bun's original HTTP server lacks connection tracking.
+  const bun = process.versions.bun && !http.Server.prototype.getConnections && config.transport !== 'uws'
   const handle = (req, res) => {
     if (bun && req.socket.destroyed) return
     // Node exposes request-target bytes as Latin-1. µWS decodes UTF-8.
@@ -145,8 +146,8 @@ export const createServer = (app, config) => {
   if (config.transport === 'uws') return createUwsServer(app, config, handle)
 
   const lib = secure ? https : http
-  // Bun defers TLS validation until listen(), after app timers would be allocated.
-  if (bun && secure) createSecureContext(secure)
+  // Some Bun versions defer TLS validation until listen(), after app timers start.
+  if (process.versions.bun && secure) createSecureContext(secure)
   const server = lib.createServer({maxHeaderSize: config.maxHeaderSize, ...secure}, handle)
   const close = trackConnections(server, bun, config.maxConnections)
   server.keepAliveTimeout = keepAliveTimeout

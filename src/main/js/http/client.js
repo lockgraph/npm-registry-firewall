@@ -7,6 +7,7 @@ import { gzip, gunzip } from '../zip.js'
 import { makeDeferred, normalizePath, dropNullEntries, tryQueue } from '../util.js'
 import { httpError, OK, FOUND, MULTIPLE_CHOICES, PERMANENT_REDIRECT, REQUEST_TIMEOUT, TEMPORARY_REDIRECT, upstreamError } from './error.js'
 import { agentFor, checkCapacity, pending } from './agent.js'
+import {bunFetch} from './pending.js'
 import {matchesEncoding, matchesLength, responseHeaders} from './headers.js'
 import { debugEnabled, log } from '../logger.js'
 import { pushMetric } from '../metric.js'
@@ -108,9 +109,9 @@ const receive = (ctx, res, opts, request, timeout) => {
     request.resume = undefined
     res.resume()
   }
-  // Bun stops the request timer at headers. Keep a sliding deadline for the body.
+  // Bun's fetch adapter stops the request timer at headers.
   let idle
-  if (process.versions.bun && timeout) {
+  if (bunFetch && timeout) {
     idle = setTimeout(() => fail('idle'), timeout)
     res.once('close', () => clearTimeout(idle))
   }

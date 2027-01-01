@@ -25,7 +25,7 @@ All profiles share this app's listener, pools, stores and logger.
 | `base` | `/` | Prefix for registry and operational routes. |
 | `entrypoint` | Configured scheme, host and port | Public origin for generated tarball links. |
 | `secure` | Off | [TLS](#tls-and-public-urls) with your own files or `true` for local development. |
-| `maxConnections` | Unlimited | Open client connections per listener, including idle keep-alive connections. Bun starts counting at the first HTTP request. |
+| `maxConnections` | Unlimited | Open client connections per listener, including idle keep-alive connections. Bun's legacy HTTP server counts from the first request. |
 | `maxUrlBytes` | 4096 | Request target including mount path and query, before normalization or routing. Oversize returns HTTP 414. |
 | `maxHeaderSize` | [Node default](https://nodejs.org/api/http.html#httpmaxheadersize) | Request header bytes. Node enforces this in its parser. µWS checks the combined names and values. Oversize returns HTTP 431. |
 | `keepAliveTimeout`, `headersTimeout` | 61000, 62000 ms | Node HTTP keep-alive and header timeouts. |
@@ -234,9 +234,11 @@ Each pool has independent limits. Use positive integers.
 | `maxPending` | Requests waiting for sockets in this pool. Defaults to unlimited. When full, only requests that would need to wait receive HTTP 503. |
 
 Built-in pools drop cancelled downloads and expired requests from the queue immediately.
-At `maxTotalSockets`, Node.js can release an idle connection to another origin to free a slot.
-Bun manages its own sockets. On Bun, `maxSockets` and `maxTotalSockets` limit concurrent
-requests, `active` counts those requests and `idle` reports zero.
+At `maxTotalSockets`, socket pools can release an idle connection to another origin to free a slot.
+
+For streaming on Bun, prefer 1.5 or later. Older fetch-backed clients (including 1.3.14)
+can retain memory after interrupted downloads. On those clients, `maxSockets` and
+`maxTotalSockets` limit concurrent requests, `active` counts requests and `idle` reports zero.
 
 A flat `agent` object without `http`, `https` or `registries` replaces the firewall defaults
 with [Node.js agent options](https://nodejs.org/api/http.html#new-agentoptions).
@@ -275,7 +277,7 @@ The firewall checks declared lengths before reading and counts bytes as they arr
 including chunked responses. It rejects invalid, incomplete or oversized replies with
 HTTP 502, upstream inactivity with 504 and a total deadline with 408. Once streaming
 has started, it closes the connection instead. The firewall does not retry failed transfers.
-On Bun, the HTTP parser can expose only the declared `Content-Length` bytes. The firewall
+On Bun's fetch-backed client, the parser can expose only the declared `Content-Length` bytes. The firewall
 cannot detect extra bytes the parser discards.
 
 Native gunzip enforces the decoded limit across gzip members during decompression.
