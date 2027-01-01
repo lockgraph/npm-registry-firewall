@@ -1,28 +1,42 @@
 import http from 'node:http'
 import https from 'node:https'
+import {createSecureContext} from 'node:tls'
 import { once } from 'node:events'
 import { Buffer } from 'node:buffer'
 import { TextDecoder } from 'node:util'
 
 import {defaults} from '../performance.js'
-import { makeDeferred, utf8 } from '../util.js'
+import { utf8 } from '../util.js'
 import { INTERNAL_SERVER_ERROR, BAD_REQUEST, statusMessages, httpError } from './error.js'
 import { log } from '../logger.js'
 import { createUwsServer } from './uws.js'
 import {matchesLength, urlLimit} from './headers.js'
 
-const createSocketPool = () => {
+const trackConnections = (server, bun, limit) => {
   const sockets = new Set()
-  return {
-    add(socket) {
-      sockets.add(socket)
-      socket.on('close', () => sockets.delete(socket))
-    },
-    destroyAll() {
-      for (const socket of sockets.values()) {
-        socket.destroy()
+  if (bun) {
+    // Bun reports a connection at the first request and can omit socket 'close'.
+    if (limit) server.on('connection', socket => {
+      if (sockets.size >= limit) {
+        for (const ref of sockets) if (!ref.deref()?.address()) sockets.delete(ref)
+        if (sockets.size >= limit) return socket.destroy()
       }
+      sockets.add(new WeakRef(socket))
+    })
+    return () => {
+      sockets.clear()
+      server.closeAllConnections()
     }
+  }
+  if (limit) server.maxConnections = limit
+  server.on('connection', socket => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+  })
+  return () => {
+    for (const socket of sockets) socket.destroy()
+    sockets.clear()
+    return new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()))
   }
 }
 
@@ -111,6 +125,7 @@ export const createServer = (app, config) => {
   const entrypoint = `${secure ? 'https' : 'http'}://${host}:${port}`
   const bun = process.versions.bun && config.transport !== 'uws'
   const handle = (req, res) => {
+    if (bun && req.socket.destroyed) return
     // Node exposes request-target bytes as Latin-1. µWS decodes UTF-8.
     const size = config.transport === 'uws' ? Buffer.byteLength(req.url) : req.url.length
     if (size > maxUrlBytes) return res.writeHead(414, {connection: 'close'}).end()
@@ -130,14 +145,13 @@ export const createServer = (app, config) => {
   if (config.transport === 'uws') return createUwsServer(app, config, handle)
 
   const lib = secure ? https : http
-  const sockets = createSocketPool()
+  // Bun defers TLS validation until listen(), after app timers would be allocated.
+  if (bun && secure) createSecureContext(secure)
   const server = lib.createServer({maxHeaderSize: config.maxHeaderSize, ...secure}, handle)
-  if (config.maxConnections) server.maxConnections = config.maxConnections
+  const close = trackConnections(server, bun, config.maxConnections)
   server.keepAliveTimeout = keepAliveTimeout
   server.headersTimeout = headersTimeout
   server.timeout = Math.min(requestTimeout * 2, 2 ** 31 - 1)
-
-  server.on('connection', socket => sockets.add(socket))
 
   server.start = async () => {
     server.listen(port, host)
@@ -146,19 +160,8 @@ export const createServer = (app, config) => {
   }
 
   server.stop = async () => {
-    const {promise, resolve, reject} = makeDeferred()
-
-    sockets.destroyAll()
-    server.close((err) => {
-      if (err) {
-        return reject(err)
-      }
-
-      log(app, 'info', `npm-registry-firewall has been stopped: ${entrypoint}`)
-      resolve()
-    })
-
-    return promise
+    await close()
+    log(app, 'info', `npm-registry-firewall has been stopped: ${entrypoint}`)
   }
 
   return server

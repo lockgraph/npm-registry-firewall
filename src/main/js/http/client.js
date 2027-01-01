@@ -80,7 +80,7 @@ const finish = (target, status, headers, buffer, {resolve, abort}) => {
 }
 
 // Delay headers until the first valid chunk so early failures can still return 502.
-const receive = (ctx, res, opts, request) => {
+const receive = (ctx, res, opts, request, timeout) => {
   const {resolve, fail, abort} = request
   const {streamTo: target, tarball, packument, download, maxDecodedBytes} = opts
   const limits = ctx.config?.performance || defaults
@@ -96,9 +96,16 @@ const receive = (ctx, res, opts, request) => {
   const stream = target && (tarball || length === undefined || length > limits.proxyBufferBytes)
   const data = stream ? undefined : []
   const resume = () => res.resume()
+  // Bun stops the request timer at headers. Keep a sliding deadline for the body.
+  let idle
+  if (process.versions.bun && timeout) {
+    idle = setTimeout(() => fail('idle'), timeout)
+    res.once('close', () => clearTimeout(idle))
+  }
   let size = 0
   res.on('data', chunk => {
     if (request.stopped) return
+    idle?.refresh()
     size += chunk.length
     if (limit && size > limit) return fail('oversized')
     if (!stream) return data.push(chunk)
@@ -112,6 +119,7 @@ const receive = (ctx, res, opts, request) => {
     } catch { fail() }
   })
   res.on('end', () => {
+    if (idle) clearTimeout(idle)
     if (request.stopped) return
     if (res.complete === false) return fail()
     if (opts.method !== 'HEAD' && (!matchesLength(headers, size) || tarball && !size)) return fail()
@@ -281,7 +289,7 @@ const dispatch = (ctx, opts, params, body, request) => {
     const invalid = () => fail()
     res.on('aborted', invalid)
     res.on('error', invalid)
-    receive(ctx, res, opts, request)
+    receive(ctx, res, opts, request, params.timeout)
   })
   req.on('error', err => {
     if (!request.stopped && (ctx.upstream || opts.download || opts.packument)) fail()

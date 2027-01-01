@@ -61,7 +61,7 @@ test('cleans up after a failed bind and retries on the same port', async () => {
   const server = {transport, host: '127.0.0.1', port: busy.address().port}
   const app = createApp({server, cache: {ttl: 1}, firewall: {}})
   try {
-    await assert.rejects(app.start(), /EADDRINUSE|Cannot listen/)
+    await assert.rejects(app.start(), err => err.code === 'EADDRINUSE' || /Cannot listen/.test(err.message))
     assert.equal(app.cache.timer, undefined)
     await new Promise(resolve => busy.close(resolve))
     await app.start()
@@ -583,10 +583,15 @@ test('releases incoming connection slots after disconnect', async () => {
   const first = connect(port, '127.0.0.1')
   try {
     await once(first, 'connect')
-    first.write('GET /healthcheck HTTP/1.1\r\nHost: localhost\r\n\r\n')
-    await once(first, 'data')
+    const reuse = async () => {
+      first.write('GET /healthcheck HTTP/1.1\r\nHost: localhost\r\n\r\n')
+      const [data] = await once(first, 'data')
+      assert.match(data.toString(), /^HTTP\/1\.1 200/)
+    }
+    await reuse()
     const get = () => request({url: 'http://127.0.0.1:' + port + '/healthcheck'})
     await assert.rejects(get())
+    await reuse()
     first.end()
     await once(first, 'close')
     assert.equal((await get()).statusCode, 200)
@@ -1556,7 +1561,13 @@ test('bounds archive streams, rejects incomplete replies and releases a single s
     if (req.url === '/pkg') return res.end(pkg)
     if (req.url === '/-/ok') return res.end('ok')
     calls++
-    res.once('close', () => { closed++ })
+    let done = false
+    const release = () => {
+      if (!done) closed++
+      done = true
+    }
+    req.once('aborted', release)
+    res.once('close', release)
     reply(res)
   }).listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -1587,8 +1598,19 @@ test('bounds archive streams, rejects incomplete replies and releases a single s
     await reject(res => res.write('1234567'))
     await reject(res => res.end())
     await reject(res => res.writeHead(206).end('abc'))
-    await reject(res => res.writeHead(200, {'content-length': 2}).end('abc'))
-    await reject(res => res.writeHead(200, {'content-length': 6, connection: 'close'}).end('abc'), 502, base + '/r/-/short')
+    const extra = res => res.writeHead(200, {'content-length': 2}).end('abc')
+    if (process.versions.bun) {
+      // Bun's HTTP parser exposes exactly the declared bytes.
+      reply = extra
+      const n = calls + 1
+      assert.equal((await get(url)).body, 'ab')
+      await released(n)
+    } else await reject(extra)
+    await reject(res => {
+      const {socket} = res
+      res.writeHead(200, {'content-length': 6, connection: 'close'}).end('abc')
+      setImmediate(() => socket.destroy())
+    }, 502, base + '/r/-/short')
     await reject(res => res.writeHead(200, {'content-length': 6}).flushHeaders(), 504)
     await reject(() => {}, 504)
     // Once bytes have reached the client, the only honest failure is a broken stream.
@@ -1609,13 +1631,20 @@ test('bounds archive streams, rejects incomplete replies and releases a single s
     reply = res => res.writeHead(200, {'content-length': 6}).end('123456')
     assert.equal((await get(url, 'HEAD')).headers['content-length'], '6')
     assert.equal((await get(url)).body, '123456')
-    reply = res => { res.write('123'); res.end('456') }
+    // The full transfer exceeds the idle timeout, but every chunk makes progress.
+    reply = async res => {
+      for (const part of ['1', '2', '3']) {
+        res.write(part)
+        await sleep(45)
+      }
+      res.end('456')
+    }
     assert.equal((await get(url)).body, '123456')
     await sleep(30)
     const {upstream, pools} = JSON.parse((await get(base + '/metrics/snapshot')).body)
     assert.equal(upstream.oversized, 3)
     assert.equal(upstream.idle, 3)
-    assert.ok(upstream.invalid >= 5)
+    assert.ok(upstream.invalid >= (process.versions.bun ? 4 : 5))
     assert.equal(pools.http.active + pools.http.queued, 0)
   } finally {
     await app.stop()
