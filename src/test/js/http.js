@@ -377,6 +377,25 @@ const withStalledRegistry = async (requestTimeout, check, maxPending) => {
   }
 }
 
+test('releases a paused response when the client closes before drain', () =>
+  withStalledRegistry(0, async (get, app, started, registry) => {
+    const paused = makeDeferred()
+    const streamTo = Object.assign(new EventEmitter(), {
+      writeHead() {},
+      write() { paused.resolve(); return false }
+    })
+    const pending = sendRequest(app, {url: registry + '/-/small', streamTo, tarball: true})
+    await paused.promise
+    // Let the parser finish the 512-byte response while the consumer is paused.
+    const response = await started
+    response.end(Buffer.alloc(511))
+    await sleep(30)
+    streamTo.emit('close')
+    await pending
+    assert.equal(streamTo.listenerCount('drain'), 0)
+    assert.equal((await get('-/ok')).body, 'ok')
+  }))
+
 test('cancels a reused socket before headers without replaying the request', () =>
   withStalledRegistry(0, async (get, app, started, registry) => {
     await get('-/ok')

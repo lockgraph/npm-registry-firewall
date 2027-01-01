@@ -70,13 +70,22 @@ const decode = async (ctx, res, opts, buffer, {resolve, reject, fail}) => {
 
 const closed = target => target?.destroyed || target?.writableEnded
 
-const finish = (target, status, headers, buffer, {resolve, abort}) => {
+const detach = (target, {abort, resume}) => {
   target.removeListener('close', abort)
+  // A complete HTTP message can still have unread bytes holding the agent slot.
+  if (resume) {
+    target.removeListener('drain', resume)
+    resume()
+  }
+}
+
+const finish = (target, status, headers, buffer, request) => {
+  detach(target, request)
   if (!closed(target)) {
     if (!target.headersSent) target.writeHead(status, headers)
     target.end(buffer)
   }
-  resolve()
+  request.resolve()
 }
 
 // Delay headers until the first valid chunk so early failures can still return 502.
@@ -95,7 +104,10 @@ const receive = (ctx, res, opts, request, timeout) => {
 
   const stream = target && (tarball || length === undefined || length > limits.proxyBufferBytes)
   const data = stream ? undefined : []
-  const resume = () => res.resume()
+  const resume = () => {
+    request.resume = undefined
+    res.resume()
+  }
   // Bun stops the request timer at headers. Keep a sliding deadline for the body.
   let idle
   if (process.versions.bun && timeout) {
@@ -114,6 +126,7 @@ const receive = (ctx, res, opts, request, timeout) => {
       if (!target.headersSent) target.writeHead(res.statusCode, headers)
       if (!target.write(chunk)) {
         res.pause()
+        request.resume = resume
         target.once('drain', resume)
       }
     } catch { fail() }
@@ -235,6 +248,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   request.redirects = redirects
   if (streamTo) request.abort = () => {
     request.stopped = true
+    detach(streamTo, request)
     if (request.dequeue) request.dequeue()
     else if (request.req && !request.req.res?.complete) destroyRequest(request.req)
     request.resolve()
@@ -255,7 +269,7 @@ const dispatch = (ctx, opts, params, body, request) => {
   const fail = reason => {
     if (request.stopped) return
     request.stopped = true
-    streamTo?.removeListener('close', abort)
+    if (streamTo) detach(streamTo, request)
     reject(upstreamError(ctx, reason))
     if (!req.res?.complete) destroyRequest(req)
   }
