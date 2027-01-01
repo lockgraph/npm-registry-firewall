@@ -153,16 +153,29 @@ export const createServer = (app, config) => {
   server.headersTimeout = headersTimeout
   server.timeout = Math.min(requestTimeout * 2, 2 ** 31 - 1)
 
-  server.start = async () => {
-    server.listen(port, host)
-    await once(server, 'listening')
+  const start = async () => {
+    if (bun && server.listening) throw Error('Server is already listening')
+    if (bun) server.off('request', handle).prependListener('request', handle)
+    try {
+      server.listen(port, host)
+      await once(server, 'listening')
+    } catch (error) {
+      if (bun) server.off('request', handle)
+      throw error
+    }
     log(app, 'info', `npm-registry-firewall is ready for connections: ${entrypoint}`)
   }
 
-  server.stop = async () => {
+  const stop = async () => {
+    if (bun) server.off('request', handle)
     await close()
     log(app, 'info', `npm-registry-firewall has been stopped: ${entrypoint}`)
   }
 
-  return server
+  if (!bun) return Object.assign(server, {start, stop})
+
+  // Bun can retain closed HTTP servers. Keep app closures off the native server.
+  return new Proxy(server, {
+    get: (target, key) => key === 'start' ? start : key === 'stop' ? stop : target[key]
+  })
 }

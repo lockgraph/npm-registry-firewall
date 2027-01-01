@@ -151,6 +151,12 @@ const redirect = (ctx, opts, {url, location}, redirects, {resolve, reject}) => {
   }
 }
 
+const destroyRequest = req => {
+  // Deno can retry a reused socket when cancelled before response headers.
+  if (process.versions.deno) req.reusedSocket = false
+  req.destroy()
+}
+
 const track = (ctx, owner, request) => {
   const {promise, reject} = request
   const {round} = ctx
@@ -162,7 +168,7 @@ const track = (ctx, owner, request) => {
     if (!req || req.res?.complete || req.destroyed) return
     // Node keeps destroyed requests in the agent queue until a socket frees up.
     const closed = round && !req.socket && new Promise(done => req.once('close', done))
-    req.destroy()
+    destroyRequest(req)
     return closed
   }
   // Shared reads have their own deadline. A single client disconnect must not cancel them.
@@ -230,7 +236,7 @@ export const sendRequest = async (ctx, opts, redirects = 10) => {
   if (streamTo) request.abort = () => {
     request.stopped = true
     if (request.dequeue) request.dequeue()
-    else if (request.req && !request.req.res?.complete) request.req.destroy()
+    else if (request.req && !request.req.res?.complete) destroyRequest(request.req)
     request.resolve()
   }
   const start = () => dispatch(ctx, opts, params, _body, request)
@@ -251,7 +257,7 @@ const dispatch = (ctx, opts, params, body, request) => {
     request.stopped = true
     streamTo?.removeListener('close', abort)
     reject(upstreamError(ctx, reason))
-    if (!req.res?.complete) req.destroy()
+    if (!req.res?.complete) destroyRequest(req)
   }
   request.fail = fail
   const req = request.req = lib.request(params, res => {

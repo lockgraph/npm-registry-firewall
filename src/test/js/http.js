@@ -72,7 +72,8 @@ test('cleans up after a failed bind and retries on the same port', async () => {
   }
 })
 
-if (global.gc && typeof WeakRef === 'function') test('releases stopped app configurations', async () => {
+const collect = globalThis.gc || (globalThis.Bun && (() => Bun.gc(true)))
+if (collect && typeof WeakRef === 'function') test('releases stopped app configurations', async () => {
   const run = async () => {
     const app = createApp({server: {transport, port: 0, maxConnections: 2}, firewall: {}})
     await app.start()
@@ -83,7 +84,7 @@ if (global.gc && typeof WeakRef === 'function') test('releases stopped app confi
   for (let i = 0; i < 10; i++) refs.push(await run())
   for (let i = 0; i < 5; i++) {
     await sleep(10)
-    global.gc()
+    collect()
   }
   assert.ok(refs.every(ref => !ref.deref()))
 })
@@ -344,6 +345,7 @@ const withStalledRegistry = async (requestTimeout, check, maxPending) => {
     held = res
     req.once('aborted', () => { closed = true })
     res.once('close', () => { closed = true })
+    if (req.url === '/-/wait') return started.resolve(res)
     if (req.url === '/-/drip') {
       const timer = setInterval(() => res.write('x'), 20)
       res.once('close', () => clearInterval(timer))
@@ -374,6 +376,17 @@ const withStalledRegistry = async (requestTimeout, check, maxPending) => {
     server.close()
   }
 }
+
+test('cancels a reused socket before headers without replaying the request', () =>
+  withStalledRegistry(0, async (get, app, started, registry) => {
+    await get('-/ok')
+    const streamTo = new EventEmitter()
+    const pending = sendRequest(app, {url: registry + '/-/wait', streamTo})
+    await started
+    streamTo.emit('close')
+    await pending
+    assert.equal((await get('-/ok')).body, 'ok')
+  }))
 
 test('resumes queued requests after cancellation before socket assignment', async ({url}) => {
   for (const keepAlive of [true, false]) {
@@ -1089,7 +1102,8 @@ test('cancels private mirror reads on selection and disconnect, including redire
     const check = async action => {
       primary = makeDeferred()
       secondary = makeDeferred()
-      const client = http.get(url)
+      // Deno can replay a destroyed GET on a reused client socket.
+      const client = http.get(url, {agent: action === 'disconnect' ? false : undefined})
       const reply = once(client, 'response')
       const [a, b] = await Promise.all([primary.promise, secondary.promise])
       if (action === 'disconnect') {
