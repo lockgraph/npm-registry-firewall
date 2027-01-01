@@ -1,3 +1,22 @@
+## [2.17.6](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.5...v2.17.6) (2027-01-01)
+
+### Fixes & improvements
+* perf: cancel redundant mirror downloads and release superseded responses ([080c8d8b](https://github.com/lockgraph/npm-registry-firewall/commit/080c8d8b0588d19a870b6335aa7334e0b2347f54))
+* fix: support native HTTP connection pooling and server lifecycle on modern Bun ([30b7289f](https://github.com/lockgraph/npm-registry-firewall/commit/30b7289f34f91e72e74dadec30dff168719c3a7d))
+* fix: release paused upstream streams on client disconnect ([8928c021](https://github.com/lockgraph/npm-registry-firewall/commit/8928c0210fe18b0875c521b3c1b1e37a27502152))
+* fix: release stopped Bun apps and prevent Deno from retrying cancelled requests ([7c999798](https://github.com/lockgraph/npm-registry-firewall/commit/7c999798eb0ec86c703c58c1963ff5923eb9c96a))
+* fix: prevent socket leaks and enforce connection limits and upstream timeouts on Bun ([af02eefa](https://github.com/lockgraph/npm-registry-firewall/commit/af02eefafa863af75945d45aa784d78e3e33ebe7))
+* perf: reuse metadata decisions and right-size gunzip buffers ([ea6981bc](https://github.com/lockgraph/npm-registry-firewall/commit/ea6981bc2894be025b4690397407fd3918e1411f))
+* perf: cancel stale metadata inflates and track queue pressure ([98f4d91f](https://github.com/lockgraph/npm-registry-firewall/commit/98f4d91f5aba082c97060f673c76b40fe7f7aa70))
+* perf: reuse log timestamps and avoid redundant context copies ([ff0fcb14](https://github.com/lockgraph/npm-registry-firewall/commit/ff0fcb1490aef04b4a97a7484b1b40a78a9d256a))
+* perf: reduce allocations when rendering filtered packuments ([4b23b070](https://github.com/lockgraph/npm-registry-firewall/commit/4b23b070f108fe4539ac4e39db65bcb2137722f4))
+* perf: reuse tarball validation and simplify static denial logging ([64692127](https://github.com/lockgraph/npm-registry-firewall/commit/6469212711617f041dd292c9bf801a5881574b8c))
+* perf: avoid redundant regexp validation in static policy snapshots ([b4842339](https://github.com/lockgraph/npm-registry-firewall/commit/b4842339643e1098c6934e8e470d482847757324))
+* perf: index matching package rules while preserving policy order ([4c643f27](https://github.com/lockgraph/npm-registry-firewall/commit/4c643f27668e3721d1da8c721e110c763780ac53))
+* perf: share immutable policy decisions and reduce cache accounting allocations ([9f122625](https://github.com/lockgraph/npm-registry-firewall/commit/9f1226255c2451a5e46cc62228c2f88109bdeb32))
+* perf: reduce native gunzip buffer allocations for small registry responses ([81965604](https://github.com/lockgraph/npm-registry-firewall/commit/8196560424733d790f84daa4f83175fcd6f96b19))
+* perf: index static package rules and share bulk policy validation ([0833c14c](https://github.com/lockgraph/npm-registry-firewall/commit/0833c14cc4072ce2187c56315679aea07dc23594))
+
 ## [2.17.5](https://github.com/lockgraph/npm-registry-firewall/compare/v2.17.4...v2.17.5) (2026-12-25)
 
 ### Fixes & improvements
